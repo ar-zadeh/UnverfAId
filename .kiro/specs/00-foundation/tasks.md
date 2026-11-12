@@ -249,7 +249,7 @@ Rules that apply to every task:
     - **Done:** the property passes.
 
   - [x] 6.3 Implement the Vite configuration
-    - Write `vite.config.ts` as specified in the design's "Vite configuration" section: root `src/client`, `envDir` at the Project root, `envPrefix: 'VITE_'`, no `define` of `process.env`, `server` on port 5173 with `strictPort: true` and host `localhost`, regular-expression proxy keys for `/api` and `/ws` (`ws: true`), `build.outDir` `<root>/dist/client` with `emptyOutDir: true` and `sourcemap: false`, and `PORT` read only for `command === 'serve'`. Export `resolveDevPort(processEnv, fileEnv)` and the proxy patterns for tests.
+    - Write `vite.config.ts` as specified in the design's "Vite configuration" section: root `src/client`, `envDir` at the Project root, `envPrefix: 'VITE_'`, no `define` of `process.env`, `server` on port 5173 with `strictPort: true` and host `localhost`, regular-expression proxy keys for `/api` and `/ws` (`ws: true`), `build.outDir` `<root>/dist/client` with `emptyOutDir: true` and `sourcemap: false`, `publicDir: false` (added after task 14.1 so restored assets never enter the build; `06-scene-and-audio` re-enables public assets), and `PORT` read only for `command === 'serve'`. Export `resolveDevPort(processEnv, fileEnv)` and the proxy patterns for tests.
     - Write `tests/unit/vite-config.test.ts`: the resolved serve configuration has port 5173, `strictPort` true, root `src/client`, and outDir `dist/client`; a build-command configuration resolves even when the supplied `PORT` is `abc`.
     - Write `tests/process/vite-port.test.ts`: spawning `npx vite --strictPort` with `PORT=abc` exits non-zero, writes an error naming `PORT` and `1 to 65535` to stderr, and never opens port 5173; a contrasting `resolveDevPort` call with `PORT=3000` returns 3000. If port 5173 is already in use on the machine, the test skips with a stated reason rather than reporting a false result.
     - If Vite cannot resolve the `.js` imports of `.ts` modules from the config file, switch the config loader to `--configLoader runner` only through a request to the owner of `package.json` (task 1.3), and note the decision for task 15.2.
@@ -288,8 +288,8 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/build/client-build.test.ts` passes, and nothing is written to `build/` or to the Project's `dist/client`.
     - **Done:** no sentinel reaches the build output, and the build succeeds with an empty environment.
 
-- [ ] 7. Implement the asset restore script
-  - [ ] 7.1 Implement `scripts/restore-assets.mjs`
+- [x] 7. Implement the asset restore script
+  - [x] 7.1 Implement `scripts/restore-assets.mjs`
     - Implement `restoreAssets({ sourceRoot, destRoot })` and the CLI (`--source-root`, `--dest-root`, defaults `build/assets` and `src/client`) using only `node:fs`, `node:path`, `node:crypto`, and `node:url`, following the four steps in the design: preflight, copy, verify, report. Parse `SHA256SUMS.txt`, including the `*` binary marker and backslash-escaped lines. Read nothing from `reference/` or `pipeline/`.
     - Write `tests/scripts/restore-assets.test.ts` with small generated trees under `.tmp/`: one spawned CLI run succeeds and prints `Verified <n> runtime asset files.`; a missing `SHA256SUMS.txt` exits non-zero, names the file, and copies nothing; a licence file (`*-LICENSE.txt`) and a credit file are copied and hash-checked; a destination file altered after copy is reported by path.
     - **Depends on:** checkpoint 3.
@@ -298,7 +298,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/scripts/restore-assets.test.ts` passes; `npx tsc -p tsconfig.json --noEmit` exits 0 (`checkJs` covers the script).
     - **Done:** the script runs unchanged from PowerShell and from a POSIX shell (`node scripts/restore-assets.mjs`) and never writes under the source root.
 
-  - [ ] 7.2 Write the property test for restore copy fidelity
+  - [x] 7.2 Write the property test for restore copy fidelity
     - **Property 18: Restore copies exactly and is idempotent**
     - **Validates: Requirements 18.1, 18.2, 18.6** (FND-ASSET-01, FND-ASSET-02, FND-ASSET-06)
     - **Depends on:** 7.1.
@@ -307,7 +307,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/scripts/restore-copy.property.test.ts` passes, with decoy files under `reference/` and `pipeline/` never copied.
     - **Done:** the property passes.
 
-  - [ ] 7.3 Write the property test for restore fault reporting
+  - [x] 7.3 Write the property test for restore fault reporting
     - **Property 19: Restore reports every source problem and copies nothing**
     - **Validates: Requirements 18.2, 18.7** (FND-ASSET-02, FND-ASSET-07)
     - **Depends on:** 7.1.
@@ -316,8 +316,8 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/scripts/restore-faults.property.test.ts` passes; the destination tree is byte-identical before and after each failing run.
     - **Done:** the property passes.
 
-- [ ] 8. Implement the Express application
-  - [ ] 8.1 Implement the app factory, health route, API 404, and error handler
+- [x] 8. Implement the Express application
+  - [x] 8.1 Implement the app factory, health route, API 404, and error handler
     - Write `src/server/app.ts` with `createApp(options)` and the middleware order in the design (items 1 to 4, 6, and 7): disabled `x-powered-by` and ETag, `Connection: close` while stopping, the `/health` route with fixed bodies and `Cache-Control: no-store`, 405 with `Allow: GET, HEAD`, `app.use('/api', …)` JSON 404, final JSON 404, and the 500 handler that sends no stack, path, or request data. The health handler reads nothing from the request.
     - Write `tests/helpers/inject.ts` (wrapper over `light-my-request`) and `tests/http/app.test.ts`: `GET /health` gives 200, JSON, `no-store`, and the exact `{"status":"ok"}`; `HEAD /health` has no body; with `isStopping` returning true, health gives 503 and `{"status":"stopping"}`; `POST /health` gives 405; `GET /api` and `DELETE /api/x` give JSON 404; `GET /apix` in development gives 404; `GET /` in development gives 404 even when a temp client dir with `index.html` is supplied; two factory calls return different apps and add no entries to `process.getActiveResourcesInfo()`.
     - **Depends on:** 5.1.
@@ -326,7 +326,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/http/app.test.ts` passes; `npx tsc -p tsconfig.server.json --noEmit` exits 0.
     - **Done:** every development-mode route answers as specified without opening a port.
 
-  - [ ] 8.2 Add production static serving, SPA fallback, and the traversal guard
+  - [x] 8.2 Add production static serving, SPA fallback, and the traversal guard
     - Extend `src/server/app.ts` with middleware item 5 from the design: the traversal guard (400 `{"error":"bad_request"}` for `..` segments in the raw or decoded path, backslash, NUL, or a decode error), `express.static` with `redirect: false` and `dotfiles: 'ignore'`, and the SPA fallback for `GET`/`HEAD` paths whose last segment has no extension.
     - Write `tests/http/static.test.ts` with a temp client dir: `GET /` returns the exact `index.html` bytes as `text/html`; `GET /health` in production gives the same response as in development; `/assets/missing.js` gives 404 with a body other than `index.html`; `/access-review` gives `index.html`; `/../package.json` and `/%2e%2e%2fpackage.json` give 4xx.
     - **Depends on:** 8.1.
@@ -335,7 +335,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/http/static.test.ts tests/http/app.test.ts` passes.
     - **Done:** production serving and the fallback behave as specified, and no request returns a file outside the client dir.
 
-  - [ ] 8.3 Write the property test for health invariance
+  - [x] 8.3 Write the property test for health invariance
     - **Property 10: Health response invariance**
     - **Validates: Requirements 7.2, 7.3, 8.7, 10.2, 16.5** (FND-HTTP-02, FND-HTTP-03, FND-PROD-07, FND-STOP-02, FND-SEC-05)
     - Run in both modes and both lifecycle states, with generated query strings and headers that include identity-claiming names.
@@ -345,7 +345,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/http/health-invariance.property.test.ts` passes.
     - **Done:** the property passes.
 
-  - [ ] 8.4 Write the property test for health method rejection
+  - [x] 8.4 Write the property test for health method rejection
     - **Property 11: Health rejects other methods**
     - **Validates: Requirements 7.7** (FND-HTTP-07)
     - **Depends on:** 8.2.
@@ -354,7 +354,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/http/health-methods.property.test.ts` passes.
     - **Done:** the property passes.
 
-  - [ ] 8.5 Write the property test for API 404 responses
+  - [x] 8.5 Write the property test for API 404 responses
     - **Property 12: API paths are always JSON 404**
     - **Validates: Requirements 7.6, 16.5** (FND-HTTP-06, FND-SEC-05)
     - **Depends on:** 8.2.
@@ -363,7 +363,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/http/api-not-found.property.test.ts` passes in both modes, with a fixture client dir that contains `index.html`.
     - **Done:** the property passes.
 
-  - [ ] 8.6 Write the property test for production static routing
+  - [x] 8.6 Write the property test for production static routing
     - **Property 13: Production static routing matches the model**
     - **Validates: Requirements 8.1, 8.3, 8.8** (FND-PROD-01, FND-PROD-03, FND-PROD-08)
     - **Depends on:** 8.2.
@@ -372,7 +372,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/http/static-routing.property.test.ts` passes, including `.glb` served as `model/gltf-binary`.
     - **Done:** the property passes.
 
-  - [ ] 8.7 Write the property test for path traversal
+  - [x] 8.7 Write the property test for path traversal
     - **Property 14: Traversal never escapes the client directory**
     - **Validates: Requirements 8.6** (FND-PROD-06)
     - **Depends on:** 8.2.
@@ -381,8 +381,8 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/http/traversal.property.test.ts` passes, with a sentinel file placed next to the temp client dir.
     - **Done:** the property passes.
 
-- [ ] 9. Implement the server lifecycle and WebSocket refusal
-  - [ ] 9.1 Implement upgrade classification and refusal formatting
+- [x] 9. Implement the server lifecycle and WebSocket refusal
+  - [x] 9.1 Implement upgrade classification and refusal formatting
     - Write `src/server/upgrade.ts` with `classifyUpgradePath(requestTarget)` and `formatRefusal(status)` as specified in the design.
     - Write `tests/unit/upgrade.test.ts`: the 503 and 404 buffers equal the exact byte strings from the design, with CRLF line endings and a `Content-Length` equal to the body length; `/ws` and `/ws?x=1` classify as `ws`; `/ws/`, `/WS`, `/ws/x`, `/`, and `/wsx` classify as `other`.
     - **Depends on:** checkpoint 3.
@@ -391,7 +391,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/unit/upgrade.test.ts` passes.
     - **Done:** the refusal bytes match the design exactly.
 
-  - [ ] 9.2 Implement the server core, listen errors, and upgrade refusal
+  - [x] 9.2 Implement the server core, listen errors, and upgrade refusal
     - Write `src/server/server.ts` with `createServer(options)`, `listen(port, host)`, `ListenError`, `assertClientBuild`, `MissingBuildError`, the `wrapRequestListener` test hook, one `http.Server`, and one `WebSocketServer({ noServer: true })`. Add the upgrade handler: error and close listeners first, then `socket.end(formatRefusal(status), () => socket.destroy())` with a 500 ms unref'd destroy timer tracked in a set. Never call `handleUpgrade`. Leave `close()` as a minimal stub that task 9.3 replaces.
     - Write `tests/helpers/server.ts` (`startTestServer()` on `127.0.0.1:0` with the task 1.6 deadlines and guaranteed close) and `tests/helpers/raw-socket.ts` (raw HTTP/1.1 upgrade client recording bytes and close time).
     - Write `tests/server/upgrade.test.ts`: per FND-TEST-04, `/ws` gets exactly `HTTP/1.1 503 Service Unavailable`, `/other` gets exactly `HTTP/1.1 404 Not Found`, neither is `101`, and each connection closes within 2,000 ms; a client that never closes is still disconnected; an upgrade reset immediately raises no `uncaughtException`, and a later `GET /health` gives 200.
@@ -402,7 +402,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/server/upgrade.test.ts tests/server/listen.test.ts` passes; `npx tsc -p tsconfig.server.json --noEmit` exits 0.
     - **Done:** every upgrade is refused with the exact bytes and closed, and no `101` response is possible.
 
-  - [ ] 9.3 Implement clean shutdown
+  - [x] 9.3 Implement clean shutdown
     - Replace the `close()` stub in `src/server/server.ts` with the shutdown sequence from the design: one stored promise, the `stopping` state, `server.close()` plus `closeIdleConnections()`, close frame 1001 to every WebSocket client and `wss.close()`, destruction of pending refusal sockets and their timers, the unref'd force timer (default 10,000 ms) that calls `closeAllConnections()` and resolves `{ forced: true }`, and an immediate `{ forced: false }` result for a server that never listened. Never call `process.exit` and never register signal handlers here.
     - Write `tests/server/lifecycle.test.ts`: per FND-TEST-02, after `close()` an injected `GET /health` gives 503, JSON, `no-store`, and `{"status":"stopping"}`; a keep-alive connection opened before shutdown gets the 503 health response with `Connection: close`; an upgrade during stopping gets the 503 refusal; new connections are refused; a never-responding request under `vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })` is unsettled at 9,999 ms and gives `{ forced: true }` at 10,000 ms; 20 start and close cycles on port 0 leave the `SIGINT` and `SIGTERM` listener counts and the active `TCPServerWrap`, `TCPSocketWrap`, and `Timeout` entries unchanged; a normal close gives `{ forced: false }`. No test delivers an operating-system signal.
     - **Depends on:** 9.2.
@@ -411,7 +411,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/server` passes.
     - **Done:** close finishes without open handles, and a forced close is reported as forced.
 
-  - [ ] 9.4 Write the property test for upgrade refusals
+  - [x] 9.4 Write the property test for upgrade refusals
     - **Property 15: Upgrade refusals follow the path rule**
     - **Validates: Requirements 9.1, 9.2, 9.4, 9.5** (FND-WS-01, FND-WS-02, FND-WS-04, FND-WS-05)
     - Use one server per file and a fresh connection per run. The oracle is an independent predicate in the test, not `classifyUpgradePath`.
@@ -421,7 +421,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/server/upgrade-refusal.property.test.ts` passes.
     - **Done:** the property passes.
 
-  - [ ] 9.5 Write the property test for idempotent close
+  - [x] 9.5 Write the property test for idempotent close
     - **Property 16: Close is idempotent**
     - **Validates: Requirements 10.6** (FND-STOP-06)
     - **Depends on:** 9.3.
@@ -430,8 +430,8 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/server/close-idempotent.property.test.ts` passes, with fixed examples on a listening server.
     - **Done:** the property passes.
 
-- [ ] 10. Implement the server entry point
-  - [ ] 10.1 Implement `src/server/index.ts` and its process tests
+- [x] 10. Implement the server entry point
+  - [x] 10.1 Implement `src/server/index.ts` and its process tests
     - Implement the six entry steps from the design: apply `.env` from the Project root, parse the CLI and load the config, check the client build in production, listen and print exactly one startup line `AI Against Humanity server listening on port <port> (<mode>)`, register `SIGINT` and `SIGTERM` handlers that exit 0 for a normal close and 1 for a forced one, and print one stderr line with `process.exitCode = 1` for each startup error. No message includes an environment value other than a rejected `PORT`.
     - Write `tests/process/entry.test.ts` using `spawnEntry` from task 1.6:
       - per FND-TEST-11, `--mode=production --client-dir=<empty temp dir>` exits non-zero within 10 s, stderr contains the missing `index.html` path and `npm run build`, and stdout has no startup line;
@@ -446,15 +446,15 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/process/entry.test.ts` passes; `npm run typecheck` exits 0.
     - **Done:** the entry point starts, refuses, and fails exactly as specified, and it is the only module that registers signal handlers.
 
-- [ ] 11. Checkpoint: typecheck and test the server and client
+- [x] 11. Checkpoint: typecheck and test the server and client
   - **Depends on:** 5.1 to 5.3, 6.1 to 6.6, 7.1 to 7.3, 8.1 to 8.7, 9.1 to 9.5, 10.1.
   - **Requirements:** FND-TS-08, FND-SCRIPT-07, FND-SCRIPT-08, FND-TEST-05.
   - **Owns:** nothing (no file edits).
   - **Verify:** run `npm run typecheck` and `npm test` with no Project-root `.env` and no Secret_Variable set in the shell.
   - **Done:** both commands exit 0, and `git status --porcelain build/` is empty. Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 12. Write the tooling and artifact tests
-  - [ ] 12.1 Test the TypeScript boundaries
+- [x] 12. Write the tooling and artifact tests
+  - [x] 12.1 Test the TypeScript boundaries
     - Write `tests/tooling/typecheck-boundaries.test.ts`. It writes fixtures to `.tmp/tsb-<id>/` with a temp `tsconfig.json` that `extends` the real configuration, then runs `tsc --noEmit`. Each failing fixture has a passing twin:
       - an extensionless relative import in a server or shared fixture fails with an error naming the file, while the `.js` import passes;
       - `document` or `window` in a server or shared fixture fails;
@@ -467,7 +467,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/tooling/typecheck-boundaries.test.ts` passes, and the `.tmp/tsb-*` directories are removed afterwards.
     - **Done:** every boundary fixture fails or passes as required.
 
-  - [ ] 12.2 Test the package manifest and lockfile
+  - [x] 12.2 Test the package manifest and lockfile
     - Write `tests/helpers/semver-range.ts` (a minimal evaluator for the caret and comparator ranges used in `package.json`) and `tests/tooling/manifest.test.ts`:
       - `type` is `module`;
       - `engines.node` is satisfied by 24.0.0 and the latest 24.x, and not by 23.11.0 or 25.0.0;
@@ -482,7 +482,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/tooling/manifest.test.ts` passes, and the evaluator has its own contrasting cases.
     - **Done:** the manifest assertions pass.
 
-  - [ ] 12.3 Test the ignore and format policy
+  - [x] 12.3 Test the ignore and format policy
     - Write `tests/tooling/ignore-rules.test.ts`:
       - `git check-ignore --no-index --stdin` reports every FND-IGNORE-01 example as ignored, including nested `.env.local` and a `*.blend` outside `build/`;
       - it reports none of `.env.example`, `package-lock.json`, `src/client/main.ts`, `src/client/public/other.txt`, `x/src/client/assets/a.png`, or any file returned by `git ls-files build/`;
@@ -496,7 +496,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/tooling/ignore-rules.test.ts` passes without modifying the real Repository's index or configuration.
     - **Done:** all ignore, attribute, and editorconfig assertions pass.
 
-  - [ ] 12.4 Test the environment template
+  - [x] 12.4 Test the environment template
     - Write `tests/tooling/env-template.test.ts`. It parses `.env.example` and asserts:
       - each of the nine names appears once as an uncommented `NAME=value` line with a comment line directly above;
       - each comment states `secret` or `not secret`, and the four provider and email keys say `optional`;
@@ -510,7 +510,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/tooling/env-template.test.ts` passes.
     - **Done:** the template assertions pass.
 
-  - [ ] 12.5 Test the steering files
+  - [x] 12.5 Test the steering files
     - Write `tests/tooling/steering.test.ts`:
       - the front matter declares `inclusion: always` for `product.md`, `tech.md`, and `structure.md`, and `fileMatch` with exactly the three patterns for `protocol.md`;
       - no other steering file declares `inclusion: always`;
@@ -526,7 +526,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/tooling/steering.test.ts` passes.
     - **Done:** the steering assertions pass.
 
-  - [ ] 12.6 Test the path mapping and the test command contract
+  - [x] 12.6 Test the path mapping and the test command contract
     - Write `tests/tooling/legacy-prefix.test.ts`. It builds the legacy prefix string at runtime, scans every tracked or untracked-but-not-ignored file outside `build/` (spec documents included), and asserts zero occurrences. A contrasting in-memory string that contains the prefix is detected.
     - Write `tests/process/vitest-filters.test.ts` using `spawnCommand`:
       - `npx vitest run tests/no-such.test.ts` exits non-zero;
@@ -540,7 +540,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/tooling/legacy-prefix.test.ts tests/process/vitest-filters.test.ts` passes, and no `dist/probe` remains.
     - **Done:** no file outside `build/` contains the legacy prefix, and the test command contract holds.
 
-- [ ] 13. Checkpoint: full integration gate
+- [x] 13. Checkpoint: full integration gate
   - **Depends on:** 12.1 to 12.6.
   - **Requirements:** FND-TS-08, FND-SCRIPT-05, FND-SCRIPT-06, FND-SCRIPT-07, FND-SCRIPT-08, FND-TEST-05, FND-ASSET-08, FND-REPO-05, FND-EVID-05.
   - **Owns:** `.tmp/evidence/gate-13.md` only.
@@ -552,8 +552,8 @@ Rules that apply to every task:
     - Confirm `git status --porcelain build/` is empty.
   - **Done:** all three commands exit 0, `/health` returns 200 with `{"status":"ok"}`, and `build/` is unchanged. Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 14. Run the real asset restore and the checkout check
-  - [ ] 14.1 Run the real asset restore
+- [x] 14. Run the real asset restore and the checkout check
+  - [x] 14.1 Run the real asset restore
     - Run `npm run assets:restore` from the Project root. Record the command, exit code, and verified count (the design expects 49), plus every missing or mismatched path. Run it a second time and confirm the same count. Confirm that `git status --porcelain` lists no restored file and that `git status --porcelain build/` is empty.
     - **Depends on:** checkpoint 13.
     - _Requirements: FND-ASSET-01, FND-ASSET-02, FND-ASSET-03, FND-ASSET-04, FND-ASSET-06, FND-IGNORE-08, FND-EVID-07, FND-OD-03_
@@ -561,7 +561,7 @@ Rules that apply to every task:
     - **Verify:** both runs exit 0 with the same count; every restored media file is byte-identical to its `build/assets/runtime/` source.
     - **Done:** the restore evidence file records the command, exit codes, and count, or the failure with every faulty path.
 
-  - [ ] 14.2 Verify the brief survives a CRLF checkout
+  - [x] 14.2 Verify the brief survives a CRLF checkout
     - Clone the local repository into `.tmp/clone-autocrlf` with `git clone -c core.autocrlf=true <workspace root> .tmp/clone-autocrlf`, run `sha256sum -c SHA256SUMS.txt` in its `build/assets/`, and record the result. Remove the clone afterwards.
     - **Depends on:** checkpoint 13.
     - _Requirements: FND-IGNORE-06, FND-ASSET-04_
@@ -569,8 +569,8 @@ Rules that apply to every task:
     - **Verify:** every listed file reports OK in the clone.
     - **Done:** the evidence file records the clone command and the hash result.
 
-- [ ] 15. Close the spec with the Completion_Record
-  - [ ] 15.1 Run the final checks and collect evidence
+- [x] 15. Close the spec with the Completion_Record
+  - [x] 15.1 Run the final checks and collect evidence
     - After every other task is complete and no tracked file outside `.kiro/specs/00-foundation/completion-record.md` will change again, run the five checks in this order with Node.js 24 and capture the command, exit code, and output summary:
       1. `npm ci` (it removes `node_modules`; afterwards confirm with `git status` that `package.json` and `package-lock.json` are unchanged), followed by `npm ls`;
       2. `npm run typecheck`;
@@ -586,7 +586,7 @@ Rules that apply to every task:
     - **Verify:** the evidence file has one entry per check with the exact command line, exit code, and observed result.
     - **Done:** every check is recorded as passed, failed, or pending with a reason, and no failure is hidden.
 
-  - [ ] 15.2 Write the Completion_Record
+  - [x] 15.2 Write the Completion_Record
     - Write `.kiro/specs/00-foundation/completion-record.md` from the evidence files in `.tmp/evidence/`. It contains:
       - every requirement ID from FND-REPO-01 through FND-EVID-07, each with exactly one status (`implemented`, `pending`, or `not selected`), and `implemented` only where a test or recorded check supports it;
       - the created or changed files (from `git ls-files` and `git status --porcelain`, excluding `build/` and ignored paths);

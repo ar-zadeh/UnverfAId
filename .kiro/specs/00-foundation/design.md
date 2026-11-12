@@ -300,6 +300,16 @@ a default `defineConfig(({ command }) => …)`:
   (FND-DEV-05). `vite build` does not read `PORT`, so a bad `PORT` cannot break
   builds (FND-ENV-06).
 - `build: { outDir: <root>/dist/client, emptyOutDir: true, sourcemap: false }`.
+- `publicDir: false` for both `serve` and `build`. Vite's default public
+  directory would be `src/client/public`, which `npm run assets:restore` fills
+  with the restored models, textures, and `voice-credits.txt`. With the default,
+  `vite build` copied those files into `dist/client`, which breaks FND-SHELL-05
+  and FND-ASSET-05 once the restore has run. Disabling it keeps the build and the
+  dev server shell-only whether or not assets are restored. `06-scene-and-audio`
+  must enable public assets (for example `publicDir: 'public'` or an explicit
+  asset pipeline) when it starts loading them, and must update the build-output
+  test in `tests/build/client-build.test.ts` at the same time. (Added after task
+  14.1 by user decision; see "Obligations for later specs".)
 - Vite's own `.env` loading for `VITE_*` values reads from `envDir`, which may
   include `.env.[mode]` files. Those are Git-ignored by `.env.*` and only expose
   `VITE_*` keys; the server reads only `.env` (FND-OD-08).
@@ -459,6 +469,9 @@ export class ListenError extends Error { readonly port: number; readonly code: s
 - `createServer` builds the app, one `http.Server`, and one
   `WebSocketServer({ noServer: true })`. It binds nothing and starts no timers
   (FND-HTTP-01). `listen(0, '127.0.0.1')` supports ephemeral test ports. The
+  `host` argument defaults to `127.0.0.1`, and `index.ts` passes none, so the
+  foundation server is loopback-only in every mode; `07-hosting` owns the
+  production bind address (see "Obligations for later specs"). The
   `PORT` rule applies only in `index.ts`; port 0 never passes `parsePort`.
 - `wrapRequestListener` lets tests add a never-responding route for the forced
   shutdown test. It changes no identity, approval, or routing in production;
@@ -1101,6 +1114,16 @@ and the `npm ci` check stay `pending` until resolved.
 | FND-OD-09 | `start` runs `node --import tsx src/server/index.ts --mode=production`. Mode comes only from `--mode`; `NODE_ENV` is not read. Consequence: production installs need devDependencies (`tsx`) until `07-hosting` chooses a packaging approach. | This design |
 | FND-OD-10 | Adopt the SPA fallback for extensionless GET/HEAD paths outside `/api` and `/health`. Confirmation owner: `04-client-hud`. | This design |
 | FND-OD-11 | Adopt: ignore patterns are re-included for `build/` by `!/build/**`; LF normalisation is disabled for `build/` by `/build/** -text`. | This design |
+
+### Obligations for later specs
+
+Recorded during implementation review, after the decisions above.
+
+| Topic | Foundation state | Owning spec and required action |
+| --- | --- | --- |
+| Vite public assets | `vite.config.ts` sets `publicDir: false`, so restored files under `src/client/public/` are neither served by the dev server nor copied into `dist/client`. | `06-scene-and-audio`: enable public assets (or an explicit asset pipeline) when runtime assets are loaded, and update `tests/build/client-build.test.ts` and `tests/unit/vite-config.test.ts` to the new expected output. |
+| Listening address | `createServer().listen(port)` defaults the host to `127.0.0.1`, and `src/server/index.ts` passes no host, so `npm run dev:server` and `npm start` accept connections on IPv4 loopback only. Vite's proxy target `http://localhost:<port>` reaches it through Node's dual-stack connection fallback. | `07-hosting`: choose the production bind address (for example `0.0.0.0` behind a proxy, or a configurable host setting) before any deployment; until then a deployed `npm start` is not reachable from other hosts. |
+| Test injection helper | `tests/helpers/inject.ts` dispatches through a per-app view and never lets light-my-request rewrite Express's shared `req`/`res` prototypes; `tests/http/inject-isolation.test.ts` guards this. | Every later spec: use `inject` / `injectRawTarget` from `tests/helpers/inject.ts` instead of calling light-my-request with an Express app directly. |
 
 ### Product decisions owned by later specs
 

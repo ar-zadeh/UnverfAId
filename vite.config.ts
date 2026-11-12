@@ -45,6 +45,10 @@ export function createViteConfig(
     root: CLIENT_ROOT,
     envDir: PROJECT_ROOT,
     envPrefix: 'VITE_',
+    // Public assets are disabled in the foundation so the build and dev server stay shell-only,
+    // whether or not `npm run assets:restore` has run. 06-scene-and-audio must enable public
+    // assets (for example `publicDir: 'public'` or an explicit asset pipeline) when it loads them.
+    publicDir: false,
     build: {
       outDir: CLIENT_OUT_DIR,
       emptyOutDir: true,

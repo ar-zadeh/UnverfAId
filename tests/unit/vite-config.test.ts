@@ -12,6 +12,13 @@ import {
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
+/** Throws unless the config disables Vite's public directory. Omitted, 'public', or true all fail. */
+function assertPublicDirDisabled(config: UserConfig): void {
+  if (config.publicDir !== false) {
+    throw new Error(`publicDir must be false, got ${String(config.publicDir)}`);
+  }
+}
+
 function proxyOf(config: UserConfig, key: string): ProxyOptions {
   const entry = config.server?.proxy?.[key];
   if (entry === undefined || typeof entry === 'string') {
@@ -19,6 +26,35 @@ function proxyOf(config: UserConfig, key: string): ProxyOptions {
   }
   return entry;
 }
+
+describe('public directory (FND-SHELL-05, FND-ASSET-05, FND-SCRIPT-05)', () => {
+  it('FND-SHELL-05, FND-ASSET-05, FND-SCRIPT-05: disables publicDir in the serve config', () => {
+    const config = createViteConfig('serve', { PORT: '4321' }, undefined);
+
+    expect(config.publicDir).toBe(false);
+    expect(() => assertPublicDirDisabled(config)).not.toThrow();
+  });
+
+  it('FND-SHELL-05, FND-ASSET-05, FND-SCRIPT-05: disables publicDir in the build config', () => {
+    const config = createViteConfig('build', {}, undefined);
+
+    expect(config.publicDir).toBe(false);
+    expect(() => assertPublicDirDisabled(config)).not.toThrow();
+  });
+
+  it('FND-SHELL-05, FND-ASSET-05: the checker rejects a config that omits publicDir', () => {
+    const withoutPublicDir: UserConfig = { ...createViteConfig('build', {}, undefined) };
+    delete withoutPublicDir.publicDir;
+
+    expect(() => assertPublicDirDisabled(withoutPublicDir)).toThrow('publicDir must be false');
+  });
+
+  it('FND-SHELL-05, FND-ASSET-05: the checker rejects a config that sets publicDir to "public"', () => {
+    const config: UserConfig = { ...createViteConfig('build', {}, undefined), publicDir: 'public' };
+
+    expect(() => assertPublicDirDisabled(config)).toThrow('publicDir must be false');
+  });
+});
 
 describe('createViteConfig serve', () => {
   it('FND-DEV-06, FND-SCRIPT-13: serves on fixed port 5173 with strictPort on localhost', () => {
