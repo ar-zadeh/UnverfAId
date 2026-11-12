@@ -8,6 +8,6 @@ inclusion: always
   holds server-only game state.
 - src/client/: browser app, HUD, network client, and 3D scene.
 - tests/: Vitest suites grouped by area. tests/helpers/ is the only place for fixtures.
-- Active spec: .kiro/specs/00-foundation/ (requirements.md, design.md, tasks.md).
+- Active spec: .kiro/specs/01-contracts/ (requirements.md, design.md, tasks.md).
 - Contract ownership: build/04-protocol-and-state.md owns wire fields and visibility.
   src/shared/ holds the contracts derived from it.
