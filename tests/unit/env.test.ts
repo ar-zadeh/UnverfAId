@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { applyEnvFile, EnvFileError, readEnvFile } from '../../src/server/env.js';
 import { loadConfig } from '../../src/server/config.js';
 import { PortConfigError } from '../../src/shared/port.js';
+import { cleanChildEnv, makeSentinel } from '../helpers/env.js';
 import { useTmpDir } from '../helpers/tmp.js';
 
 const newTmpDir = useTmpDir();
@@ -136,5 +137,62 @@ describe('PORT precedence and validation through loadConfig', () => {
     const dir = newTmpDir();
     const target = applyEnvFile({ PORT: '4321' }, readEnvFile(path.join(dir, '.env')));
     expect(loadConfig(target)).toEqual({ port: 4321 });
+  });
+});
+
+describe('cleanChildEnv', () => {
+  it('FND-TEST-05, FND-TEST-08: an inherited unlisted VITE_ variable is absent from the child environment', () => {
+    vi.stubEnv('VITE_UNLISTED_SYNTHETIC_PROBE', makeSentinel('UNLISTED'));
+    expect(cleanChildEnv()).not.toHaveProperty('VITE_UNLISTED_SYNTHETIC_PROBE');
+  });
+
+  it('FND-TEST-05, FND-TEST-08: an inherited VITE_CLERK_PUBLISHABLE_KEY and CLERK_SECRET_KEY are absent, the template names', () => {
+    vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', makeSentinel('CLERK_PUBLIC'));
+    vi.stubEnv('CLERK_SECRET_KEY', makeSentinel('CLERK_SECRET'));
+    const env = cleanChildEnv();
+    expect(env).not.toHaveProperty('VITE_CLERK_PUBLISHABLE_KEY');
+    expect(env).not.toHaveProperty('CLERK_SECRET_KEY');
+  });
+
+  it('FND-TEST-05, FND-TEST-08: an inherited lower-case vite_ variable follows the platform name rule', () => {
+    const lowerName = 'vite_unlisted_synthetic_lower';
+    vi.stubEnv('VITE_UNLISTED_SYNTHETIC_PROBE', makeSentinel('UPPER_CASE'));
+    vi.stubEnv(lowerName, makeSentinel('LOWER_CASE'));
+    const env = cleanChildEnv();
+
+    expect(env).not.toHaveProperty('VITE_UNLISTED_SYNTHETIC_PROBE');
+    if (process.platform === 'win32') {
+      // Windows environment names are case-insensitive, so the lower-case name is the same variable.
+      expect(env).not.toHaveProperty(lowerName);
+    } else {
+      // Names are case-sensitive here, so a lower-case name is not a VITE_ prefix and is kept.
+      expect(env).toHaveProperty(lowerName);
+    }
+  });
+
+  it('FND-TEST-05, FND-TEST-08: a non-VITE variable that is not blocked passes through with its value', () => {
+    const value = makeSentinel('PLAIN');
+    vi.stubEnv('SYNTHETIC_PLAIN_PROBE', value);
+    expect(cleanChildEnv().SYNTHETIC_PLAIN_PROBE).toBe(value);
+  });
+
+  it('FND-TEST-05: explicitly supplied VITE_ values are present unchanged, the contrast to inherited ones', () => {
+    const unlistedValue = makeSentinel('EXPLICIT_UNLISTED');
+    const clerkValue = makeSentinel('EXPLICIT_CLERK');
+    const syntheticValue = makeSentinel('EXPLICIT_SYNTHETIC');
+    const env = cleanChildEnv({
+      VITE_UNLISTED_SYNTHETIC_PROBE: unlistedValue,
+      VITE_CLERK_PUBLISHABLE_KEY: clerkValue,
+      VITE_SYNTHETIC_EXPLICIT_PROBE: syntheticValue,
+    });
+
+    expect(env.VITE_UNLISTED_SYNTHETIC_PROBE).toBe(unlistedValue);
+    expect(env.VITE_CLERK_PUBLISHABLE_KEY).toBe(clerkValue);
+    expect(env.VITE_SYNTHETIC_EXPLICIT_PROBE).toBe(syntheticValue);
+    expect(Object.keys(env).filter((key) => key.startsWith('VITE_')).sort()).toEqual([
+      'VITE_CLERK_PUBLISHABLE_KEY',
+      'VITE_SYNTHETIC_EXPLICIT_PROBE',
+      'VITE_UNLISTED_SYNTHETIC_PROBE',
+    ]);
   });
 });

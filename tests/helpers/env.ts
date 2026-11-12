@@ -47,12 +47,18 @@ const BLOCKED_NAMES = new Set(ENV_TEMPLATE_NAMES.map(normalizeName));
 
 function isBlocked(key: string): boolean {
   const name = normalizeName(key);
-  return name.startsWith('VITEST') || name === 'NODE_OPTIONS' || BLOCKED_NAMES.has(name);
+  return (
+    name.startsWith('VITEST') ||
+    name.startsWith('VITE_') ||
+    name === 'NODE_OPTIONS' ||
+    BLOCKED_NAMES.has(name)
+  );
 }
 
 /**
- * Copy of `process.env` without `VITEST*`, `NODE_OPTIONS`, and every
- * Env_Template name (case-insensitive on Windows), plus `extra`.
+ * Copy of `process.env` without `VITEST*`, `VITE_*`, `NODE_OPTIONS`, and every
+ * Env_Template name (case-insensitive on Windows), plus `extra`. Values in
+ * `extra` are added after filtering, so they reach the child unchanged.
  */
 export function cleanChildEnv(extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {};

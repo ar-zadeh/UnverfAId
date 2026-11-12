@@ -120,7 +120,7 @@ Observation (not a requirement failure): if the server fails at startup inside `
 | FND-CFG-03 | implemented | `port.test.ts`; `port-reject.property.test.ts` |
 | FND-CFG-04 | implemented | `entry.test.ts` (`PORT=abc`) |
 | FND-CFG-05 | implemented | Properties 1 and 2 |
-| FND-CFG-06 | pending | `env.test.ts` and Property 3 cover the loader, but no check started the entry with a real Project-root `.env` (tests must not create it). To complete: create `.env` with `PORT=3105`, run `npm run dev:server`, expect port 3105; run again with `$env:PORT='3106'`, expect 3106; delete `.env`. |
+| FND-CFG-06 | implemented | `tests/process/entry.test.ts` (after FU-02): disposable project fixtures with synthetic `.env` files — fixture `PORT` used, process `PORT` wins, empty process `PORT` wins (default 3000); the developer's real `.env` is never read (EX-02 closed) |
 | FND-CFG-07 | implemented | `tests/unit/config.test.ts`; Property 4 |
 | FND-CFG-08 | implemented | `entry.test.ts` and checks 3 and 5 ran with no `.env` |
 | FND-CFG-09 | implemented | `env.test.ts`; `env-precedence.property.test.ts` |
@@ -282,3 +282,73 @@ Later-spec obligations added during implementation (`design.md`, "Obligations fo
 - Zero-test reporter: `process.exitCode = 1` from `onTestRunEnd` was enough; the throwing fallback was not needed (task 1.6).
 
 No Secret_Variable value appears in this record.
+
+## Checkpoint acceptance (2026-11-12)
+
+The user accepted the foundation checkpoint at commit `bd1adf1` with the four
+verification exceptions below tracked explicitly. Each stays `pending` in the
+requirement table above until its verification is performed and recorded here.
+
+| Exception | IDs | Required verification | Done when |
+| --- | --- | --- | --- |
+| EX-01 SIGTERM shutdown | FND-STOP-03, FND-STOP-04 | On a Linux or macOS machine (or a Linux container): `npm ci && npm run build`, start `PORT=3100 npm start`, send `kill -TERM <server pid>`; expect exit 0 and port 3100 released within 10 s. Repeat with a client stalling a large static download; expect exit 1 after the 10 s force timer. | Both exit codes, the OS and Node versions, and the commands are recorded |
+| EX-02 `.env` loading end to end | FND-CFG-06 | **Closed 2026-11-12 by FU-02.** Automated tests in `tests/process/entry.test.ts` start the entry from disposable project copies with synthetic `.env` files (dummy values): fixture `PORT` is used, a process `PORT` wins, an empty process `PORT` wins and means 3000, and a fixture `PORT=abc` is rejected like a process value. The developer's real `.env` was never read; its size and modification time were unchanged before and after. | Recorded under "Foundation gates rerun" |
+| EX-03 Offline test run | FND-TEST-05 | Run `npm test` with external networking blocked and loopback allowed (for example a container with only a loopback interface, or an outbound firewall rule for `node.exe` that allows `127.0.0.0/8` and `::1`), with no Secret_Variable in the environment. | Exit 0, the test counts, and the blocking method are recorded |
+
+Requirements on every future run of these checks and of the automated suite:
+
+- Automated tests never depend on the developer's real credentials and make no live provider calls. Tests that need configuration build it from test-supplied values or synthetic files in disposable directories.
+- The developer's real `.env` stays private: it is ignored by Git (`.gitignore:1:.env`) and by `.kiroignore` (`.kiroignore:1:.env`), it is neither tracked nor staged, and no check reads, prints, copies, or modifies it. This status was verified on 2026-11-12 from paths and ignore rules only.
+
+### Follow-ups
+
+| ID | Kind | Finding | Proposed resolution | Owner |
+| --- | --- | --- | --- | --- |
+| FU-01 | Development usability | When the server fails at startup inside `npm run dev` (for example port 3000 already in use), `tsx watch` keeps running and waits for file changes, so no dev process exits and Vite keeps serving. FND-SCRIPT-04 is not violated (no process exits), but the developer sees a running client with a dead server. | Decide whether `dev:server` should exit on a startup failure (for example a wrapper that exits when the first start fails) or print a clearer banner; add a manual check for the chosen behavior. | Next spec that touches the dev scripts (`03-rooms-and-access` or `07-hosting`) |
+| FU-02 | Test independence | With the developer's `.env` now present, the six tests in `tests/process/entry.test.ts` skipped by design, and the Vite process tests spawned Vite at the Project root, where it reads the root `.env`. | **Resolved 2026-11-12** (tasks 6.3, 6.6, 10.1 reopened with the user's approval): `tests/helpers/project-fixture.ts` creates disposable copies under `.tmp/fixture-*` with `package.json`, the tsconfig files, `vite.config.ts`, `src/`, and an optional synthetic `.env`; every entry and Vite spawn now runs there. All `.env`-presence skips are removed; new cases cover FND-CFG-06/08/09 and file-sourced build sentinels. | Done |
+| FU-03 | Test independence | The main Vitest process loads `VITE_*` keys from the Project-root `.env` into `import.meta.env` and `process.env` (observed in a disposable probe with synthetic values: `VITE_PROBE` loaded, `PLAIN_PROBE` not). `cleanChildEnv` strips only Env_Template names, so a non-template `VITE_*` key from the real `.env` would reach spawned children. No test asserts on these values. | **Resolved 2026-11-12** (task 1.6 reopened with the user's approval): `vitest.config.ts` sets `envDir: false` at the top level, so the runner loads none of `.env`, `.env.local`, `.env.test`, `.env.test.local`; `cleanChildEnv` strips every inherited `VITE_*` name (case-insensitive on Windows) and still passes values supplied through its `extra` argument. Regressions: `tests/unit/env.test.ts` (unlisted synthetic `VITE_*`, lower-case name, explicit values) and `tests/process/vitest-env.test.ts` (probe in disposable fixtures with dummy `.env*` files sees no synthetic key; failing control with a config lacking `envDir` sees all four `VITE_*` keys; child sees an explicit but not an inherited `VITE_*`). | Done |
+
+### Foundation gates rerun (after FU-02, 2026-11-12)
+
+Run by the orchestrator after the last foundation test change. The developer's
+real `.env` was present at the Project root throughout; only its size and
+modification time were checked (unchanged), never its contents.
+
+| # | Check | Where | Command | Exit | Status |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Clean install | disposable copy of all tracked and untracked-not-ignored files (`.tmp/fresh-gates`, no `.env`, no `node_modules`) | `npm ci`, then `npm ls` | 0, 0 | passed (manifest and lockfile hashes unchanged) |
+| 2 | Typecheck | Project root, and the disposable copy | `npm run typecheck` | 0, 0 | passed |
+| 3 | Tests | Project root (real `.env` present), and the disposable copy | `npm test` | 0, 0 | passed: 44 files, 561 passed, 0 failed, 0 skipped in both |
+| 4 | Client build | Project root, and the disposable copy | `npm run build` | 0, 0 | passed: identical output hashes in both (`index.html`, `assets/index-Btm0xB2y.js`, `assets/index-y-W-Lk1Z.css`), so the real `.env` did not affect the build |
+| 5 | Production health check | disposable copy, after its `npm run build` exited 0 | `$env:PORT='3100'; npm start`, `GET http://localhost:3100/health`, real console Ctrl+C | npm 1 after Ctrl+C | passed: 200 `{"status":"ok"}`, port free 0.9 s after Ctrl+C; the server process run directly exits 0 on Ctrl+C |
+
+The health check ran in the disposable copy so that the production server never
+loaded the developer's real `.env`. Brief integrity afterwards:
+`git status --porcelain build/` empty; `sha256sum -c SHA256SUMS.txt` exit 0.
+The disposable copy was removed.
+
+### Foundation gates rerun (after FU-03, 2026-11-12)
+
+Run by the orchestrator after the FU-03 change. The developer's real .env was
+present at the Project root throughout. Only its size (324 bytes) and
+modification time were checked, and both were identical before and after the
+runs. Its contents were never read.
+
+| # | Check | Where | Command | Exit | Status |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Clean install | disposable git-initialised copy of all tracked and untracked-not-ignored files (.tmp/fresh-gates, no .env, no 
+ode_modules) | `npm ci`, then `npm ls` | 0, 0 | passed |
+| 2 | Typecheck | Project root, and the disposable copy | `npm run typecheck` | 0, 0 | passed |
+| 3 | Tests | Project root (real .env present), and the disposable copy | `npm test` | 0, 0 | passed: 45 files, 570 passed, 0 failed, 0 skipped in both |
+| 4 | Client build | Project root, and the disposable copy | `npm run build` | 0, 0 | passed: identical output hashes in the copy (`index.html` 5B0295F957D8, `index-Btm0xB2y.js` 9920E4586A5F, `index-y-W-Lk1Z.css` B64B1760E3A9, first 12 hex digits) |
+| 5 | Production health check | disposable copy, after its `npm run build` exited 0 | `PORT=3100 npm start`, `GET http://127.0.0.1:3100/health`, process tree stopped | n/a | passed: 200 `{"status":"ok"}`, port released |
+
+A first copy without `build/` and without a Git repository failed nine
+tooling tests that need a repository and the brief. That was an invalid
+setup, not a code defect. The second copy is a `git init` repository
+containing all 307 files, including `build/`, and passed.
+
+Brief integrity: `git status --porcelain build/` empty; `sha256sum -c SHA256SUMS.txt`
+(Git for Windows) exit 0, 197 OK. The disposable copy was removed.
+
+Still pending, unchanged: EX-01 (SIGTERM on Linux or macOS) and EX-03 (offline run).

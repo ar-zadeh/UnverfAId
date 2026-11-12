@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SECRET_VARIABLE_NAMES, makeSentinel } from '../helpers/env.js';
 import { spawnCommand, type SpawnResult } from '../helpers/process.js';
+import { useProjectFixtures, type ProjectFixture } from '../helpers/project-fixture.js';
 import { useTmpDir } from '../helpers/tmp.js';
 
 // This file lives in <root>/tests/build, so the Project root is two levels up.
@@ -18,7 +19,7 @@ const UNLISTED_NAME = 'AAH_UNLISTED_SECRET';
 const CONTRAST_NAME = 'VITE_CLERK_PUBLISHABLE_KEY';
 
 /** Helper function names from tests/helpers/ that must never reach the client bundle (FND-SEC-06). */
-const TEST_HELPER_NAMES = ['makeSentinel', 'cleanChildEnv', 'useTmpDir'];
+const TEST_HELPER_NAMES = ['makeSentinel', 'cleanChildEnv', 'useTmpDir', 'useProjectFixtures'];
 
 /** Name fragments that must not appear in any output file name (FND-SHELL-05, FND-ASSET-05). */
 const FORBIDDEN_NAME_FRAGMENTS = [
@@ -36,17 +37,25 @@ const FORBIDDEN_NAME_FRAGMENTS = [
 ];
 
 const makeTmp = useTmpDir();
+const newFixture = useProjectFixtures();
 
 function describeResult(result: SpawnResult): string {
   return `exit ${String(result.code)}, signal ${String(result.signal)}, timedOut ${String(result.timedOut)}\nstderr:\n${result.stderr}\nstdout:\n${result.stdout}`;
 }
 
-/** Runs `vite build` with an absolute out dir. The CLI flag replaces the config outDir, so emptyOutDir is explicit. */
-function runBuild(outDir: string, env: Record<string, string> = {}): Promise<SpawnResult> {
+/**
+ * Runs `vite build` from the fixture root with an absolute out dir. The CLI flag
+ * replaces the config outDir, so emptyOutDir is explicit.
+ */
+function runBuild(
+  fixture: ProjectFixture,
+  outDir: string,
+  env: Record<string, string> = {},
+): Promise<SpawnResult> {
   return spawnCommand(
     process.execPath,
     [VITE_BIN, 'build', '--outDir', outDir, '--emptyOutDir'],
-    { env, timeoutMs: BUILD_TIMEOUT_MS },
+    { cwd: fixture.root, env, timeoutMs: BUILD_TIMEOUT_MS },
   );
 }
 
@@ -110,6 +119,7 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
   it(
     'FND-ENV-04, FND-ENV-05: a build with every Secret_Variable and an unlisted non-VITE variable set to sentinels writes none of them',
     async () => {
+      const fixture = newFixture();
       const outDir = path.join(makeTmp(), 'out');
       const env: Record<string, string> = {};
       for (const name of SECRET_VARIABLE_NAMES) {
@@ -118,7 +128,7 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
       env[UNLISTED_NAME] = makeSentinel('UNLISTED');
       const sentinels = Object.values(env);
 
-      const result = await runBuild(outDir, env);
+      const result = await runBuild(fixture, outDir, env);
       expect(result.timedOut, describeResult(result)).toBe(false);
       expect(result.code, describeResult(result)).toBe(0);
 
@@ -143,12 +153,43 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
   );
 
   it(
-    'FND-ENV-04: a build with the VITE_-prefixed publishable key set to a sentinel writes nothing that reads it',
+    'FND-ENV-04, FND-ENV-05: a build whose synthetic fixture .env holds every Secret_Variable, an unlisted variable, and VITE_CLERK_PUBLISHABLE_KEY writes none of them',
     async () => {
+      const sentinels: Record<string, string> = {};
+      for (const name of SECRET_VARIABLE_NAMES) {
+        sentinels[name] = makeSentinel(name);
+      }
+      sentinels[UNLISTED_NAME] = makeSentinel('UNLISTED');
+      sentinels[CONTRAST_NAME] = makeSentinel('CLERK_PUBLISHABLE');
+      const values = Object.values(sentinels);
+      const fixture = newFixture({ env: sentinels });
+      const outDir = path.join(makeTmp(), 'out');
+
+      // The process environment holds none of these names. The values come only from the fixture .env.
+      const result = await runBuild(fixture, outDir, {});
+      expect(result.timedOut, describeResult(result)).toBe(false);
+      expect(result.code, describeResult(result)).toBe(0);
+      expect(listFiles(outDir).length).toBeGreaterThan(0);
+
+      // The search must find a planted sentinel, so a miss below is meaningful.
+      const probeDir = makeTmp();
+      const planted = values[0] ?? '';
+      fs.writeFileSync(path.join(probeDir, 'probe.txt'), `prefix ${planted} suffix`);
+      expect(findSentinelHits(probeDir, [planted])).toEqual([{ file: 'probe.txt', sentinel: planted }]);
+
+      expect(findSentinelHits(outDir, values)).toEqual([]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'FND-ENV-04: a build with the VITE-prefixed publishable key set to a sentinel writes nothing that reads it',
+    async () => {
+      const fixture = newFixture();
       const outDir = path.join(makeTmp(), 'out');
       const sentinel = makeSentinel('CLERK_PUBLISHABLE');
 
-      const result = await runBuild(outDir, { [CONTRAST_NAME]: sentinel });
+      const result = await runBuild(fixture, outDir, { [CONTRAST_NAME]: sentinel });
       expect(result.timedOut, describeResult(result)).toBe(false);
       expect(result.code, describeResult(result)).toBe(0);
       expect(listFiles(outDir).length).toBeGreaterThan(0);
@@ -166,12 +207,13 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
   it(
     'FND-ENV-06, FND-SCRIPT-05: a build with no Env_Template variable exits 0, writes index.html, and removes stale files',
     async () => {
+      const fixture = newFixture();
       const outDir = path.join(makeTmp(), 'out');
       fs.mkdirSync(path.join(outDir, 'assets'), { recursive: true });
       fs.writeFileSync(path.join(outDir, 'stale-from-previous-build.txt'), 'stale');
       fs.writeFileSync(path.join(outDir, 'assets', 'old.js'), 'stale();');
 
-      const result = await runBuild(outDir);
+      const result = await runBuild(fixture, outDir);
       expect(result.timedOut, describeResult(result)).toBe(false);
       expect(result.code, describeResult(result)).toBe(0);
 
@@ -185,8 +227,9 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
   it(
     'FND-SHELL-05, FND-ASSET-05, FND-SEC-06: the output holds only index.html, one CSS file and the main.ts JavaScript graph',
     async () => {
+      const fixture = newFixture();
       const outDir = path.join(makeTmp(), 'out');
-      const result = await runBuild(outDir);
+      const result = await runBuild(fixture, outDir);
       expect(result.timedOut, describeResult(result)).toBe(false);
       expect(result.code, describeResult(result)).toBe(0);
 

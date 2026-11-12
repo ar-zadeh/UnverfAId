@@ -3,20 +3,16 @@ import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, type TestContext } from 'vitest';
 import { cleanChildEnv, makeSentinel, SECRET_VARIABLE_NAMES } from '../helpers/env.js';
-import { spawnEntry } from '../helpers/process.js';
+import { spawnCommand, type SpawnResult } from '../helpers/process.js';
+import { useProjectFixtures } from '../helpers/project-fixture.js';
 import { useTmpDir } from '../helpers/tmp.js';
 
-// This file lives in <root>/tests/process, so the Project root is two levels up.
-const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const ROOT_ENV_PATH = path.join(PROJECT_ROOT, '.env');
-// The entry reads <root>/.env. These tests never create it. If one exists, the
-// results would depend on its values, so the tests skip instead of guessing.
-const ROOT_ENV_PRESENT = fs.existsSync(ROOT_ENV_PATH);
-const ROOT_ENV_SKIP_REASON =
-  `Project-root .env exists at ${ROOT_ENV_PATH}. These tests need a run without it, so they are skipped.`;
+// Every entry runs from a disposable fixture root, so the entry reads the fixture's `.env`
+// (or none), never the Project-root `.env`.
+const ENTRY_ARGS = ['--import', 'tsx', 'src/server/index.ts'] as const;
+const DEFAULT_PORT = 3000;
 
 const STARTUP_PREFIX = 'AI Against Humanity server listening on port ';
 const STARTUP_LINE_RE =
@@ -28,6 +24,7 @@ const FIXTURE_MARKER = 'fixture-client-marker';
 const FIXTURE_HTML = `<!doctype html><html lang="en"><title>${FIXTURE_MARKER}</title></html>\n`;
 
 const newTmpDir = useTmpDir();
+const newFixture = useProjectFixtures();
 
 interface Output {
   stdout: string;
@@ -88,15 +85,32 @@ function killTree(child: ChildProcess): void {
   child.kill('SIGKILL');
 }
 
+/** Runs the entry to completion from `root` with a clean environment plus `env`. */
+function runEntry(
+  root: string,
+  args: readonly string[],
+  options: { env?: Record<string, string>; timeoutMs?: number } = {},
+): Promise<SpawnResult> {
+  return spawnCommand(process.execPath, [...ENTRY_ARGS, ...args], {
+    cwd: root,
+    env: options.env,
+    timeoutMs: options.timeoutMs,
+  });
+}
+
 /**
- * Starts `src/server/index.ts` with the given arguments and a clean environment
- * plus `env`. Resolves once a complete startup line is on stdout. Rejects with
- * StartupFailure if the process exits first.
+ * Starts the entry from `root` with a clean environment plus `env`. Resolves once
+ * a complete startup line is on stdout. Rejects with StartupFailure if the process
+ * exits first.
  */
-function startEntry(args: readonly string[], env: Record<string, string>): Promise<Running> {
+function startEntry(
+  root: string,
+  args: readonly string[],
+  env: Record<string, string>,
+): Promise<Running> {
   return new Promise<Running>((resolve, reject) => {
-    const child = spawn(process.execPath, ['--import', 'tsx', 'src/server/index.ts', ...args], {
-      cwd: PROJECT_ROOT,
+    const child = spawn(process.execPath, [...ENTRY_ARGS, ...args], {
+      cwd: root,
       env: cleanChildEnv(env),
       shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -154,37 +168,50 @@ function startEntry(args: readonly string[], env: Record<string, string>): Promi
   });
 }
 
-/** Binds 127.0.0.1:0, reads the port the OS chose, and releases it. */
-function reserveFreePort(): Promise<number> {
-  return new Promise<number>((resolve, reject) => {
-    const probe = net.createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const address = probe.address();
-      const port = typeof address === 'object' && address !== null ? address.port : 0;
-      probe.close((error) => {
-        if (error) {
-          reject(error);
-        } else {
-          resolve(port);
+/** Binds `count` distinct 127.0.0.1 ports, reads the ports the OS chose, and releases them. */
+function reserveFreePorts(count: number): Promise<number[]> {
+  return new Promise<number[]>((resolve, reject) => {
+    const probes: net.Server[] = [];
+    const ports: number[] = [];
+    const next = (): void => {
+      if (ports.length === count) {
+        let closed = 0;
+        for (const probe of probes) {
+          probe.close(() => {
+            closed += 1;
+            if (closed === probes.length) {
+              resolve(ports);
+            }
+          });
         }
+        return;
+      }
+      const probe = net.createServer();
+      probe.once('error', reject);
+      probe.listen(0, '127.0.0.1', () => {
+        const address = probe.address();
+        const port = typeof address === 'object' && address !== null ? address.port : 0;
+        probes.push(probe);
+        ports.push(port);
+        next();
       });
-    });
+    };
+    next();
   });
 }
 
 /**
- * Starts the entry on a free port. If another process takes that port between
- * the reservation and the bind, it retries once with a new port.
+ * Calls `start` with fresh free ports. If another process takes one of those ports
+ * between the reservation and the bind, it retries once with new ports.
  */
-async function startWithFreePort(
-  args: readonly string[],
-  env: Record<string, string> = {},
+async function startOnFreePorts(
+  count: number,
+  start: (ports: number[]) => Promise<Running>,
 ): Promise<Running> {
   for (let attempt = 1; ; attempt += 1) {
-    const port = await reserveFreePort();
+    const ports = await reserveFreePorts(count);
     try {
-      return await startEntry(args, { ...env, PORT: String(port) });
+      return await start(ports);
     } catch (error: unknown) {
       const raced = error instanceof StartupFailure && error.stderr.includes('already in use');
       if (!raced || attempt >= 2) {
@@ -192,6 +219,23 @@ async function startWithFreePort(
       }
     }
   }
+}
+
+/** Reports whether 127.0.0.1:port is free to bind. Any other error is rethrown. */
+function isLoopbackPortFree(port: number): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once('error', (error: NodeJS.ErrnoException) => {
+      if (error.code === 'EADDRINUSE') {
+        resolve(false);
+      } else {
+        reject(error);
+      }
+    });
+    probe.listen(port, '127.0.0.1', () => {
+      probe.close(() => resolve(true));
+    });
+  });
 }
 
 /** Sends a plain GET over loopback and records the status line, headers, and body. */
@@ -303,14 +347,13 @@ describe('server entry process', () => {
     await Promise.all(children.map((running) => settleWithin(running.exited, 5_000)));
   });
 
-  it('FND-PROD-04, FND-SCRIPT-11, FND-TEST-11: production without index.html exits 1 within 10 s, with one stderr line naming the path and npm run build, and no startup line', async (ctx: TestContext) => {
-    if (ROOT_ENV_PRESENT) {
-      ctx.skip(ROOT_ENV_SKIP_REASON);
-      return;
-    }
+  it('FND-PROD-04, FND-SCRIPT-11, FND-TEST-11: production without index.html exits 1 within 10 s, with one stderr line naming the path and npm run build, and no startup line', async () => {
+    const fixture = newFixture();
     const dir = newTmpDir();
 
-    const result = await spawnEntry(['--mode=production', `--client-dir=${dir}`], { timeoutMs: 10_000 });
+    const result = await runEntry(fixture.root, ['--mode=production', `--client-dir=${dir}`], {
+      timeoutMs: 10_000,
+    });
 
     expect(result.timedOut).toBe(false);
     expect(result.code).toBe(1);
@@ -320,14 +363,11 @@ describe('server entry process', () => {
     expect(result.stdout).not.toContain(STARTUP_PREFIX);
   }, TEST_TIMEOUT_MS);
 
-  it('FND-CFG-04: PORT=abc exits 1 with one stderr line naming PORT and 1 to 65535, and prints no startup line', async (ctx: TestContext) => {
-    if (ROOT_ENV_PRESENT) {
-      ctx.skip(ROOT_ENV_SKIP_REASON);
-      return;
-    }
+  it('FND-CFG-04: PORT=abc exits 1 with one stderr line naming PORT and 1 to 65535, and prints no startup line', async () => {
+    const fixture = newFixture();
 
     // The entry rejects PORT before it calls listen, so no startup line means no socket was opened.
-    const result = await spawnEntry([], { env: { PORT: 'abc' }, timeoutMs: 10_000 });
+    const result = await runEntry(fixture.root, [], { env: { PORT: 'abc' }, timeoutMs: 10_000 });
 
     expect(result.timedOut).toBe(false);
     expect(result.code).toBe(1);
@@ -338,13 +378,98 @@ describe('server entry process', () => {
     expect(result.stdout).not.toContain(STARTUP_PREFIX);
   }, TEST_TIMEOUT_MS);
 
-  it('FND-CFG-04, FND-HTTP-05: the same entry with a valid free PORT starts in development and reports that port', async (ctx: TestContext) => {
-    if (ROOT_ENV_PRESENT) {
-      ctx.skip(ROOT_ENV_SKIP_REASON);
+  it('FND-CFG-09: a fixture .env with PORT=abc and no process PORT exits 1 with one stderr line naming PORT and 1 to 65535, and prints no startup line', async () => {
+    const fixture = newFixture({ env: { PORT: 'abc' } });
+
+    const result = await runEntry(fixture.root, [], { timeoutMs: 10_000 });
+
+    expect(result.timedOut).toBe(false);
+    expect(result.code).toBe(1);
+    const errorLines = lines(result.stderr);
+    expect(errorLines).toHaveLength(1);
+    expect(errorLines[0]).toContain('PORT');
+    expect(errorLines[0]).toContain('1 to 65535');
+    expect(result.stdout).not.toContain(STARTUP_PREFIX);
+
+    // Contrast: the same fixture with a valid PORT in its .env starts on that port.
+    let validPort = 0;
+    const running = await startOnFreePorts(1, async ([freePort]) => {
+      validPort = freePort ?? 0;
+      fixture.writeEnv({ PORT: String(validPort) });
+      return startEntry(fixture.root, [], {});
+    });
+    expect(running.port).toBe(validPort);
+  }, TEST_TIMEOUT_MS);
+
+  it('FND-CFG-06: a fixture .env PORT sets the port when the process has no PORT', async () => {
+    const fixture = newFixture();
+    let filePort = 0;
+
+    const running = await startOnFreePorts(1, async ([port]) => {
+      filePort = port;
+      fixture.writeEnv({ PORT: String(port) });
+      return startEntry(fixture.root, [], {});
+    });
+
+    expect(lines(running.output.stdout)).toEqual([
+      `AI Against Humanity server listening on port ${filePort} (development)`,
+    ]);
+    expect(running.port).toBe(filePort);
+  }, TEST_TIMEOUT_MS);
+
+  it('FND-CFG-06: a process PORT wins over the fixture .env PORT', async () => {
+    const fixture = newFixture();
+    let filePort = 0;
+    let processPort = 0;
+
+    const running = await startOnFreePorts(2, async ([filePortFree, processPortFree]) => {
+      filePort = filePortFree ?? 0;
+      processPort = processPortFree ?? 0;
+      fixture.writeEnv({ PORT: String(filePort) });
+      return startEntry(fixture.root, [], { PORT: String(processPort) });
+    });
+
+    expect(lines(running.output.stdout)).toEqual([
+      `AI Against Humanity server listening on port ${processPort} (development)`,
+    ]);
+    expect(running.port).toBe(processPort);
+    expect(running.port).not.toBe(filePort);
+  }, TEST_TIMEOUT_MS);
+
+  it('FND-CFG-06: an empty process PORT wins over a fixture .env PORT=abc and means the default port 3000', async (ctx: TestContext) => {
+    if (!(await isLoopbackPortFree(DEFAULT_PORT))) {
+      ctx.skip(`port ${DEFAULT_PORT} is already in use on 127.0.0.1; the default-port case would bind the wrong listener`);
       return;
     }
+    const fixture = newFixture({ env: { PORT: 'abc' } });
 
-    const running = await startWithFreePort([]);
+    const running = await startEntry(fixture.root, [], { PORT: '' });
+
+    expect(lines(running.output.stdout)).toEqual([
+      `AI Against Humanity server listening on port ${DEFAULT_PORT} (development)`,
+    ]);
+    expect(running.port).toBe(DEFAULT_PORT);
+  }, TEST_TIMEOUT_MS);
+
+  it('FND-CFG-08: with no fixture .env, the entry starts normally on the process PORT', async () => {
+    const fixture = newFixture();
+    expect(fs.existsSync(path.join(fixture.root, '.env'))).toBe(false);
+
+    const running = await startOnFreePorts(1, async ([port]) =>
+      startEntry(fixture.root, [], { PORT: String(port) }),
+    );
+
+    expect(lines(running.output.stdout)).toEqual([
+      `AI Against Humanity server listening on port ${running.port} (development)`,
+    ]);
+  }, TEST_TIMEOUT_MS);
+
+  it('FND-CFG-04, FND-HTTP-05: the same entry with a valid free PORT starts in development and reports that port', async () => {
+    const fixture = newFixture();
+
+    const running = await startOnFreePorts(1, async ([port]) =>
+      startEntry(fixture.root, [], { PORT: String(port) }),
+    );
 
     expect(lines(running.output.stdout)).toEqual([
       `AI Against Humanity server listening on port ${running.port} (development)`,
@@ -354,11 +479,8 @@ describe('server entry process', () => {
     expect(health.body).toBe('{"status":"ok"}');
   }, TEST_TIMEOUT_MS);
 
-  it('FND-HTTP-08: an occupied port exits 1 with one stderr line naming the port and no startup line; after the port is freed, the same entry starts', async (ctx: TestContext) => {
-    if (ROOT_ENV_PRESENT) {
-      ctx.skip(ROOT_ENV_SKIP_REASON);
-      return;
-    }
+  it('FND-HTTP-08: an occupied port exits 1 with one stderr line naming the port and no startup line; after the port is freed, the same entry starts', async () => {
+    const fixture = newFixture();
 
     const occupier = net.createServer();
     const port = await new Promise<number>((resolve, reject) => {
@@ -370,7 +492,10 @@ describe('server entry process', () => {
     });
 
     try {
-      const result = await spawnEntry([], { env: { PORT: String(port) }, timeoutMs: SPAWN_TIMEOUT_MS });
+      const result = await runEntry(fixture.root, [], {
+        env: { PORT: String(port) },
+        timeoutMs: SPAWN_TIMEOUT_MS,
+      });
 
       expect(result.timedOut).toBe(false);
       expect(result.code).toBe(1);
@@ -383,21 +508,20 @@ describe('server entry process', () => {
     }
 
     // Contrast: with the occupier closed, the same PORT starts.
-    const running = await startEntry([], { PORT: String(port) });
+    const running = await startEntry(fixture.root, [], { PORT: String(port) });
     expect(lines(running.output.stdout)).toEqual([
       `AI Against Humanity server listening on port ${port} (development)`,
     ]);
   }, TEST_TIMEOUT_MS);
 
-  it('FND-HTTP-05, FND-SCRIPT-06: production with a fixture client prints one startup line with the port and production, and serves /health and the fixture', async (ctx: TestContext) => {
-    if (ROOT_ENV_PRESENT) {
-      ctx.skip(ROOT_ENV_SKIP_REASON);
-      return;
-    }
+  it('FND-HTTP-05, FND-SCRIPT-06: production with a fixture client prints one startup line with the port and production, and serves /health and the fixture', async () => {
+    const fixture = newFixture();
     const dir = newTmpDir();
     fs.writeFileSync(path.join(dir, 'index.html'), FIXTURE_HTML);
 
-    const running = await startWithFreePort(['--mode=production', `--client-dir=${dir}`]);
+    const running = await startOnFreePorts(1, async ([port]) =>
+      startEntry(fixture.root, ['--mode=production', `--client-dir=${dir}`], { PORT: String(port) }),
+    );
 
     const health = await httpGet(running.port, '/health');
     expect(health.status).toBe(200);
@@ -413,11 +537,7 @@ describe('server entry process', () => {
     ]);
   }, TEST_TIMEOUT_MS);
 
-  it('FND-SEC-03, FND-SEC-07, FND-HTTP-05: no Secret_Variable sentinel appears in output, status lines, headers, or bodies for /health, /api/x, /nope.js, or a /ws upgrade', async (ctx: TestContext) => {
-    if (ROOT_ENV_PRESENT) {
-      ctx.skip(ROOT_ENV_SKIP_REASON);
-      return;
-    }
+  it('FND-SEC-03, FND-SEC-07, FND-HTTP-05: no Secret_Variable sentinel appears in output, status lines, headers, or bodies for /health, /api/x, /nope.js, or a /ws upgrade', async () => {
     const dir = newTmpDir();
     fs.writeFileSync(path.join(dir, 'index.html'), FIXTURE_HTML);
 
@@ -439,7 +559,15 @@ describe('server entry process', () => {
     const values = Object.values(sentinels);
     expect(new Set(values).size).toBe(values.length);
 
-    const running = await startWithFreePort(['--mode=production', `--client-dir=${dir}`], sentinels);
+    // Sentinels reach the entry both from the fixture .env and from the process environment.
+    const fixture = newFixture({ env: sentinels });
+
+    const running = await startOnFreePorts(1, async ([port]) =>
+      startEntry(fixture.root, ['--mode=production', `--client-dir=${dir}`], {
+        ...sentinels,
+        PORT: String(port),
+      }),
+    );
 
     const health = await httpGet(running.port, '/health');
     const api = await httpGet(running.port, '/api/x');
@@ -460,8 +588,8 @@ describe('server entry process', () => {
     expect(leaked).toEqual([]);
 
     // Contrast: the search finds a sentinel that is planted in text, and does not invent matches.
-    expect(containsSentinel(`planted ${values[0]} inside text`, values[0])).toBe(true);
-    expect(containsSentinel('no secret in this text', values[0])).toBe(false);
+    expect(containsSentinel(`planted ${values[0]} inside text`, values[0] ?? '')).toBe(true);
+    expect(containsSentinel('no secret in this text', values[0] ?? '')).toBe(false);
 
     // Contrast: the probed responses are real answers, not empty output.
     expect(health.status).toBe(200);
