@@ -1,0 +1,22 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.glb binary
+*.bin binary
+*.ktx2 binary
+*.hdr binary
+*.exr binary
+*.ogg binary
+*.mp3 binary
+*.wav binary
+*.blend binary
+*.blend1 binary
+*.woff binary
+*.woff2 binary
+*.zip binary
+# Brief files stay byte-identical on checkout, including under core.autocrlf=true (FND-IGNORE-06).
+/build/** -text

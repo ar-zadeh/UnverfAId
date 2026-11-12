@@ -1,0 +1,17 @@
+Short hatch opening cue from a recording supplied by the user
+
+Filename: tanweraman-grave-yard-iron-gate-opening-392362.mp3
+Creator indicated by filename: tanweraman
+Source in the workspace root. Prepared 2026-11-09 as hatch-opening.wav.
+
+The original recording remains in the workspace. The gameplay cue uses:
+- Movement excerpt 1.52-2.10 seconds, compressed to 280 ms.
+- Metal contact excerpt 5.70-6.14 seconds, compressed to a 220 ms ring-out.
+- FFmpeg atempo=2 preserves the original pitch while retaining 2x tempo.
+- Gentle high/low-pass filtering, short edge fades, peak normalization to -5 dBFS.
+- Mono 44.1 kHz 16-bit WAV; total length 500 ms.
+
+The cue starts at DROP_DELAY_MS. Its initial 280 ms matches the trapdoor's
+HATCH_OPEN_DURATION_MS, followed by the short stop/contact tail.
+Playback rate is 1 because the speed change is baked into the cue without an
+octave pitch shift. It shares the game's master volume and limiter.

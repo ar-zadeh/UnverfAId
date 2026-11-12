@@ -1,0 +1,26 @@
+.env
+.env.*
+!.env.example
+game-access.config.json
+node_modules/
+dist/
+# Keep temporary output hidden; allow only the root evidence directory.
+.tmp/
+!/.tmp/
+/.tmp/*
+!/.tmp/evidence/
+recordings/
+trailer/
+# Brief binaries are hidden; the asset manifests remain readable.
+build/assets/**
+!build/assets/README.md
+!build/assets/SHA256SUMS.txt
+# Restored large binaries
+/src/client/public/models/
+/src/client/public/textures/
+*.blend
+*.blend1
+*.pem
+*.key
+*.p12
+*.pfx

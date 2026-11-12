@@ -1,0 +1,9 @@
+Textures from Poly Haven (https://polyhaven.com), released under CC0 1.0 (public domain).
+No attribution is required; this file records where they came from.
+
+  concrete_wall_006        https://polyhaven.com/a/concrete_wall_006
+  damaged_concrete_floor   https://polyhaven.com/a/damaged_concrete_floor
+  metal_plate_02           https://polyhaven.com/a/metal_plate_02
+
+Each is the 1K JPG set, recompressed: _diff is colour, _nor_gl is the OpenGL normal map,
+and _arm packs ambient occlusion, roughness and metalness into red, green and blue.

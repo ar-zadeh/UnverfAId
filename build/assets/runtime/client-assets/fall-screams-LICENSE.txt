@@ -1,0 +1,23 @@
+Falling scream recordings
+
+Both recordings are dedicated to the public domain under CC0 1.0 Universal:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+fall-scream-male.mp3
+Title: Scream.wav
+Creator: FngerSounds
+Source: https://freesound.org/people/FngerSounds/sounds/249791/
+Downloaded HQ preview: https://cdn.freesound.org/previews/249/249791_4149794-hq.mp3
+
+fall-scream-female.mp3
+Title: scream_female_dry
+Creator: perspektywa_tn
+Source: https://freesound.org/people/perspektywa_tn/sounds/844112/
+Downloaded HQ preview: https://cdn.freesound.org/previews/844/844112_18419352-hq.mp3
+
+Downloaded 2026-11-09. Both source pages explicitly identify their recordings as
+CC0 and allow copying, modification, distribution and commercial use.
+
+Preparation: leading silence trimmed, converted to mono at 44.1 kHz,
+peak normalized to -3 dBFS before encoding, short edge fades, MP3 at 128 kbps.
+Playback adds a distance fade, low-pass filtering, and one quiet echo tap.

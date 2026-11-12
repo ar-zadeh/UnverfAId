@@ -1,0 +1,237 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000" fill="none">
+  <defs>
+    <linearGradient id="wall" x2="0.7" y2="1"><stop stop-color="#44473a"/><stop offset=".55" stop-color="#353e33"/><stop offset="1" stop-color="#192822"/></linearGradient>
+    <linearGradient id="side"><stop stop-color="#111d19"/><stop offset="1" stop-color="#4b5140"/></linearGradient>
+    <linearGradient id="floor" x2="0.3" y2="1"><stop stop-color="#2f3024"/><stop offset="1" stop-color="#101d18"/></linearGradient>
+    <linearGradient id="wood" x2=".2" y2="1"><stop stop-color="#655b3b"/><stop offset=".4" stop-color="#4b452d"/><stop offset="1" stop-color="#262b20"/></linearGradient>
+    <linearGradient id="table" x2="0.2" y2="1"><stop stop-color="#69603f"/><stop offset=".45" stop-color="#474c34"/><stop offset="1" stop-color="#283728"/></linearGradient>
+    <linearGradient id="leg"><stop stop-color="#1b2118"/><stop offset=".35" stop-color="#4c4730"/><stop offset="1" stop-color="#151e15"/></linearGradient>
+    <linearGradient id="door" x2="0.6" y2="1"><stop stop-color="#3f4939"/><stop offset="1" stop-color="#0c1b16"/></linearGradient>
+    <linearGradient id="glass" x2="0.5" y2="1"><stop stop-color="#89a38a"/><stop offset="1" stop-color="#273d32"/></linearGradient>
+    <linearGradient id="book-cover" x2=".8" y2="1"><stop stop-color="#6d4938"/><stop offset=".5" stop-color="#4e3429"/><stop offset="1" stop-color="#2c271e"/></linearGradient>
+    <linearGradient id="robot-steel" x1="0" y1="0" x2=".4" y2="1"><stop stop-color="#929a87"/><stop offset=".35" stop-color="#5f7063"/><stop offset=".75" stop-color="#35483b"/><stop offset="1" stop-color="#172a23"/></linearGradient>
+    <linearGradient id="robot-edge" x2=".7" y2="1"><stop stop-color="#b8b7a0"/><stop offset="1" stop-color="#495b4c"/></linearGradient>
+    <radialGradient id="shade"><stop stop-color="#5a6950"/><stop offset=".65" stop-color="#273e2d"/><stop offset="1" stop-color="#14241b"/></radialGradient>
+    <radialGradient id="ambient"><stop stop-color="#aeb68719"/><stop offset="1" stop-color="#aeb68700"/></radialGradient>
+    <pattern id="paper" width="22" height="32" patternUnits="userSpaceOnUse"><path d="M11 0C11 7 19 9 19 16S11 25 11 32C11 25 3 23 3 16S11 7 11 0Z" stroke="#b5b597" stroke-opacity=".08" stroke-width=".8"/><circle cx="11" cy="16" r="2" fill="#b5b597" fill-opacity=".08"/></pattern>
+    <pattern id="panels" width="130" height="200" patternUnits="userSpaceOnUse"><path d="M0 0H130V200H0Z" fill="#26362a" stroke="#62654c" stroke-width="3"/><path d="M12 14H118V185H12Z" fill="#172c24" stroke="#4a533b" stroke-width="2"/><path d="M17 19H113V180H17Z" stroke="#0d1d16" stroke-width="3"/></pattern>
+    <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".65" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncA type="linear" slope=".13"/></feComponentTransfer><feBlend in="SourceGraphic" mode="soft-light"/></filter>
+    <filter id="blur"><feGaussianBlur stdDeviation="20"/></filter>
+    <filter id="soft"><feGaussianBlur stdDeviation="4"/></filter>
+    <g id="chair">
+      <path d="M-43 2-35 192M43 2 35 192" stroke="url(#leg)" stroke-width="13"/>
+      <path d="M-46 4Q0-9 46 4L41 107Q0 118-41 107Z" fill="url(#wood)" stroke="#181f17" stroke-width="5"/>
+      <path d="M-29 21Q0 13 29 21V91H-29Z" fill="#293328" stroke="#777052" stroke-opacity=".3" stroke-width="2"/>
+      <path d="M-19 23V90M0 20V92M19 23V90" stroke="#1a261d" stroke-width="7"/>
+      <path d="M-45 112Q0 100 45 112L57 140Q0 154-57 140Z" fill="url(#wood)" stroke="#1a2419" stroke-width="4"/>
+      <path d="M-48 140-55 228M48 140 55 228" stroke="url(#leg)" stroke-width="12"/>
+      <path d="M-51 190H51" stroke="#313624" stroke-width="7"/>
+    </g>
+  </defs>
+  <!-- Plaster, wallpaper and timber meet at the back of an empty private room. -->
+  <rect width="1600" height="1000" fill="#17231b"/>
+  <path d="M0 0H1600V758L0 850Z" fill="url(#wall)"/>
+  <path d="M0 0H1600V758L0 850Z" fill="url(#paper)"/>
+  <path d="M0 0 274 82V700L0 857Z" fill="url(#side)"/>
+  <path d="M0 0H1600L1498 83H274Z" fill="#14241c"/>
+  <path d="M0 14 272 98H1497L1600 27M0 29 273 110H1499L1600 42" stroke="#74806a" stroke-opacity=".25" stroke-width="5"/>
+  <path d="M0 840 274 693 1600 751V1000H0Z" fill="url(#floor)"/>
+  <path d="M274 693 0 980M380 698 212 1000M500 703 414 1000M620 708 616 1000M745 714 822 1000M875 719 1044 1000M1020 726 1265 1000M1180 733 1500 1000M1360 741 1600 925" stroke="#090f0c" stroke-opacity=".75" stroke-width="3"/>
+  <path d="M152 759 1600 807M0 841 1600 873M0 917 1600 950" stroke="#7a7250" stroke-opacity=".2" stroke-width="2"/>
+  <path d="M0 845 1600 878M0 921 1600 955" stroke="#0a140f" stroke-width="3"/>
+  <path d="M274 500H1600V752L274 697Z" fill="url(#panels)"/>
+  <path d="M274 494H1600V510H274Z" fill="#575b40"/>
+  <path d="M274 514H1600M274 692 1600 748" stroke="#0d2017" stroke-width="8"/>
+  <path d="M274 489H1600M274 685 1600 741" stroke="#8c8760" stroke-opacity=".33" stroke-width="2"/>
+  <!-- A tall, dusty window on the side wall. -->
+  <path d="M12 183 218 226V538L12 620Z" fill="#0a1814" stroke="#57604a" stroke-width="12"/>
+  <path d="M25 201 202 236V525L25 592Z" fill="url(#glass)"/>
+  <path d="M83 213V570M147 225V548M25 333 202 341M25 464 202 438" stroke="#1b2c23" stroke-width="9"/>
+  <path d="M26 201 202 238M25 590 203 525" stroke="#b3b391" stroke-opacity=".35" stroke-width="2"/>
+  <path d="M-15 169Q53 181 72 206C18 317 75 408 22 615L-15 641Z" fill="#1d2c24"/>
+  <path d="M-7 210Q30 310 8 477M5 203Q53 344 19 518" stroke="#3a4938" stroke-width="5"/>
+  <path d="M202 217Q244 258 226 546L252 555 258 207Z" fill="#243428"/>
+  <path d="M211 222Q240 351 231 528" stroke="#556047" stroke-opacity=".5" stroke-width="3"/>
+  <path d="M25 529 202 474 856 968 414 1000Z" fill="#9aa578" opacity=".04"/>
+  <!-- A closed door and its faint brass hardware. -->
+  <path d="M776 180H978V704L776 696Z" fill="#091812" stroke="#66664a" stroke-width="9"/>
+  <path d="M790 197H963V693L790 688Z" fill="url(#door)" stroke="#16261c" stroke-width="4"/>
+  <path d="M806 218H946V451H806ZM806 482H946V672H806Z" stroke="#62654c" stroke-opacity=".5" stroke-width="4"/>
+  <path d="M815 227H937V442H815ZM815 491H937V663H815Z" stroke="#081a13" stroke-width="4"/>
+  <rect x="923" y="459" width="10" height="41" rx="4" fill="#666043"/>
+  <path d="M928 472H947" stroke="#b3a06c" stroke-width="5" stroke-linecap="round"/>
+  <rect x="847" y="253" width="57" height="24" rx="2" fill="#191f15" stroke="#9b8554" stroke-opacity=".5"/>
+  <text x="875" y="269" fill="#b3a477" text-anchor="middle" font-family="monospace" font-size="10" letter-spacing="3">XIII</text>
+  <!-- The wall on which the menu is discovered. -->
+  <rect x="1020" y="219" width="464" height="411" fill="#182d23" opacity=".33"/>
+  <path d="M1040 219H1464M1040 631H1464" stroke="#797a59" stroke-opacity=".32"/>
+  <path d="M1030 213V225M1474 213V225M1030 625V637M1474 625V637" stroke="#797a59" stroke-opacity=".5"/>
+  <!-- Framed portraits: only silhouettes remain. -->
+  <g transform="translate(343 178) rotate(-3)">
+    <rect width="111" height="139" fill="#17271e" stroke="#767151" stroke-width="7"/>
+    <rect x="10" y="10" width="91" height="119" fill="#333d2d" stroke="#121e16" stroke-width="3"/>
+    <ellipse cx="56" cy="53" rx="18" ry="24" fill="#1e2b20"/>
+    <path d="M21 127V111Q27 76 55 76T91 111V127" fill="#1b291f"/>
+  </g>
+  <g transform="translate(493 204) rotate(2)">
+    <rect width="83" height="112" fill="#17251b" stroke="#595940" stroke-width="6"/>
+    <ellipse cx="42" cy="41" rx="15" ry="21" fill="#2e3828"/>
+    <path d="M14 106Q12 65 42 65T70 106" fill="#2c3626"/>
+  </g>
+  <circle cx="656" cy="242" r="43" fill="#1e2e23" stroke="#797251" stroke-width="5"/>
+  <circle cx="656" cy="242" r="35" fill="#67705a" opacity=".5"/>
+  <path d="M656 211V217M687 242H681M656 273V267M625 242H631M656 242V220M656 242 640 255" stroke="#15271d" stroke-width="3"/>
+  <circle cx="656" cy="242" r="3" fill="#b5a473"/>
+  <!-- The hanging lamp is broken and unlit: a split shade and shattered bulb. -->
+  <path d="M538 0V323" stroke="#0a1610" stroke-width="6"/>
+  <path d="M540 0V322" stroke="#80816a" stroke-opacity=".25"/>
+  <g id="broken-lamp" transform="rotate(18 539 329)">
+    <title>A broken hanging lamp with a torn shade and shattered, unlit bulb</title>
+    <rect x="523" y="321" width="32" height="33" rx="8" fill="#2e3d2b" stroke="#55604a" stroke-width="1"/>
+    <path d="M520 342Q538 328 556 342L567 352 558 356 574 365 562 371 571 381 548 378 527 392 500 389 475 383Z" fill="url(#shade)" stroke="#697454" stroke-width="2"/>
+    <path d="M477 382Q513 374 548 378L567 383 545 390 527 393Q498 393 477 386Z" fill="#0a1711" stroke="#3f5139" stroke-width="1.5"/>
+    <path d="m557 344-9 12 7 9-15 8M566 366l-10 6 11 10M512 340l4 9-6 8" stroke="#111f17" stroke-width="2"/>
+    <path d="m558 356 6-2M562 371l7-2M548 378l9 4M527 392l-5-5" stroke="#89917a" stroke-width="1.5"/>
+    <path d="M493 373Q510 378 526 379" stroke="#5c765b" stroke-opacity=".5" stroke-width="2"/>
+    <path d="M532 365H546V375H532Z" fill="#53614e" stroke="#243c2a" stroke-width="1"/>
+    <path d="M533 368H545M533 371H545" stroke="#8b9279" stroke-opacity=".6" stroke-width="1"/>
+    <path d="M532 375 529 381 532 389 537 383 542 390 548 382 546 375" fill="#425947" fill-opacity=".25" stroke="#83967b" stroke-opacity=".6" stroke-width="1.2"/>
+    <path d="m536 375 2 6m5-6-2 4" stroke="#7b8067" stroke-width="1"/>
+    <path d="M549 346q13 9 9 22t8 27m-19-47q8 12 4 19" stroke="#665d40" stroke-width="1.5"/>
+  </g>
+  <!-- Six empty seats and a weathered oval table. -->
+  <ellipse cx="545" cy="846" rx="337" ry="75" fill="#020d07" opacity=".7" filter="url(#blur)"/>
+  <use href="#chair" transform="translate(377 483) scale(.84)"/>
+  <use href="#chair" transform="translate(547 466) scale(.8)"/>
+  <use href="#chair" transform="translate(713 503) scale(.82)"/>
+  <path d="M358 663 336 855H364L395 669M690 667 719 852H747L730 658" fill="url(#leg)" stroke="#19291b" stroke-width="4"/>
+  <path d="M512 693 501 858Q542 881 585 855L573 693Z" fill="url(#leg)"/>
+  <ellipse cx="543" cy="665" rx="271" ry="102" fill="#212d1f" stroke="#19271a" stroke-width="8"/>
+  <ellipse cx="543" cy="651" rx="276" ry="100" fill="url(#wood)" stroke="#8b8052" stroke-opacity=".7" stroke-width="3"/>
+  <ellipse cx="543" cy="646" rx="253" ry="85" fill="url(#table)" stroke="#262f21" stroke-width="2"/>
+  <ellipse cx="543" cy="646" rx="229" ry="70" stroke="#9e9664" stroke-opacity=".45" stroke-width="1.5"/>
+  <path d="M351 615Q530 598 743 624M325 644Q519 627 767 654M342 675Q530 658 739 682" stroke="#122418" stroke-opacity=".3"/>
+  <path d="M420 574 461 718M564 565 586 728M677 585 686 712" stroke="#9d9367" stroke-opacity=".12"/>
+  <!-- Small pieces of the dead bulb have fallen onto the table. -->
+  <g fill="#6e8870" fill-opacity=".15" stroke="#87967b" stroke-opacity=".5" stroke-width=".8">
+    <path d="m454 596 9 3-7 4Z"/>
+    <path d="m468 606 4-7 5 9Z"/>
+    <path d="m445 613 7-2-3 5Z"/>
+    <path d="m484 595 3 3-5 1Z"/>
+  </g>
+  <!-- A leather-bound Turing Test book lies in the same perspective as the tabletop. -->
+  <g id="turing-test-book" transform="matrix(1 .18 -.48 .53 607 573)">
+    <title>A worn book about the Turing Test</title>
+    <rect x="-5" y="5" width="145" height="152" rx="4" fill="#0e1b13" opacity=".65"/>
+    <path d="M0 11H133V155H0Z" fill="#a79e78" stroke="#3c3526" stroke-width="2"/>
+    <path d="M8 146H131M8 150H131M127 13V147" stroke="#695e42" stroke-width="1"/>
+    <rect width="137" height="146" rx="3" fill="url(#book-cover)" stroke="#8b7450" stroke-width="2"/>
+    <path d="M9 0V146" stroke="#291f19" stroke-width="7"/>
+    <path d="M15 10H126V134H15Z" stroke="#b39a63" stroke-opacity=".65"/>
+    <path d="M20 15H121V129H20Z" stroke="#b39a63" stroke-opacity=".28"/>
+    <path d="M3 20H10M3 37H10M3 110H10M3 128H10" stroke="#c1a671" stroke-width="3"/>
+    <text x="72" y="34" fill="#dac58d" text-anchor="middle" font-family="Georgia, serif" font-size="11" letter-spacing="3">THE</text>
+    <text x="72" y="56" fill="#e2cd95" text-anchor="middle" font-family="Georgia, serif" font-size="20" letter-spacing="1.5">TURING</text>
+    <text x="72" y="79" fill="#e2cd95" text-anchor="middle" font-family="Georgia, serif" font-size="20" letter-spacing="4">TEST</text>
+    <path d="M40 87H104" stroke="#ae935e" stroke-width="1"/>
+    <g stroke="#bba16a" stroke-width="1.5">
+      <circle cx="72" cy="105" r="11"/>
+      <path d="M72 94V116M61 105H68M76 101H83M76 109H83M68 99V111M83 105H91M53 105H61"/>
+    </g>
+    <text x="72" y="126" fill="#bda77a" text-anchor="middle" font-family="Georgia, serif" font-size="6.5" letter-spacing="1.7">A. M. TURING</text>
+    <path d="m120 0-5 8 12-3M25 141l11-3M131 93l-5 8" stroke="#b5a079" stroke-opacity=".45" stroke-width="1.2"/>
+  </g>
+  <!-- Unfinished drinks, playing cards and a sealed envelope. -->
+  <g transform="translate(489 620) rotate(-13)"><path d="M0 0H70L85 33H11Z" fill="#a79c70"/><path d="M0 0 44 20 70 0M11 33 36 15M85 33 54 15" stroke="#766a47" stroke-width="1.4"/><ellipse cx="43" cy="18" rx="7" ry="4" fill="#703d2b"/></g>
+  <g transform="translate(613 653) rotate(12)"><path d="M0 0H25L31 33H5Z" fill="#b4af8b"/><path d="m10 9 7-5 7 6-6 6Z" fill="#6a3426"/></g>
+  <g transform="translate(425 670) rotate(-25)"><path d="M0 0H23L28 30H4Z" fill="#92997a"/><path d="m8 10 6-5 7 5-6 6Z" fill="#2c3828"/></g>
+  <ellipse cx="388" cy="615" rx="17" ry="6" fill="#192e20"/>
+  <path d="M375 590 378 613Q388 620 399 613L402 590" fill="#77806a" fill-opacity=".3" stroke="#b5b38b" stroke-opacity=".5"/>
+  <ellipse cx="388" cy="590" rx="13" ry="4" fill="#7d8060" fill-opacity=".4" stroke="#c1b990" stroke-opacity=".5"/>
+  <g transform="translate(70 12)">
+    <path d="M679 604 681 623Q692 630 702 623L705 604" fill="#808168" fill-opacity=".25" stroke="#b5b38b" stroke-opacity=".4"/>
+    <ellipse cx="692" cy="604" rx="13" ry="4" fill="#2b3625" stroke="#bab48a" stroke-opacity=".5"/>
+  </g>
+  <use href="#chair" transform="translate(283 648) rotate(-9) scale(1.1)"/>
+  <use href="#chair" transform="translate(771 658) rotate(9) scale(1.1)"/>
+  <use href="#chair" transform="translate(533 743) scale(1.2)"/>
+  <!-- A ruined humanoid robot on the floor, still holding its removed processor. -->
+  <g id="broken-robot" transform="translate(955 839) rotate(-13)">
+    <title>A broken robot with a torn-open torso, exposed wires, and a CPU in its hand</title>
+    <ellipse cx="21" cy="46" rx="218" ry="46" fill="#020c07" opacity=".75" filter="url(#soft)"/>
+    <!-- Legs, splayed across the floorboards, with exposed knee bearings. -->
+    <path d="m87 1 52-23 65 37-8 22-67-25-30 18Z" fill="url(#robot-steel)" stroke="#1b3025" stroke-width="3"/>
+    <path d="m99 33 43 19 42 51-21 13-49-43-34-12Z" fill="url(#robot-steel)" stroke="#1b3025" stroke-width="3"/>
+    <path d="m134-14 46 24M121 61l38 39" stroke="#abb19a" stroke-opacity=".48" stroke-width="2"/>
+    <circle cx="195" cy="27" r="15" fill="#172c22" stroke="#647563" stroke-width="4"/>
+    <circle cx="174" cy="108" r="14" fill="#172c22" stroke="#647563" stroke-width="4"/>
+    <path d="m205 22 54-3 4 21-58 4M181 111l48 13-4 22-56-25" fill="url(#robot-steel)" stroke="#1b3025" stroke-width="3"/>
+    <path d="m247 15 24 1 11 24-22 4-9-9M217 128l25 2 14 20-28 3-10-10" fill="#667664" stroke="#24392b" stroke-width="3"/>
+    <path d="M211 27H246M185 119l30 9" stroke="#adb096" stroke-opacity=".35" stroke-width="2"/>
+    <!-- One arm is limp; the other bends up to cradle the CPU. -->
+    <circle cx="-91" cy="31" r="14" fill="#182f24" stroke="#6c7c68" stroke-width="4"/>
+    <path d="m-94 37-21 40 40 15 8-18-24-9 15-22Z" fill="url(#robot-steel)" stroke="#263c2d" stroke-width="3"/>
+    <circle cx="-76" cy="82" r="10" fill="#263a2b" stroke="#8a9479" stroke-width="3"/>
+    <path d="m-67 79 35 5-2 16-35-6" fill="url(#robot-steel)" stroke="#273c2d" stroke-width="3"/>
+    <path d="m-35 82 15-2 12 10-6 13-24-7Z" fill="#71816c" stroke="#2d4431" stroke-width="2"/>
+    <path d="m-26 86 12 5M-29 91l13 5" stroke="#b4b59b" stroke-width="2"/>
+    <circle cx="-80" cy="-32" r="14" fill="#1c3327" stroke="#7c8a72" stroke-width="4"/>
+    <path d="m-90-39-18-39 20-11 29 48Z" fill="url(#robot-steel)" stroke="#223a2a" stroke-width="3"/>
+    <circle cx="-96" cy="-83" r="11" fill="#293e2e" stroke="#919c82" stroke-width="3"/>
+    <path d="m-91-94 54-18 9 17-56 24Z" fill="url(#robot-steel)" stroke="#2b4431" stroke-width="3"/>
+    <path d="m-79-87 39-14" stroke="#b0b49a" stroke-opacity=".6" stroke-width="2"/>
+    <!-- Neck, head and an unlit optical sensor. -->
+    <path d="M-124-13H-92V15H-124Z" fill="#172a21" stroke="#536b54" stroke-width="3"/>
+    <path d="M-120-9V11M-111-9V11M-102-9V11" stroke="#a8aa8c" stroke-width="3"/>
+    <g transform="translate(-151 -4) rotate(-9)">
+      <path d="M-30-25-18-36 20-33 32-18 27 25 12 33-23 25-34 7Z" fill="url(#robot-steel)" stroke="#182e22" stroke-width="3"/>
+      <path d="M-25-22 21-24 25-5-28-3Z" fill="#101f19" stroke="#6c8069" stroke-width="2"/>
+      <path d="M-18-14H-7M8-15h10" stroke="#738a76" stroke-width="4"/>
+      <path d="m5-26 5 11-7 5 6 9" stroke="#151f18" stroke-width="2"/>
+      <path d="M-15 10H17V20H-15Z" fill="#243b2b" stroke="#a0a88b" stroke-opacity=".6"/>
+      <path d="M-9 11V19M-2 11V19M5 11V19M12 11V19" stroke="#8b9b7e" stroke-width="1.5"/>
+      <circle cx="-22" cy="-29" r="2" fill="#c0b99a"/><circle cx="21" cy="24" r="2" fill="#c0b99a"/>
+      <path d="m-33-11-13-2-5 8" stroke="#896d45" stroke-width="2"/>
+    </g>
+    <!-- The abdomen has been ripped open: torn plating surrounds a deep cavity. -->
+    <path d="M-92-32-64-45-28-40 7-35 43-28 64-13 62 38 33 54-1 49-30 46-76 35-94 17Z" fill="url(#robot-steel)" stroke="#283e2c" stroke-width="3"/>
+    <path d="M-80-25-64-35-39-32-37-13-50-9-42 4-53 16-34 22-39 34-75 24-85 8Z" fill="#627b65" stroke="#adb59b" stroke-opacity=".55" stroke-width="1.5"/>
+    <path d="M-38-30-22-20-8-37 7-24 24-31 34-16 51-18 40-2 58 11 43 18 49 33 28 32 18 46 3 33-9 43-21 28-37 31-30 14-45 7-32-5-46-14Z" fill="#06150f" stroke="url(#robot-edge)" stroke-width="3"/>
+    <path d="m-20-14 39-2 7 32-41 7Z" fill="#254331" stroke="#4b7450" stroke-width="1.5"/>
+    <path d="M-10-8H12V14H-10Z" fill="#152a1e" stroke="#a69561" stroke-width="2"/>
+    <path d="M-16-8h-6v18h6M19-8h8v16h-8M-6-16v-9M6-16v-6M-2 22v8" stroke="#859568" stroke-width="1.5"/>
+    <path d="M-31-15Q-2-2-19 12T-2 34Q23 58 32 29T50 18" stroke="#9d6844" stroke-width="4"/>
+    <path d="M-23-24Q6-39 24-17T14 13Q-8 18 11 30T24 57Q18 75 42 75" stroke="#ac8a54" stroke-width="3"/>
+    <path d="M-35 1Q-48 26-19 32T-15 51Q-30 72-51 57" stroke="#738872" stroke-width="3"/>
+    <path d="M32-23Q65-34 69-12T57 15Q38 46 71 55" stroke="#6a4132" stroke-width="3"/>
+    <path d="m-35-28 12 10M-9-35 5 12M30-30l-5 17M46-6l-15 9M40 34l-16-10" stroke="#a8b095" stroke-width="3"/>
+    <path d="m-39 36 13-5 8 9M44-20 8-3" stroke="#24352a" stroke-width="2"/>
+    <circle cx="-68" cy="-23" r="3" fill="#b9b595"/><circle cx="-74" cy="17" r="3" fill="#b9b595"/>
+    <path d="m65-14 28-9 14 36-19 24-27-1 6-18-9-10Z" fill="url(#robot-steel)" stroke="#253e2b" stroke-width="3"/>
+    <path d="m75-8 12-4 6 21-9 15" stroke="#a4ae92" stroke-opacity=".5" stroke-width="2"/>
+    <!-- Loose bolts and a detached, jagged belly panel lie nearby. -->
+    <path d="m16 70 22-5 12 6 20-6 8 17-20 9-30-6Z" fill="url(#robot-steel)" stroke="#7b8a6e" stroke-width="2"/>
+    <path d="m25 74 15 6 19-3" stroke="#bcc0a3" stroke-opacity=".4"/>
+    <circle cx="84" cy="70" r="3" fill="#a39973"/><circle cx="102" cy="60" r="2.5" fill="#8b9478"/>
+    <path d="m-9 67 6 3-4 5-6-3Z" fill="#969a7b"/>
+    <!-- The processor is distinct from the empty socket inside the torso. -->
+    <g id="robot-cpu" transform="translate(-26 -118) rotate(9)">
+      <path d="M-19-20H19V18H-19Z" fill="#365c3d" stroke="#aec08f" stroke-width="1.5"/>
+      <path d="M-12-23V-19M-6-23V-19M0-23V-19M6-23V-19M12-23V-19M-12 18V23M-6 18V23M0 18V23M6 18V23M12 18V23M-23-12H-19M-23-6H-19M-23 0H-19M-23 6H-19M-23 12H-19M19-12H23M19-6H23M19 0H23M19 6H23M19 12H23" stroke="#c2a465" stroke-width="2.5"/>
+      <rect x="-13" y="-14" width="26" height="26" rx="2" fill="#b2b49b" stroke="#e0d9b1" stroke-width="1"/>
+      <text x="0" y="2" fill="#344537" text-anchor="middle" font-family="monospace" font-size="8" font-weight="bold" letter-spacing="1">CPU</text>
+      <path d="M-7 7H7" stroke="#677762" stroke-width="1"/>
+    </g>
+    <!-- Articulated fingers curl around the lower edge of the chip. -->
+    <path d="m-39-110 9 9 20-2 4-10-5-3-5 7-11-1-6-7Z" fill="#81957a" stroke="#2a4430" stroke-width="2"/>
+    <path d="m-30-106 3 8M-23-106l2 8M-16-108l2 8" stroke="#c2c7a7" stroke-width="1.5"/>
+  </g>
+  <!-- The long shadow of a coat in the corner. -->
+  <path d="M1492 366V794M1458 787 1492 763 1523 787M1492 414 1455 388M1492 443 1531 408" stroke="#17281c" stroke-width="8" stroke-linecap="round"/>
+  <path d="M1454 388Q1444 419 1434 464L1426 624Q1464 653 1494 633L1490 464 1472 408Z" fill="#15241b"/>
+  <path d="M1455 400 1462 621M1448 464 1440 612" stroke="#2e3a29" stroke-width="4"/>
+  <!-- Hairline cracks and age soften the otherwise precise room. -->
+  <path d="m713 104-14 53 13 14-8 42m-4-54-18 9M1320 86l8 56-17 23 6 36m11-59 15 7" stroke="#17291d" stroke-opacity=".5" stroke-width="2"/>
+  <ellipse cx="561" cy="525" rx="515" ry="440" fill="url(#ambient)"/>
+  <rect width="1600" height="1000" fill="transparent" filter="url(#grain)" opacity=".55"/>
+</svg>

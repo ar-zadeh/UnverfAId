@@ -1,0 +1,25 @@
+.env
+.env.*
+!.env.example
+game-access.config.json
+node_modules/
+dist/
+.tmp/
+coverage/
+.vitest/
+recordings/
+trailer/
+*.blend
+*.blend1
+*.pem
+*.key
+*.p12
+*.pfx
+# Restored by `npm run assets:restore` from build/assets (FND-IGNORE-01, FND-IGNORE-08, FND-OD-04).
+# Kept ignored until 06-scene-and-audio decides whether restored assets are committed; revisit before 07-hosting (Q-17).
+/src/client/public/models/
+/src/client/public/textures/
+/src/client/public/voice-credits.txt
+/src/client/assets/
+# The product brief is always tracked (FND-IGNORE-02, FND-OD-11)
+!/build/**

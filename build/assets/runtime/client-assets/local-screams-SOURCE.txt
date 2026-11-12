@@ -1,0 +1,16 @@
+Active falling screams supplied in G:/AIagainstHumanity/Sounds
+
+Male source:
+Sounds/freesound_community-male-voice-screaming-loudly-6147.mp3
+Trimmed 60 ms of leading silence; first 2.08 seconds retained for the fall.
+
+Female source:
+Sounds/freesound_community-girl_scream-6465.mp3
+Trimmed 260 ms of leading silence; first 2.08 seconds retained for the fall.
+
+Prepared 2026-11-09. Gameplay copies retain the source filenames in this assets
+directory. They are converted to mono at 44.1 kHz, peak normalized to -3 dBFS
+before encoding, and given short edge fades. MP3 encoding: 128 kbps.
+The voices retain their original playback speed and pitch. The game applies
+the fall's volume fade, distance filtering and a quiet shaft echo at playback.
+The original files in Sounds are preserved.

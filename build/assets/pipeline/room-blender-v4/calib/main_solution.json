@@ -1,0 +1,75 @@
+{
+ "loc": [
+  3.0,
+  -0.696,
+  0.8
+ ],
+ "look_at": [
+  -0.856,
+  3.876,
+  0.326
+ ],
+ "lens": 20.97,
+ "yaw_deg": 40.14,
+ "pitch_down_deg": 4.53,
+ "roll_deg": 0.0,
+ "cost": 4552.6,
+ "rms_px": 39.55,
+ "residuals_px": [
+  [
+   "door_TL",
+   58.9,
+   52.7
+  ],
+  [
+   "door_TR",
+   -0.7,
+   14.2
+  ],
+  [
+   "door_BL",
+   63.6,
+   -35.3
+  ],
+  [
+   "door_BR",
+   -1.0,
+   -16.9
+  ],
+  [
+   "plaque",
+   26.9,
+   30.1
+  ],
+  [
+   "clock_dial",
+   83.1,
+   49.0
+  ],
+  [
+   "dado_at_door_right",
+   -6.5,
+   1.8
+  ],
+  [
+   "sideboard_front_left_top",
+   147.3,
+   -7.2
+  ],
+  [
+   "sideboard_front_right_top",
+   49.3,
+   -10.8
+  ],
+  [
+   "D/R corner (vline du)",
+   0.8,
+   0
+  ],
+  [
+   "window near edge (vline du)",
+   -10.5,
+   0
+  ]
+ ]
+}

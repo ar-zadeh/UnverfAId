@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 300" fill="none">
+  <defs>
+    <radialGradient id="glow"><stop stop-color="#c69956" stop-opacity=".13"/><stop offset="1" stop-color="#c69956" stop-opacity="0"/></radialGradient>
+    <linearGradient id="table" x1="280" y1="85" x2="280" y2="239" gradientUnits="userSpaceOnUse"><stop stop-color="#294247"/><stop offset="1" stop-color="#192c30"/></linearGradient>
+    <linearGradient id="coat" x1="0" y1="0" x2="0" y2="70" gradientUnits="userSpaceOnUse"><stop stop-color="#73968d"/><stop offset="1" stop-color="#334f4e"/></linearGradient>
+    <g id="player"><ellipse cy="53" rx="29" ry="9" fill="#080f14" opacity=".5"/><path d="M-23 44c0-19 9-28 23-28s23 9 23 28v4c-13 8-33 8-46 0Z" fill="url(#coat)" stroke="#94b0a0" stroke-opacity=".3"/><circle cy="3" r="16" fill="#c3aa88"/><path d="M-15 0c-3-25 32-25 31 0-8-2-14-8-17-10-2 6-8 9-14 10Z" fill="#1b2a30"/><path d="M-5 4v2m10-2v2" stroke="#293336" stroke-width="2.5" stroke-linecap="round"/></g>
+  </defs>
+  <ellipse cx="280" cy="165" rx="275" ry="135" fill="url(#glow)"/>
+  <ellipse cx="280" cy="172" rx="246" ry="111" stroke="#7b8e83" stroke-opacity=".16" stroke-dasharray="2 9"/>
+  <ellipse cx="280" cy="178" rx="215" ry="96" stroke="#7b8e83" stroke-opacity=".14"/>
+  <use href="#player" transform="translate(190 53) scale(.8)"/>
+  <use href="#player" transform="translate(366 53) scale(.8)"/>
+  <ellipse cx="280" cy="175" rx="166" ry="72" fill="#070f13" opacity=".6"/>
+  <path d="M126 149v16c0 40 69 72 154 72s154-32 154-72v-16" fill="#142024" stroke="#756448"/>
+  <ellipse cx="280" cy="149" rx="154" ry="72" fill="url(#table)" stroke="#b29260" stroke-width="2"/>
+  <ellipse cx="280" cy="149" rx="142" ry="62" stroke="#bb9a62" stroke-opacity=".3"/>
+  <path d="m280 122 37 27-37 27-37-27Z" stroke="#c3a56e" stroke-opacity=".5"/>
+  <path d="m280 137 17 12-17 12-17-12Z" fill="#c3a56e" fill-opacity=".5"/>
+  <g fill="#dac59d" stroke="#ecdcbd" stroke-width=".5"><path d="m193 116 19-5 15 8-19 5Z"/><path d="m333 111 19 5-15 8-19-5Z"/><path d="m189 177 17-6 16 9-17 6Z"/><path d="m340 172 18 6-15 9-18-6Z"/></g>
+  <use href="#player" transform="translate(90 120)"/>
+  <use href="#player" transform="translate(469 120)"/>
+  <use href="#player" transform="translate(185 211)"/>
+  <use href="#player" transform="translate(372 211)"/>
+  <g stroke="#d5b47c" stroke-opacity=".6"><path d="M280 20v27m-5-22 5-5 5 5"/><path d="m64 204 3 3-3 3-3-3Zm430-126 3 3-3 3-3-3Z"/></g>
+  <g fill="#899d96" font-family="monospace" font-size="9" letter-spacing="2"><text x="247" y="13">THE TABLE</text><text x="249" y="292">TRUST NO ONE</text></g>
+</svg>

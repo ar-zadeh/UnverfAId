@@ -1,0 +1,18 @@
+Original pre-hatch pleading animation
+Created: 2026-11-09 for AI Against Humanity
+
+The PLEAD_TIMES and PLEAD_CLIP animation keyframes in
+src/client/scene/fallAnimation.ts were created specifically for this project.
+The final appealing pose flows directly into the fall with a 420 ms blend;
+there is no idle reset or separate latch wait between the two actions.
+No motion-capture recordings, third-party animation clips or animation packs
+were used to make these keyframes.
+
+These original pleading keyframes are dedicated to the public domain under
+CC0 1.0 Universal. They may be used, modified and redistributed commercially
+without attribution.
+License: https://creativecommons.org/publicdomain/zero/1.0/
+
+This dedication covers only the new pleading animation keyframes. Character
+models, the existing falling animations, project code and sound recordings
+retain their respective licenses.

@@ -1,0 +1,31 @@
+Night elimination recordings
+Retrieved: 2026-11-09
+
+Both sounds are offered by their uploaders under CC0 1.0 Universal
+(Public Domain Dedication). Commercial use, modification and redistribution
+are permitted; attribution is not required. Credits are retained here for
+provenance. License: https://creativecommons.org/publicdomain/zero/1.0/
+
+night-gunshot.mp3
+Title: Heathers Gunshot Effect2.wav
+Creator: okieactor
+Source: https://freesound.org/people/okieactor/sounds/415912/
+Downloaded audio: https://cdn.freesound.org/previews/415/415912_7107077-hq.mp3
+License shown on source page: Creative Commons 0
+A recorded theatrical cap gun, layered with room reverberation by its creator.
+The shipped file is the public high-quality MP3 preview, unchanged.
+
+night-electrocution.mp3
+Title: Electric Shock
+Creator: pluralz
+Source: https://freesound.org/people/pluralz/sounds/475806/
+Downloaded audio: https://cdn.freesound.org/previews/475/475806_574204-hq.mp3
+License shown on source page: Creative Commons 0
+A mix of recorded welding torch, Jacob's Ladder, transformer and other
+electrical sounds. The shipped file is the public high-quality MP3 preview,
+unchanged.
+
+The game plays both recordings at their original speed and pitch, with tiny
+edge fades, through the existing master volume control and compressor.
+Night kills by humans use the gunshot; night kills by robots use the electric
+shock. Daytime hatch and scream sounds are separate assets.
