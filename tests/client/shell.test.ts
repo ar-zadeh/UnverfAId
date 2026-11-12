@@ -1,0 +1,297 @@
+// @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { mountShell } from '../../src/client/shell.js';
+
+// import.meta.url is an http URL under happy-dom, so resolve from the Node-provided directory.
+const INDEX_HTML_PATH = path.join(import.meta.dirname, '..', '..', 'src', 'client', 'index.html');
+
+const EXPECTED_TITLE = 'AI Against Humanity';
+const EXPECTED_VIEWPORT = 'width=device-width, initial-scale=1';
+const ROOT_ID = 'app';
+const HEADING_TEXT = 'AI Against Humanity';
+
+// Attributes that make the browser request a resource.
+const RESOURCE_ATTRIBUTES = ['src', 'href', 'data', 'poster', 'srcset'] as const;
+const STYLESHEET_PATTERN = /(^|\/)styles\.css$/;
+const MAIN_MODULE_PATTERN = /(^|\/)main\.ts$/;
+
+/**
+ * Returns one message per way the document breaks FND-SHELL-01 and FND-SHELL-05 or FND-ASSET-05.
+ * An empty array means the document passes.
+ */
+function shellProblems(html: string): string[] {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const problems: string[] = [];
+
+  if (doc.documentElement.getAttribute('lang') !== 'en') {
+    problems.push('root element lang is not "en"');
+  }
+
+  const viewports = doc.querySelectorAll('meta[name="viewport"]');
+  if (viewports.length !== 1 || viewports[0]?.getAttribute('content') !== EXPECTED_VIEWPORT) {
+    problems.push('expected exactly one viewport meta with the exact content');
+  }
+
+  const titles = doc.querySelectorAll('title');
+  if (titles.length !== 1 || titles[0]?.textContent !== EXPECTED_TITLE) {
+    problems.push('expected exactly one title with the exact text');
+  }
+
+  const stylesheets = doc.querySelectorAll('link[rel="stylesheet"]');
+  const stylesheetHref = stylesheets[0]?.getAttribute('href') ?? '';
+  if (stylesheets.length !== 1 || !STYLESHEET_PATTERN.test(stylesheetHref)) {
+    problems.push('expected exactly one stylesheet link to styles.css');
+  }
+
+  const modules = doc.querySelectorAll('script[type="module"]');
+  const moduleSrc = modules[0]?.getAttribute('src') ?? '';
+  if (modules.length !== 1 || !MAIN_MODULE_PATTERN.test(moduleSrc)) {
+    problems.push('expected exactly one module script that references main.ts');
+  }
+
+  if (doc.querySelectorAll('#' + ROOT_ID).length !== 1) {
+    problems.push('expected exactly one #app element');
+  }
+
+  if (doc.querySelectorAll('link[rel~="icon"]').length !== 0) {
+    problems.push('favicon link present');
+  }
+
+  if (doc.querySelectorAll('link').length !== 1) {
+    problems.push('expected exactly one link element');
+  }
+
+  if (doc.querySelectorAll('script').length !== 1) {
+    problems.push('expected exactly one script element');
+  }
+
+  if (doc.querySelectorAll('[style]').length !== 0) {
+    problems.push('inline style attribute present');
+  }
+
+  const resourceValues = Array.from(doc.querySelectorAll('*')).flatMap((element) =>
+    RESOURCE_ATTRIBUTES.filter((name) => element.hasAttribute(name)).map(
+      (name) => `${name}=${element.getAttribute(name) ?? ''}`,
+    ),
+  );
+  const allowedResources = [
+    `href=${stylesheetHref}`,
+    `src=${moduleSrc}`,
+  ];
+  for (const value of resourceValues) {
+    if (!allowedResources.includes(value)) {
+      problems.push(`unexpected resource reference: ${value}`);
+    }
+  }
+
+  return problems;
+}
+
+/** Builds a variant of the valid document. Fails if the search text is missing, so the contrast is never vacuous. */
+function variantOf(valid: string, search: string, replacement: string): string {
+  if (!valid.includes(search)) {
+    throw new Error(`fixture search text not found: ${search}`);
+  }
+  return valid.replace(search, replacement);
+}
+
+const VALID_SHELL_HTML = readFileSync(INDEX_HTML_PATH, 'utf8');
+
+function mountFixture(bodyHtml: string): Document {
+  const doc = document.implementation.createHTMLDocument('');
+  doc.body.innerHTML = bodyHtml;
+  return doc;
+}
+
+describe('index.html shell document', () => {
+  it('FND-SHELL-01: the shell document passes every structural check', () => {
+    expect(shellProblems(VALID_SHELL_HTML)).toEqual([]);
+  });
+
+  it('FND-SHELL-01: the root element declares lang="en"', () => {
+    const doc = new DOMParser().parseFromString(VALID_SHELL_HTML, 'text/html');
+    expect(doc.documentElement.getAttribute('lang')).toBe('en');
+  });
+
+  it('FND-SHELL-01: exactly one viewport meta tag carries the exact content', () => {
+    const doc = new DOMParser().parseFromString(VALID_SHELL_HTML, 'text/html');
+    const viewports = doc.querySelectorAll('meta[name="viewport"]');
+    expect(viewports).toHaveLength(1);
+    expect(viewports[0]?.getAttribute('content')).toBe(EXPECTED_VIEWPORT);
+  });
+
+  it('FND-SHELL-01: the title text is exactly the product name', () => {
+    const doc = new DOMParser().parseFromString(VALID_SHELL_HTML, 'text/html');
+    const titles = doc.querySelectorAll('title');
+    expect(titles).toHaveLength(1);
+    expect(titles[0]?.textContent).toBe(EXPECTED_TITLE);
+  });
+
+  it('FND-SHELL-01: exactly one stylesheet link points at styles.css', () => {
+    const doc = new DOMParser().parseFromString(VALID_SHELL_HTML, 'text/html');
+    const stylesheets = doc.querySelectorAll('link[rel="stylesheet"]');
+    expect(stylesheets).toHaveLength(1);
+    expect(stylesheets[0]?.getAttribute('href')).toMatch(STYLESHEET_PATTERN);
+  });
+
+  it('FND-SHELL-01: exactly one module script references main.ts', () => {
+    const doc = new DOMParser().parseFromString(VALID_SHELL_HTML, 'text/html');
+    const modules = doc.querySelectorAll('script[type="module"]');
+    expect(modules).toHaveLength(1);
+    expect(modules[0]?.getAttribute('src')).toMatch(MAIN_MODULE_PATTERN);
+  });
+
+  it('FND-SHELL-01: exactly one #app element serves as the Shell_Root', () => {
+    const doc = new DOMParser().parseFromString(VALID_SHELL_HTML, 'text/html');
+    expect(doc.querySelectorAll('#' + ROOT_ID)).toHaveLength(1);
+  });
+
+  it('FND-SHELL-05: the document requests only styles.css and main.ts', () => {
+    const doc = new DOMParser().parseFromString(VALID_SHELL_HTML, 'text/html');
+    const resources = Array.from(doc.querySelectorAll('*')).flatMap((element) =>
+      RESOURCE_ATTRIBUTES.filter((name) => element.hasAttribute(name)).map(
+        (name) => element.getAttribute(name) ?? '',
+      ),
+    );
+    expect(resources).toHaveLength(2);
+    expect(resources.some((value) => STYLESHEET_PATTERN.test(value))).toBe(true);
+    expect(resources.some((value) => MAIN_MODULE_PATTERN.test(value))).toBe(true);
+  });
+
+  it('FND-ASSET-05: no favicon link or restored asset reference appears in the document', () => {
+    const doc = new DOMParser().parseFromString(VALID_SHELL_HTML, 'text/html');
+    expect(doc.querySelectorAll('link[rel~="icon"]')).toHaveLength(0);
+    const references = Array.from(doc.querySelectorAll('*')).flatMap((element) =>
+      RESOURCE_ATTRIBUTES.map((name) => element.getAttribute(name) ?? '').filter(Boolean),
+    );
+    for (const reference of references) {
+      expect(reference).not.toMatch(/assets\/|public\/|\.svg$|\.png$|\.mp3$/);
+    }
+  });
+
+  describe('contrast: the checker rejects documents that break a requirement', () => {
+    const contrastCases: Array<{ name: string; html: string }> = [
+      {
+        name: 'FND-SHELL-01: missing lang on the root element',
+        html: variantOf(VALID_SHELL_HTML, '<html lang="en">', '<html>'),
+      },
+      {
+        name: 'FND-SHELL-01: a second viewport meta tag',
+        html: variantOf(
+          VALID_SHELL_HTML,
+          `<title>${EXPECTED_TITLE}</title>`,
+          `<title>${EXPECTED_TITLE}</title>\n    <meta name="viewport" content="${EXPECTED_VIEWPORT}">`,
+        ),
+      },
+      {
+        name: 'FND-SHELL-01: a wrong title text',
+        html: variantOf(VALID_SHELL_HTML, `<title>${EXPECTED_TITLE}</title>`, '<title>AI Against Humanity!</title>'),
+      },
+      {
+        name: 'FND-SHELL-01: the #app root is renamed',
+        html: variantOf(VALID_SHELL_HTML, '<div id="app"></div>', '<div id="shell"></div>'),
+      },
+      {
+        name: 'FND-SHELL-01: the module script loses type="module"',
+        html: variantOf(VALID_SHELL_HTML, '<script type="module" src="./main.ts">', '<script src="./main.ts">'),
+      },
+      {
+        name: 'FND-SHELL-05: an extra module script is added',
+        html: variantOf(
+          VALID_SHELL_HTML,
+          '<script type="module" src="./main.ts"></script>',
+          '<script type="module" src="./main.ts"></script>\n    <script type="module" src="./other.ts"></script>',
+        ),
+      },
+      {
+        name: 'FND-ASSET-05: a favicon link is added',
+        html: variantOf(
+          VALID_SHELL_HTML,
+          '<link rel="stylesheet" href="./styles.css">',
+          '<link rel="stylesheet" href="./styles.css">\n    <link rel="icon" href="./mark.svg">',
+        ),
+      },
+      {
+        name: 'FND-ASSET-05: an inline style loads a restored background image',
+        html: variantOf(
+          VALID_SHELL_HTML,
+          '<div id="app"></div>',
+          '<div id="app" style="background-image: url(menu-room.png)"></div>',
+        ),
+      },
+      {
+        name: 'FND-SHELL-05: an image element requests a restored asset',
+        html: variantOf(
+          VALID_SHELL_HTML,
+          '<div id="app"></div>',
+          '<div id="app"><img src="./assets/menu-room.png" alt=""></div>',
+        ),
+      },
+    ];
+
+    for (const { name, html } of contrastCases) {
+      it(name, () => {
+        expect(shellProblems(html).length).toBeGreaterThan(0);
+      });
+    }
+  });
+});
+
+describe('mountShell', () => {
+  it('FND-SHELL-03: a document without #app throws an error naming the root id', () => {
+    const doc = mountFixture('<main id="shell"><p>existing</p></main>');
+    expect(() => mountShell(doc)).toThrow(ROOT_ID);
+  });
+
+  it('FND-SHELL-03: a document without #app gains no elements and keeps its body unchanged', () => {
+    const doc = mountFixture('<main id="shell"><p>existing</p></main>');
+    const elementCountBefore = doc.getElementsByTagName('*').length;
+    const bodyBefore = doc.body.innerHTML;
+
+    expect(() => mountShell(doc)).toThrow();
+
+    expect(doc.getElementsByTagName('*').length).toBe(elementCountBefore);
+    expect(doc.body.innerHTML).toBe(bodyBefore);
+  });
+
+  it('FND-SHELL-02: an empty root receives exactly one h1 with the exact text', () => {
+    const doc = mountFixture('<div id="app"></div>');
+    const root = mountShell(doc);
+
+    expect(root.childNodes).toHaveLength(1);
+    const heading = root.firstElementChild;
+    expect(heading?.tagName).toBe('H1');
+    expect(heading?.textContent?.trim()).toBe(HEADING_TEXT);
+    expect(doc.querySelectorAll('h1')).toHaveLength(1);
+  });
+
+  it('FND-SHELL-02: existing element and text children are replaced by exactly one h1', () => {
+    const doc = mountFixture('<div id="app"><p>old</p>stale text</div>');
+    const root = mountShell(doc);
+
+    expect(root.childNodes).toHaveLength(1);
+    const onlyChild = root.childNodes[0];
+    expect(onlyChild?.nodeType).toBe(Node.ELEMENT_NODE);
+    expect((onlyChild as Element).tagName).toBe('H1');
+    expect(root.textContent?.trim()).toBe(HEADING_TEXT);
+  });
+
+  it('FND-SHELL-02: returns the Shell_Root element itself', () => {
+    const doc = mountFixture('<div id="app"></div>');
+    const root = doc.getElementById(ROOT_ID);
+    expect(mountShell(doc)).toBe(root);
+  });
+
+  it('FND-SHELL-02: sibling nodes outside the Shell_Root are left unchanged', () => {
+    const doc = mountFixture('<div id="app"><p>old</p></div><aside id="side">keep <b>me</b></aside>');
+    const sideBefore = doc.getElementById('side');
+    const sideHtmlBefore = sideBefore?.outerHTML;
+
+    mountShell(doc);
+
+    expect(doc.getElementById('side')).toBe(sideBefore);
+    expect(doc.getElementById('side')?.outerHTML).toBe(sideHtmlBefore);
+  });
+});

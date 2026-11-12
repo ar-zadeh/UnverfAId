@@ -190,8 +190,8 @@ Rules that apply to every task:
   - **Verify:** run `npm run typecheck` and `npm test`; confirm `git status --porcelain build/` shows only untracked brief files and no modified ones.
   - **Done:** both commands exit 0. Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 4. Create the initial checkpoint commit
-  - [ ] 4.1 Commit the foundation files and the brief
+- [x] 4. Create the initial checkpoint commit
+  - [x] 4.1 Commit the foundation files and the brief
     - Stage specific paths by name: `.gitignore`, `.gitattributes`, `.editorconfig`, `.kiroignore`, `.env.example`, `package.json`, `package-lock.json`, the three `tsconfig*.json` files, `vitest.config.ts`, `src/`, `tests/`, `.kiro/steering/`, `.kiro/specs/00-foundation/`, and `build/`. Do not use `git add -A`.
     - Before committing, run `git diff --cached --name-only` and confirm no `.env`, `node_modules/`, `dist/`, `.tmp/`, restored asset, or credential file is staged.
     - Commit with the message `chore: foundation scaffold checkpoint`. Do not push, amend, or skip hooks. Do not change Git configuration; if Git reports that no author identity is set, stop and ask the user.
@@ -201,8 +201,8 @@ Rules that apply to every task:
     - **Verify:** `git log --oneline -1` shows the commit; `git ls-files build/ | Measure-Object` equals the number of files on disk under `build/`; `git status --porcelain` shows nothing for the committed paths; `sha256sum -c SHA256SUMS.txt` in `build/assets/` (Git for Windows ships `sha256sum`) reports every file OK.
     - **Done:** one local commit holds the foundation files and the unchanged brief, and nothing was pushed.
 
-- [ ] 5. Implement server configuration and environment loading
-  - [ ] 5.1 Implement the Config_Loader and CLI parser
+- [x] 5. Implement server configuration and environment loading
+  - [x] 5.1 Implement the Config_Loader and CLI parser
     - Write `src/server/config.ts` with `Mode`, `ServerConfig`, `CliOptions`, `loadConfig(env)` (reads only `env.PORT` through `parsePort`), and `parseCliArgs(argv, projectRoot)` (`node:util` `parseArgs`, `strict: true`, `--mode` default `development`, `--client-dir` default `<projectRoot>/dist/client`, unknown flags raise a configuration error). Use `.js` extensions on relative imports.
     - Write `tests/unit/config.test.ts`: a supplied env without `PORT` gives 3000 while `vi.stubEnv('PORT', '4321')` is active; a supplied `PORT` of `8080` gives 8080; `abc` throws; `--mode=production` and the default parse correctly; `--mode=staging` and `--unknown` throw.
     - **Depends on:** 2.1, checkpoint 3.
@@ -211,7 +211,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/unit/config.test.ts` passes.
     - **Done:** the configuration comes only from supplied inputs, and mode comes only from `--mode`.
 
-  - [ ] 5.2 Implement `.env` reading and precedence
+  - [x] 5.2 Implement `.env` reading and precedence
     - Write `src/server/env.ts` with `readEnvFile(path)` (uses `dotenv.parse`; returns `undefined` on `ENOENT`; other errors carry only the path and error code) and `applyEnvFile(target, parsed)` (copies a key only when `Object.hasOwn(target, key)` is false).
     - Write `tests/unit/env.test.ts` using temp files under `.tmp/`: a missing file returns `undefined` without error; a process value of `''` is kept over the file value; a file-only key is added; a file `PORT` of `abc` is rejected by `parsePort` exactly as a process value is. Never create or modify the Project-root `.env`.
     - **Depends on:** 2.1, checkpoint 3.
@@ -220,7 +220,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/unit/env.test.ts` passes.
     - **Done:** process values win over file values, and a missing `.env` is not an error.
 
-  - [ ] 5.3 Write the property test for environment precedence
+  - [x] 5.3 Write the property test for environment precedence
     - **Property 3: Environment file precedence**
     - **Validates: Requirements 6.6, 6.9** (FND-CFG-06, FND-CFG-09)
     - **Depends on:** 5.2.
@@ -229,8 +229,8 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/unit/env-precedence.property.test.ts` passes, with keys and values that include empty strings.
     - **Done:** the property passes.
 
-- [ ] 6. Implement the browser shell and Vite configuration
-  - [ ] 6.1 Implement the Browser_Shell
+- [x] 6. Implement the browser shell and Vite configuration
+  - [x] 6.1 Implement the Browser_Shell
     - Write `src/client/index.html`, `src/client/shell.ts` (`SHELL_ROOT_ID = 'app'`, `mountShell(doc)`), `src/client/main.ts` (calls `mountShell(document)` only), and `src/client/styles.css` (no `url()`, no `@import`) as specified in the design. Add no favicon, asset reference, network call, scene, or audio.
     - Write `tests/client/shell.test.ts` (`// @vitest-environment happy-dom`): `index.html` parses with `lang="en"`, one viewport meta with the exact content, the exact title, one `styles.css` link, one module script for `main.ts`, and one `#app` element; `mountShell` on a document without `#app` throws an error containing `app` and adds no elements; mounting into an empty root gives one `h1` with the exact text.
     - **Depends on:** checkpoint 3.
@@ -239,7 +239,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/client/shell.test.ts` passes; `npx tsc -p tsconfig.client.json --noEmit` exits 0.
     - **Done:** the shell tests pass, and the shell files import nothing outside `src/client/` and `src/shared/`.
 
-  - [ ] 6.2 Write the property test for shell mounting
+  - [x] 6.2 Write the property test for shell mounting
     - **Property 17: Shell mount replaces root content**
     - **Validates: Requirements 11.2** (FND-SHELL-02)
     - **Depends on:** 6.1.
@@ -248,7 +248,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/client/shell-mount.property.test.ts` passes, with generated element and text children inside `#app` and sibling nodes outside it left unchanged.
     - **Done:** the property passes.
 
-  - [ ] 6.3 Implement the Vite configuration
+  - [x] 6.3 Implement the Vite configuration
     - Write `vite.config.ts` as specified in the design's "Vite configuration" section: root `src/client`, `envDir` at the Project root, `envPrefix: 'VITE_'`, no `define` of `process.env`, `server` on port 5173 with `strictPort: true` and host `localhost`, regular-expression proxy keys for `/api` and `/ws` (`ws: true`), `build.outDir` `<root>/dist/client` with `emptyOutDir: true` and `sourcemap: false`, and `PORT` read only for `command === 'serve'`. Export `resolveDevPort(processEnv, fileEnv)` and the proxy patterns for tests.
     - Write `tests/unit/vite-config.test.ts`: the resolved serve configuration has port 5173, `strictPort` true, root `src/client`, and outDir `dist/client`; a build-command configuration resolves even when the supplied `PORT` is `abc`.
     - Write `tests/process/vite-port.test.ts`: spawning `npx vite --strictPort` with `PORT=abc` exits non-zero, writes an error naming `PORT` and `1 to 65535` to stderr, and never opens port 5173; a contrasting `resolveDevPort` call with `PORT=3000` returns 3000. If port 5173 is already in use on the machine, the test skips with a stated reason rather than reporting a false result.
@@ -259,7 +259,7 @@ Rules that apply to every task:
     - **Verify:** both test files pass; `npx tsc -p tsconfig.json --noEmit` exits 0.
     - **Done:** an invalid `PORT` stops the Vite dev server before it listens, and `vite build` ignores `PORT`.
 
-  - [ ] 6.4 Write the property test for shared port resolution
+  - [x] 6.4 Write the property test for shared port resolution
     - **Property 4: Port resolution uses only supplied values and matches Vite**
     - **Validates: Requirements 6.7, 5.4** (FND-CFG-07, FND-DEV-04)
     - **Depends on:** 5.1, 5.2, 6.3.
@@ -268,7 +268,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/unit/port-resolution.property.test.ts` passes, with the ambient `PORT` stubbed to generated values through `vi.stubEnv`.
     - **Done:** the property passes.
 
-  - [ ] 6.5 Write the property test for dev proxy prefixes
+  - [x] 6.5 Write the property test for dev proxy prefixes
     - **Property 5: Dev proxy prefix rules**
     - **Validates: Requirements 5.1, 5.2, 5.3** (FND-DEV-01, FND-DEV-02, FND-DEV-03)
     - Compare the exported proxy patterns with an independent predicate written in the test, and include `/apix`, `/wsx`, `/health`, `/api?x=1`, and `/ws/` as examples.
@@ -278,7 +278,7 @@ Rules that apply to every task:
     - **Verify:** `npx vitest run tests/unit/dev-proxy.property.test.ts` passes.
     - **Done:** the property passes.
 
-  - [ ] 6.6 Write the client build tests
+  - [x] 6.6 Write the client build tests
     - Write `tests/build/client-build.test.ts` (120 s timeout). It spawns `npx vite build --outDir <tmp>` with every Secret_Variable and one unlisted non-`VITE_` variable set to distinct sentinels of at least 16 characters, then searches every output file (case-sensitive) and asserts that no sentinel appears. A contrasting run sets `VITE_CLERK_PUBLISHABLE_KEY` to a sentinel and imports nothing that reads it, so the build stays free of it.
     - A second run with no Env_Template variable set exits 0 and writes `index.html`. A stale file placed in the out dir before a build is gone afterwards.
     - The output file list contains only `index.html`, the CSS, and the JavaScript of the `main.ts` module graph, with no file from `src/client/public/` or `src/client/assets/` and no module that originates from `tests/`.
