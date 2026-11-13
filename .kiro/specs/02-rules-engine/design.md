@@ -236,12 +236,46 @@ cannot reveal earlier lines.
 
 ### Mock decision makers
 
-`MockBrain(rng, { challenges, latencyMs?, clock? })` implements the nine methods with the
-probabilities and line lists of `build/05` section 14 (lists copied verbatim). It reads
-only the context it is given, plus its own identity (`role`, codename). `createMockBrainFactory(rng, opts)`
-returns a `BrainFactory` that derives a per-seat stream (`mulberry32(seedFrom(rng))`) at
-construction, so decision order does not couple seats. `MockModerator.screen` resolves
-`{ allowed: true }`. `neutralPersonas(count)` returns a fixed persona list for tests.
+`MockBrain(rng, { identity, challenges, latencyMs?, clock? })` implements the nine methods with the
+probabilities and line lists of `build/05` section 14 (lists copied verbatim). `identity` is
+`{ codename, role }`, required, because the mock must avoid itself and pick team-aware lines
+and `Brain` contexts do not carry the seat's own codename or role. It reads only the context it
+is given, plus that identity. `createMockBrainFactory(rng, { challenges, latencyMs?, clock? })`
+returns a `BrainFactory` that fills `identity` from the seat's `BrainIdentity` and derives a
+per-seat stream (`mulberry32(seedFrom(rng))`) at construction, so decision order does not couple
+seats. `MockModerator.screen` resolves `{ allowed: true }` and rejects with the signal's reason
+when the signal is already aborted (the Game maps that to the unverified strike).
+`neutralPersonas(count)` returns a fixed persona list for tests.
+
+Conformance. `runBrainConformance` and `runModeratorConformance` (`01-contracts`) test
+wrappers: they check that a wrapper forwards context, budget, and signal to an inner decision
+maker and maps its failures to the documented fallback. They do not apply to the mocks, which
+have no inner decision maker. The mocks are checked directly (method coverage, result shapes,
+documented behavior, cancellation, seeded determinism). The wrapper path is exercised by the
+`01-contracts` reference wrapper in the engine's AI orchestration test (ENG-AI-07, task 10.5),
+and the live capacity wrappers are tested in `05-ai-and-narrator`.
+
+Recorded interpretations of `build/05` section 14 where the brief is silent. None changes
+which team decides or how often; each keeps the stated probabilities.
+
+- `react`: "names it or an ally" means the seat's own codename or an ally's codename appears in
+  the message as a whole word, in any letter case (`mentions`).
+- `blackoutSignal`: a tie for most-suggested goes to the earliest listed candidate; with no
+  suggestion, or on the 20 % branch, the target is a uniformly random candidate.
+- `accuse`: both the 35 % pass and the 70 % single fallback pick only from non-ally candidates
+  other than itself, so the mock stays team-aware.
+- `grant`: the 20 % keep branch returns `{ to: null }`; otherwise it picks among raised hands
+  named in the message, or any raised hand. With no raised hand it returns `null`, which the
+  engine treats as keeping the floor.
+- `speak`: a defence (`defending: true`) is never silent. With no other living player, the
+  mock returns `{ text: null }`.
+- `challenge`: the mock applies only the 60 % gate and the `challenges` flag. Whether the
+  message names the seat is checked by the Game (build/05 section 15).
+- Latency: `latencyMs` is a fixed delay applied after the decision is drawn, on the injected
+  Clock, and only when a Clock is supplied. It never changes the decision, so seeded results do
+  not depend on it. The brief's "random latency (1.5 s)" is not modelled as a random draw
+  because ENG-MOCK-01 specifies an optional latency and ENG-MOCK-02 requires identical decisions
+  per seed.
 
 ## Data Models
 
@@ -297,13 +331,34 @@ An actual phase change also clears `lastReveal` so old text cannot cross phases.
 
 ```ts
 type WorkScope =
+  | { kind: 'game' }
   | { kind: 'phase'; phaseToken: number }
   | { kind: 'window'; phaseToken: number; windowToken: number }
-  | { kind: 'segment'; phaseToken: number; segmentId: number; revealId: number };
+  | { kind: 'segment'; phaseToken: number; segmentId: number; revealId: number }
+  | { kind: 'screening'; phaseToken: number; windowToken: number; pendingId: number };
 private work<T>(scope: WorkScope, deadlineAt: number, fallback: T,
   run: (signal: AbortSignal) => Promise<unknown>,
-  accept: (value: unknown) => T | undefined): Promise<T | undefined>;
+  accept: (value: unknown) => T | undefined,
+  actorSeat?: number): Promise<T | undefined>;
 ```
+
+Interface extensions (accepted in review of task 6.2):
+
+- `actorSeat` (optional sixth argument): when given, a result is accepted only while that seat is
+  alive. Elimination of the actor expires the call, and its result resolves `undefined` with no
+  fallback, as for any expired scope.
+- `game` scope (question request): live until abort or game over. It still obeys its own absolute
+  `deadlineAt` (a live call whose deadline passes yields the fallback) and its signal aborts on
+  abort and on every completion path. It is not retired by phase or window changes.
+- `screening` scope: captures the phase token, the window token of the turn that owns the pending
+  message, and the pending-message id. Closing turn input and entering reviewing change neither
+  token, so screening survives both. It expires on replacement of the pending message
+  (`beginPending`), on reveal (`retirePending`), at its original absolute screening deadline
+  (`deadlineAt`, which the caller sets from `startedAt + screeningTimeoutMs` and never extends), on
+  a phase or window change, and on abort.
+- A `Segment` carries its own `AbortController`, so ending the Segment aborts its calls directly.
+  `abort()` before `game_over` stops all sends; after `game_over` it changes nothing, and
+  `pushStateTo` (reconnect) and the closing messages keep working (ENG-LIFE-05).
 
 `work` checks the scope, actor, and `now() < deadlineAt` before accepting a result.
 The scope guard includes its absolute end, even before its timer callback runs.
@@ -360,7 +415,7 @@ pause (`day_result` or `lights_on`) still runs with `winner: null` in public sta
 | `say` (`auto`) | living speaker, turn open, now < `turnEndsAt` | keep draft, arm settle timer; on queue, update only speaker private state | ignored, no notice |
 | `status_vote` | living, phase `day_status_vote`, now < deadline, reports remain | raise/lower hand, push | ignored |
 | `challenge` | living, eligible, discussion (not ice breaker), early (turn open) or call open | raise/lower hand | already floored: warn notice (ENG-CHAL-11); else ignored |
-| `grant` | living holder, grant open | store choice if `null` or a raised living hand | ignored |
+| `grant` | living holder, grant open | store choice if `null` (keep) or a raised living hand; an invalid seat never replaces the last accepted choice | ignored |
 | `gesture` | living, allowed phase, open Segment, now < Segment deadline | keep latest request in the current absolute bucket | ignored, including reviewing and inter-segment gaps |
 | `accuse` | living, `day_accuse`, now < deadline, target living and not self | idempotent set/clear by `accused`; private state to sender | ignored |
 | `vote` | living, `day_vote`, ask window open, no earlier hand, not for self | raise (target = candidate) / lower (`null`, own current hand only) | ignored |
@@ -462,7 +517,7 @@ Call: open a window-scoped decision and its own reaction Segment; `challenge = {
 are promoted to the call's raised set at the call's start and published only at the grant; AI hands from
 `mentions` via `work`; `waitUntil(callEnd)`; if no hand, clear and return. Grant: end the call Segment, open a new decision window and Segment; stage `grant`, raised hands
 published sorted; holder choice via `grant` message or `brain.grant` within `work`; `waitUntil(grantEnd)`;
-resolve (ENG-CHAL-06) and either announce `challengeKept` or run the answer turn with `challengeTo`.
+resolve (ENG-CHAL-06: revalidate the accepted choice at the close; if it is `null`, absent, or no longer a raised living hand the holder keeps the floor; an AI holder with no usable answer, including when no call started because there was no Audience, gives the floor to the first raised hand its message named, else keeps it) and either announce `challengeKept` or run the answer turn with `challengeTo`.
 Afterwards `upcomingSpeakers` is recomputed from the holder (ENG-CHAL-09).
 
 **Accusations.** Enter `day_accuse`; open an accusation decision window and reaction Segment; announce `accuseStart`; one `work` accuse call per living AI;
@@ -897,7 +952,7 @@ These handoffs complement the `01-contracts` completion record.
 | --- | --- |
 | `03-rooms-and-access` | Implement `GameHost` with seated/seatless members, accurate live connection state for Audience, and delivery; implement the real `Clock`; choose production randomness; pass only `parseClientMessage` output to `handle`; reject stale sockets and bind seats to `humanId`; use `sanitizeConfig`/`validateTable`; call `pushStateTo` on reconnect. Own the server-wide per-side QuestionHistory and inject it into Games and the `05` pool; trigger prefetch on room creation/config changes while ice breaker is enabled. After abort, send the host-ended notice and return to lobby. Close code 1006 requires backoff and reauthorization in both `03` and `04`. |
 | `04-client-hud` | Treat state as truth; render actual `phaseEndsAt` deadlines (D-03). A settled non-empty draft sets `submitted: true` and `sentText` without a notice. Status-vote hands are live for AI and humans. After 1006, back off and reauthorize before reconnecting, together with `03`. |
-| `05-ai-and-narrator` | Supply real BrainFactory, Moderator, PersonaSource, and QuestionProvider; reuse the existing MockBrain/MockModerator, built-in questions, fallback function, and shared QuestionHistory without duplication. Adapt provider `request` to pool `take(side, remainingMs, signal)` and cooperate with `03` on prefetch/history. Honor `defending` without random silence. Wrapper deadlines cannot exceed engine budgets; run Brain/Moderator conformance including statusVote. Live wrappers add capacity limiting, while the engine retains its own validation/deadlines/fallbacks. |
+| `05-ai-and-narrator` | Supply real BrainFactory, Moderator, PersonaSource, and QuestionProvider; reuse the existing MockBrain/MockModerator, built-in questions, fallback function, and shared QuestionHistory without duplication. Adapt provider `request` to pool `take(side, remainingMs, signal)` and cooperate with `03` on prefetch/history. Honor `defending` without random silence. Provider-to-Brain adaptation: `SpeakTurnSchema` in `contract.ts` describes the provider output `{ notes, message }`, while `Brain.speak` returns `{ text: string | null }`; the two interfaces stay separate and `05` must adapt the provider output into the Brain result (`message` becomes `text`, `notes` stay inside `05`) in its live Brain, with a test at that boundary; the engine accepts only `{ text }`. Wrapper deadlines cannot exceed engine budgets; run Brain/Moderator conformance including statusVote. Live wrappers add capacity limiting, while the engine retains its own validation/deadlines/fallbacks. |
 
 Carried foundation handoffs: `publicDir: false` remains until
 `06-scene-and-audio` enables public asset serving; `07-hosting` must resolve the
