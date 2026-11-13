@@ -138,6 +138,32 @@ function controlledBrain(): { brain: Brain; calls: string[]; resolvers: ((value:
 const IDENTITY = { codename: 'Ash', role: 'hunter' } as never;
 
 describe('model capacity wrapper (Q-01)', () => {
+  it.each(BRAIN_METHODS)('%s releases its slot on abort and never starts with an already-aborted signal', async (method) => {
+    const clock = createFakeClock(0);
+    const slots = new Slots(1);
+    const { brain, calls, resolvers } = controlledBrain();
+    const wrapped = withBrainCapacity(() => brain, slots, clock)(IDENTITY, {} as never, {} as never, null);
+    const controller = new AbortController();
+    const call = wrapped[method];
+    if (call === undefined) throw new Error(`missing ${method}`);
+    const result = call({ signal: controller.signal } as never, 30_000);
+    expect(slots.inUse()).toBe(1);
+    expect(calls).toEqual([method]);
+    controller.abort();
+    expect(await result).toEqual(BRAIN_FALLBACKS[method]);
+    expect(slots.inUse()).toBe(0);
+    const nextRelease = slots.acquire();
+    expect(nextRelease).not.toBeNull();
+    resolvers[0]?.(BRAIN_FALLBACKS[method] as never);
+    await settle();
+    expect(slots.inUse()).toBe(1); // A late provider must not free a newer call's slot.
+    nextRelease?.();
+    expect(await call({ signal: controller.signal } as never, 30_000)).toEqual(BRAIN_FALLBACKS[method]);
+    expect(calls).toEqual([method]);
+    expect(slots.inUse()).toBe(0);
+    expect(clock.pendingCount()).toBe(0);
+  });
+
   it('forwards every Brain method, including statusVote, and returns the inner result', async () => {
     const clock = createFakeClock(0);
     const slots = new Slots(32);

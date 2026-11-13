@@ -13,6 +13,7 @@ import {
   type StoredMembership,
 } from '../../src/client/net.js';
 import type { ClientMessage, ServerMessage } from '../../src/shared/protocol.js';
+import { ROOM_LEAVE_REASON, type AccessStatus } from '../../src/shared/access.js';
 import { createFakeClock, settle } from '../helpers/fake-clock.js';
 import type { Timer } from '../../src/server/services.js';
 
@@ -78,6 +79,7 @@ interface Setup {
   clock: ReturnType<typeof createFakeClock>;
   sockets: FakeSocket[];
   tickets: { count: number; urls: string[]; tokens: string[] };
+  requests: string[];
   statuses: NetStatus[];
   messages: ServerMessage[];
   store: ReturnType<typeof memoryStore>;
@@ -86,6 +88,8 @@ interface Setup {
     token: string | null;
     ticketStatus: number;
     ticketThrows: boolean;
+    sessionStatus: number;
+    accessStatus: AccessStatus;
     random: number;
     pendingTicket: { release(): void } | null;
     holdTickets: boolean;
@@ -99,11 +103,14 @@ function setup(options: { origin?: string; stored?: StoredMembership | null } = 
   const messages: ServerMessage[] = [];
   const store = memoryStore(options.stored ?? null);
   const tickets = { count: 0, urls: [] as string[], tokens: [] as string[] };
+  const requests: string[] = [];
   const controls: Setup['controls'] = {
     account: 'user_pat',
     token: 'jwt-1',
     ticketStatus: 200,
     ticketThrows: false,
+    sessionStatus: 200,
+    accessStatus: 'approved',
     random: 0.5,
     pendingTicket: null,
     holdTickets: false,
@@ -115,6 +122,13 @@ function setup(options: { origin?: string; stored?: StoredMembership | null } = 
     accountId: () => controls.account,
     getToken: () => Promise.resolve(controls.token),
     fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(`${init?.method ?? 'GET'} ${String(input)}`);
+      if (String(input) === '/api/auth/session') {
+        return new Response(JSON.stringify({
+          userId: controls.account, sessionId: 'sess_fixture', email: 'pat@example.test',
+          status: controls.accessStatus, isOwner: false, requested: true, notified: true,
+        }), { status: controls.sessionStatus });
+      }
       tickets.count += 1;
       tickets.urls.push(String(input));
       tickets.tokens.push(String((init?.headers as Record<string, string> | undefined)?.Authorization));
@@ -167,7 +181,7 @@ function setup(options: { origin?: string; stored?: StoredMembership | null } = 
     onMessage: (message) => messages.push(message),
     onStatus: (status) => statuses.push(status),
   });
-  return { net, clock, sockets, tickets, statuses, messages, store, controls };
+  return { net, clock, sockets, tickets, requests, statuses, messages, store, controls };
 }
 
 async function connectOpen(s: Setup): Promise<FakeSocket> {
@@ -188,6 +202,7 @@ describe('ticket and socket', () => {
     const s = setup();
     const socket = await connectOpen(s);
     expect(s.tickets.urls).toEqual(['/api/auth/socket-ticket']);
+    expect(s.requests).toEqual(['GET /api/auth/session', 'POST /api/auth/socket-ticket']);
     expect(s.tickets.tokens).toEqual(['Bearer jwt-1']);
     expect(socket.url).toBe('ws://localhost:5173/ws');
     expect(socket.protocols).toEqual(['aah-game', `ticket.${'B'.repeat(43)}`]);
@@ -210,6 +225,10 @@ describe('ticket and socket', () => {
     expect(s.tickets.count).toBe(2);
     expect(s.sockets).toHaveLength(2);
     expect(s.sockets[1]?.protocols[1]).not.toBe(first.protocols[1]);
+    expect(s.requests).toEqual([
+      'GET /api/auth/session', 'POST /api/auth/socket-ticket',
+      'GET /api/auth/session', 'POST /api/auth/socket-ticket',
+    ]);
   });
 
   it('pings every 20 seconds while open and stops after close', async () => {
@@ -235,6 +254,43 @@ describe('ticket and socket', () => {
 });
 
 describe('ticket failures and status', () => {
+  it.each(['pending', 'denied', 'unverified'] as const)('does not request a ticket for a fresh %s account status', async (status) => {
+    const s = setup();
+    s.controls.accessStatus = status;
+    s.net.connect();
+    await settle();
+    expect(s.net.getStatus()).toBe('not-approved');
+    expect(s.tickets.count).toBe(0);
+    expect(s.sockets).toHaveLength(0);
+  });
+
+  it('backs off through a session-service outage, then rechecks approval before getting a ticket', async () => {
+    const s = setup();
+    s.controls.sessionStatus = 503;
+    s.net.connect();
+    await settle();
+    expect(s.net.getStatus()).toBe('retrying');
+    expect(s.tickets.count).toBe(0);
+    await s.clock.advance(749);
+    expect(s.requests).toHaveLength(1);
+    s.controls.sessionStatus = 200;
+    await s.clock.advance(1);
+    await settle();
+    expect(s.requests).toEqual(['GET /api/auth/session', 'GET /api/auth/session', 'POST /api/auth/socket-ticket']);
+    expect(s.sockets).toHaveLength(1);
+  });
+
+  it('requires sign-in again when the fresh session request returns 401', async () => {
+    const s = setup();
+    s.controls.sessionStatus = 401;
+    s.net.connect();
+    await settle();
+    expect(s.net.getStatus()).toBe('auth-required');
+    expect(s.tickets.count).toBe(0);
+    await s.clock.advance(60_000);
+    expect(s.requests).toHaveLength(1);
+  });
+
   it('a 401 means sign-in again and a 403 means not approved; neither retries', async () => {
     const s = setup();
     s.controls.ticketStatus = 401;
@@ -524,6 +580,47 @@ describe('credentials', () => {
     s.net.send({ t: 'create', name: 'Pat' });
     socket.receive(WELCOME);
     expect(s.store.value).toEqual(STORED);
+  });
+
+  it.each([
+    'Room WXYZ not found.',
+    'Reconnect credentials are invalid. Return to the main menu to join a lobby.',
+  ])('retains an active seat and resumes actions after a failed move: %s', async (message) => {
+    const s = setup();
+    const socket = await connectOpen(s);
+    s.net.send({ t: 'create', name: 'Pat' });
+    socket.receive(WELCOME);
+    s.net.send({ t: 'join', roomCode: 'WXYZ', name: 'Pat', playerId: PLAYER_ID, reconnectToken: 'wrong' });
+    expect(s.net.send({ t: 'status_vote', raised: true })).toBe(false);
+    socket.receive({ t: 'error', message });
+    expect(s.store.value).toEqual(STORED);
+    expect(s.net.isMembershipPending()).toBe(false);
+    expect(s.net.send({ t: 'status_vote', raised: true })).toBe(true);
+  });
+
+  it('keeps stored recovery credentials when an unseated attempt to join a different room fails', async () => {
+    const s = setup({ stored: STORED });
+    s.net.send({ t: 'join', roomCode: 'WXYZ', name: 'Pat' });
+    const socket = await connectOpen(s);
+    socket.receive({ t: 'error', message: 'Room WXYZ not found.' });
+    expect(s.store.value).toEqual(STORED);
+    expect(s.net.send({ t: 'status_vote', raised: true })).toBe(false);
+  });
+
+  it('explicit leave closes with the release marker and cancels recovery, unlike an ordinary close', async () => {
+    const s = setup({ stored: STORED });
+    const socket = await connectOpen(s);
+    s.net.leave();
+    expect(socket.closedWith).toEqual({ code: 1000, reason: ROOM_LEAVE_REASON });
+    expect(s.store.value).toBeNull();
+    expect(s.net.getStatus()).toBe('closed');
+    await s.clock.advance(60_000);
+    expect(s.sockets).toHaveLength(1);
+    const recovering = setup({ stored: STORED });
+    const other = await connectOpen(recovering);
+    recovering.net.close();
+    expect(other.closedWith).toEqual({ code: 1000, reason: 'Client closed' });
+    expect(recovering.store.value).toEqual(STORED);
   });
 
   it('reclaims a stored seat of the current account when the socket opens', async () => {

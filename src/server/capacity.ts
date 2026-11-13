@@ -249,25 +249,26 @@ class CapacityBrain implements Brain {
     method: M,
     budgetMs: number,
     invoke: () => Promise<(typeof BRAIN_FALLBACKS)[M]> | undefined,
+    signal: AbortSignal,
   ): Promise<(typeof BRAIN_FALLBACKS)[M]> {
     const fallback = fallbackFor(method);
-    return guarded(this.slots, this.clock, budgetMs, fallback, fallback, invoke);
+    return guarded(this.slots, this.clock, budgetMs, fallback, fallback, invoke, signal);
   }
 
-  speak: Brain['speak'] = (ctx, budgetMs) => this.call('speak', budgetMs, () => this.inner.speak(ctx, budgetMs));
-  accuse: Brain['accuse'] = (ctx, budgetMs) => this.call('accuse', budgetMs, () => this.inner.accuse(ctx, budgetMs));
-  vote: Brain['vote'] = (ctx, budgetMs) => this.call('vote', budgetMs, () => this.inner.vote(ctx, budgetMs));
+  speak: Brain['speak'] = (ctx, budgetMs) => this.call('speak', budgetMs, () => this.inner.speak(ctx, budgetMs), ctx.signal);
+  accuse: Brain['accuse'] = (ctx, budgetMs) => this.call('accuse', budgetMs, () => this.inner.accuse(ctx, budgetMs), ctx.signal);
+  vote: Brain['vote'] = (ctx, budgetMs) => this.call('vote', budgetMs, () => this.inner.vote(ctx, budgetMs), ctx.signal);
   blackoutSignal: Brain['blackoutSignal'] = (ctx, budgetMs) =>
-    this.call('blackoutSignal', budgetMs, () => this.inner.blackoutSignal(ctx, budgetMs));
-  choose: Brain['choose'] = (ctx, budgetMs) => this.call('choose', budgetMs, () => this.inner.choose(ctx, budgetMs));
+    this.call('blackoutSignal', budgetMs, () => this.inner.blackoutSignal(ctx, budgetMs), ctx.signal);
+  choose: Brain['choose'] = (ctx, budgetMs) => this.call('choose', budgetMs, () => this.inner.choose(ctx, budgetMs), ctx.signal);
   statusVote: NonNullable<Brain['statusVote']> = (ctx, budgetMs) =>
-    this.call('statusVote', budgetMs, () => this.inner.statusVote?.(ctx, budgetMs));
+    this.call('statusVote', budgetMs, () => this.inner.statusVote?.(ctx, budgetMs), ctx.signal);
   react: NonNullable<Brain['react']> = (ctx, budgetMs) =>
-    this.call('react', budgetMs, () => this.inner.react?.(ctx, budgetMs));
+    this.call('react', budgetMs, () => this.inner.react?.(ctx, budgetMs), ctx.signal);
   challenge: NonNullable<Brain['challenge']> = (ctx, budgetMs) =>
-    this.call('challenge', budgetMs, () => this.inner.challenge?.(ctx, budgetMs));
+    this.call('challenge', budgetMs, () => this.inner.challenge?.(ctx, budgetMs), ctx.signal);
   grant: NonNullable<Brain['grant']> = (ctx, budgetMs) =>
-    this.call('grant', budgetMs, () => this.inner.grant?.(ctx, budgetMs));
+    this.call('grant', budgetMs, () => this.inner.grant?.(ctx, budgetMs), ctx.signal);
 }
 
 /** Wraps a BrainFactory so every Brain it builds runs under the shared model-call slots. */

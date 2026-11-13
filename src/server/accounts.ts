@@ -154,6 +154,7 @@ export function buildAccounts(options: BuildAccountsOptions): AccountsWiring | u
     return undefined;
   }
   const now = options.now ?? (() => Date.now());
+  const origins = new OriginPolicy({ publicUrl: settings.appUrl, allowHostOrigin: options.mode === 'development' });
   let provider: ClerkIdentityProvider;
   try {
     provider = new ClerkIdentityProvider({
@@ -162,6 +163,7 @@ export function buildAccounts(options: BuildAccountsOptions): AccountsWiring | u
       ...(settings.clerkJwtKey === undefined ? {} : { jwtKey: settings.clerkJwtKey }),
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
       now,
+      isAuthorizedParty: (origin) => origins.isAuthorizedParty(origin),
     });
   } catch {
     return undefined;
@@ -186,6 +188,5 @@ export function buildAccounts(options: BuildAccountsOptions): AccountsWiring | u
     now,
     ...(options.onRevoked === undefined ? {} : { onRevoked: options.onRevoked }),
   });
-  const origins = new OriginPolicy({ publicUrl: settings.appUrl, allowHostOrigin: options.mode === 'development' });
   return { service, tickets, origins };
 }

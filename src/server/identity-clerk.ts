@@ -29,6 +29,8 @@ export interface ClerkOptions {
   jwtKey?: string;
   fetch?: typeof fetch;
   now?: () => number;
+  /** Application origin policy for an azp claim. Without a policy, a present azp is refused. */
+  isAuthorizedParty?: (origin: string) => boolean;
 }
 
 const EmailSchema = z.object({
@@ -84,6 +86,7 @@ export class ClerkIdentityProvider implements IdentityProvider {
   private readonly fixedKey: KeyObject | null;
   private readonly fetchFn: typeof fetch;
   private readonly now: () => number;
+  private readonly isAuthorizedParty: (origin: string) => boolean;
   private jwks: { keys: Map<string, KeyObject>; fetchedAt: number } | null = null;
 
   constructor(options: ClerkOptions) {
@@ -91,6 +94,7 @@ export class ClerkIdentityProvider implements IdentityProvider {
     this.apiUrl = (options.apiUrl ?? DEFAULT_CLERK_API_URL).replace(/\/+$/, '');
     this.fetchFn = options.fetch ?? fetch;
     this.now = options.now ?? (() => Date.now());
+    this.isAuthorizedParty = options.isAuthorizedParty ?? (() => false);
     this.fixedKey = options.jwtKey === undefined || options.jwtKey === '' ? null : this.parseKey(options.jwtKey);
   }
 
@@ -123,7 +127,7 @@ export class ClerkIdentityProvider implements IdentityProvider {
     if (!valid) {
       throw new IdentityError('unauthenticated', 'The token signature is not valid.');
     }
-    const { sub, sid, exp, nbf } = payload;
+    const { sub, sid, exp, nbf, azp } = payload;
     if (typeof sub !== 'string' || typeof sid !== 'string' || typeof exp !== 'number') {
       throw new IdentityError('unauthenticated', 'The token has no subject, session, or expiry.');
     }
@@ -133,6 +137,9 @@ export class ClerkIdentityProvider implements IdentityProvider {
     }
     if (typeof nbf === 'number' && nbf * 1000 > now + CLOCK_SKEW_MS) {
       throw new IdentityError('unauthenticated', 'The token is not valid yet.');
+    }
+    if (azp !== undefined && (typeof azp !== 'string' || !this.isAuthorizedParty(azp))) {
+      throw new IdentityError('unauthenticated', 'The token was issued for an unauthorized application origin.');
     }
     return { userId: sub, sessionId: sid, expiresAt: exp * 1000 };
   }

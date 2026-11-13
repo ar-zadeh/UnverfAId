@@ -18,8 +18,10 @@ import { z } from 'zod';
 import {
   AUTH_BASE_PATH,
   AUTH_PATHS,
+  AccountAccessSchema,
   CLOSE_CODES,
   GAME_PING_INTERVAL_MS,
+  ROOM_LEAVE_REASON,
   TicketResponseSchema,
   ticketSubprotocols,
 } from '../shared/access.js';
@@ -203,20 +205,22 @@ export class NetClient {
     return true;
   }
 
-  /** An explicit leave of the room: forget the credentials and the unsent membership. */
+  /** Deliberately release the server seat, forget its credentials, and stop automatic recovery. */
   leave(): void {
     this.deps.store.clear();
-    this.seated = false;
-    this.queued = null;
-    this.membershipPending = null;
+    this.stop(ROOM_LEAVE_REASON);
   }
 
   /** Stops everything: timers, pending attempts, and the socket. */
   close(): void {
+    this.stop('Client closed');
+  }
+
+  private stop(reason: string): void {
     this.wanted = false;
     this.attempt += 1;
     this.stopTimers();
-    this.detachSocket(true);
+    this.detachSocket(true, reason);
     this.queued = null;
     this.membershipPending = null;
     this.seated = false;
@@ -268,7 +272,7 @@ export class NetClient {
     this.pingTimer = null;
   }
 
-  private detachSocket(close: boolean): void {
+  private detachSocket(close: boolean, reason = 'Client closed'): void {
     const socket = this.socket;
     this.socket = null;
     if (socket === null) {
@@ -280,7 +284,7 @@ export class NetClient {
     socket.onerror = null;
     if (close) {
       try {
-        socket.close(1000, 'Client closed');
+        socket.close(1000, reason);
       } catch {
         // Already closed.
       }
@@ -291,6 +295,8 @@ export class NetClient {
   private begin(): void {
     this.stopTimers();
     this.detachSocket(true);
+    this.seated = false;
+    this.membershipPending = null;
     const attempt = ++this.attempt;
     this.setStatus(this.failures === 0 ? 'connecting' : 'retrying');
     void this.openWithTicket(attempt);
@@ -305,6 +311,41 @@ export class NetClient {
       }
       if (token === null) {
         this.setStatus('auth-required');
+        return;
+      }
+      const session = await this.deps.fetch(`${AUTH_BASE_PATH}${AUTH_PATHS.session}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
+      if (attempt !== this.attempt) {
+        return;
+      }
+      if (session.status === 401) {
+        this.setStatus('auth-required');
+        return;
+      }
+      if (session.status === 403) {
+        this.setStatus('not-approved');
+        return;
+      }
+      if (!session.ok) {
+        this.scheduleRetry(attempt);
+        return;
+      }
+      const access = AccountAccessSchema.safeParse(await session.json());
+      if (attempt !== this.attempt) {
+        return;
+      }
+      if (!access.success) {
+        this.scheduleRetry(attempt);
+        return;
+      }
+      if (access.data.userId !== this.deps.accountId()) {
+        this.setStatus('auth-required');
+        return;
+      }
+      if (access.data.status !== 'approved') {
+        this.setStatus('not-approved');
         return;
       }
       const response = await this.deps.fetch(`${AUTH_BASE_PATH}${AUTH_PATHS.socketTicket}`, {
@@ -436,10 +477,17 @@ export class NetClient {
       this.membershipPending = null;
       this.seated = true;
     } else if (message.t === 'error' && this.membershipPending !== null) {
+      const pending = this.membershipPending;
       this.membershipPending = null;
-      if (INVALID_CREDENTIALS.test(message.message) || ROOM_NOT_FOUND.test(message.message)) {
+      const stored = this.deps.store.load();
+      const sameRoom = pending.t === 'join' && stored !== null &&
+        pending.roomCode.trim().toUpperCase() === stored.roomCode;
+      const failedReclaim = sameRoom && pending.playerId === stored?.playerId;
+      // A refusal never unbinds a current seat. Only discard stored recovery credentials
+      // when their own room/reclaim failed, not when an attempted move elsewhere failed.
+      if (!this.seated && sameRoom &&
+        (ROOM_NOT_FOUND.test(message.message) || (failedReclaim && INVALID_CREDENTIALS.test(message.message)))) {
         this.deps.store.clear();
-        this.seated = false;
       }
       // Otherwise a rejected create or join keeps any old seat, so `seated` stays as it was.
     }

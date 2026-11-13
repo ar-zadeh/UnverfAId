@@ -208,6 +208,9 @@ export const HEARTBEAT_INTERVAL_MS = 30_000;
 /** Browser game ping interval (09 "Liveness and close codes"). */
 export const GAME_PING_INTERVAL_MS = 20_000;
 
+/** Normal WebSocket close reason used only for a deliberate room leave, not transport recovery. */
+export const ROOM_LEAVE_REASON = 'Leaving room';
+
 /** Close codes from the 09 "Liveness and close codes" table. */
 export const CLOSE_CODES = Object.freeze({
   sessionReplaced: SESSION_REPLACED_CLOSE_CODE,

@@ -5,8 +5,8 @@
 //
 // Disconnect grace (design decision, build/09 asks for a bounded period): a lobby seat whose socket
 // drops is kept for LOBBY_GRACE_MS so a refresh or a brief outage keeps its identity, order, and
-// host role. Explicit leave or expiry releases the seat. During a game a seat is kept until the
-// room is destroyed, so the player can reclaim it.
+// host role. Explicit leave or expiry releases a lobby seat. During a game the seat is kept for
+// reclaim, but the host role passes to a connected member after the same grace or explicit leave.
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Game } from './game.js';
@@ -210,6 +210,7 @@ export class Room {
     }
     const previous = member.conn !== null && member.conn !== conn ? member.conn : null;
     member.conn = conn;
+    this.hostId ??= member.id;
     if (member.graceTimer !== null) {
       member.graceTimer.cancel();
       member.graceTimer = null;
@@ -232,12 +233,10 @@ export class Room {
       return;
     }
     member.conn = null;
-    if (this.game === null) {
-      member.graceTimer?.cancel();
-      member.graceTimer = this.ctx.clock.after(this.ctx.graceMs, () => {
-        this.expire(member.id);
-      });
-    }
+    member.graceTimer?.cancel();
+    member.graceTimer = this.ctx.clock.after(this.ctx.graceMs, () => {
+      this.expire(member.id);
+    });
     this.touchEmpty();
     this.broadcastLobby();
   }
@@ -251,6 +250,8 @@ export class Room {
     member.conn = null;
     if (this.game === null) {
       this.removeMember(member);
+    } else if (this.hostId === member.id) {
+      this.electHost();
     }
     this.touchEmpty();
     this.broadcastLobby();
@@ -258,10 +259,17 @@ export class Room {
 
   private expire(memberId: string): void {
     const member = this.members.find((entry) => entry.id === memberId);
-    if (member === undefined || member.conn !== null || this.game !== null || this.destroyedFlag) {
+    if (member === undefined || member.conn !== null || this.destroyedFlag) {
       return;
     }
-    this.removeMember(member);
+    member.graceTimer = null;
+    if (this.game === null) {
+      this.removeMember(member);
+    } else if (this.hostId === member.id) {
+      this.electHost();
+    } else {
+      return;
+    }
     this.touchEmpty();
     this.broadcastLobby();
   }
@@ -275,9 +283,9 @@ export class Room {
     }
   }
 
-  /** The first connected member in join order, or else the first member; null when none remain. */
+  /** The first connected member in join order; null when nobody is connected. */
   private electHost(): void {
-    const next = this.members.find((member) => member.conn !== null) ?? this.members[0];
+    const next = this.members.find((member) => member.conn !== null);
     this.hostId = next?.id ?? null;
   }
 

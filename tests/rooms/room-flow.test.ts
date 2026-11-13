@@ -8,8 +8,8 @@ import { settle } from '../helpers/fake-clock.js';
 import { createRoomHarness } from '../helpers/rooms.js';
 
 /** Table of three humans (AI mode) so a game can start: 3 humans + 1 AI. */
-function threePlayerLobby() {
-  const h = createRoomHarness();
+function threePlayerLobby(options: Parameters<typeof createRoomHarness>[0] = {}) {
+  const h = createRoomHarness(options);
   const host = h.createRoom('alice', 'Alice');
   h.configure(host.conn, { humanCount: 3, aiCount: 1 });
   const bob = h.joinRoom('bob', host.code, 'Bob');
@@ -212,6 +212,68 @@ describe('rooms: takeover (Q-05)', () => {
 });
 
 describe('rooms: lobby recovery and host rules', () => {
+  it('preserves the game host through a brief outage and cancels host transfer on reclaim', async () => {
+    const { h, host, bob } = threePlayerLobby({ graceMs: 100 });
+    h.send(host.conn, { t: 'start' });
+    host.conn.close(1006, 'refresh');
+    await settle();
+    await h.clock.advance(99);
+    expect(bob.conn.last('lobby')?.youAreHost).toBe(false);
+    const back = h.open('alice');
+    h.send(back, { t: 'join', roomCode: host.code, name: 'Alice', playerId: host.playerId, reconnectToken: host.token });
+    await h.clock.advance(100);
+    expect(back.last('lobby')?.youAreHost).toBe(true);
+    expect(back.last('state')?.priv.yourSeat).not.toBeNull();
+    h.send(back, { t: 'end_game' });
+    expect(bob.conn.last('lobby')?.phase).toBe('lobby');
+    h.runtime.shutdown();
+  });
+
+  it('transfers game host after grace while retaining the old host seat for authenticated reclaim', async () => {
+    const { h, host, bob } = threePlayerLobby({ graceMs: 100 });
+    h.send(host.conn, { t: 'start' });
+    host.conn.close(1006, 'gone');
+    await settle();
+    await h.clock.advance(100);
+    expect(bob.conn.last('lobby')?.youAreHost).toBe(true);
+    expect(bob.conn.last('lobby')?.players).toHaveLength(3);
+    const back = h.open('alice');
+    h.send(back, { t: 'join', roomCode: host.code, name: 'Alice', playerId: host.playerId, reconnectToken: host.token });
+    expect(back.last('welcome')?.playerId).toBe(host.playerId);
+    expect(back.last('lobby')?.youAreHost).toBe(false);
+    h.send(bob.conn, { t: 'end_game' });
+    expect(bob.conn.last('lobby')?.phase).toBe('lobby');
+    h.runtime.shutdown();
+  });
+
+  it('an explicit move to another room transfers game host immediately without exposing roles', async () => {
+    const { h, host, bob } = threePlayerLobby();
+    h.send(host.conn, { t: 'start' });
+    const elsewhere = h.createRoom('dina', 'Dina');
+    h.send(host.conn, { t: 'join', roomCode: elsewhere.code, name: 'Alice' });
+    expect(bob.conn.last('lobby')?.youAreHost).toBe(true);
+    expect(bob.conn.last('lobby')?.players.find(p => p.id === host.playerId)?.connected).toBe(false);
+    h.send(bob.conn, { t: 'end_game' });
+    expect(bob.conn.last('lobby')?.phase).toBe('lobby');
+    expect(bob.conn.of('game_over')).toHaveLength(0);
+    expect(bob.conn.last('notice')?.text).toBe(HOST_ENDED_NOTICE);
+    h.runtime.shutdown();
+  });
+
+  it('lets a returning player host when everyone disconnected and the game host grace expired', async () => {
+    const { h, host, bob, cara } = threePlayerLobby({ graceMs: 100 });
+    h.send(host.conn, { t: 'start' });
+    for (const member of [host, bob, cara]) member.conn.close(1006, 'lost');
+    await settle();
+    await h.clock.advance(100);
+    const back = h.open('bob');
+    h.send(back, { t: 'join', roomCode: host.code, name: 'Bob', playerId: bob.playerId, reconnectToken: bob.token });
+    expect(back.last('lobby')?.youAreHost).toBe(true);
+    h.send(back, { t: 'end_game' });
+    expect(back.last('lobby')?.phase).toBe('lobby');
+    h.runtime.shutdown();
+  });
+
   it('keeps a dropped lobby seat, its order, and the host role through the grace period', async () => {
     const h = createRoomHarness();
     const host = h.createRoom('alice', 'Alice');

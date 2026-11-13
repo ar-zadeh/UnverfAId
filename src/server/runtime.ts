@@ -186,14 +186,18 @@ export class Runtime {
   }
 
   /** A transport close. A stale close (the socket was replaced) finds no seat and does nothing. */
-  disconnect(conn: Connection): void {
+  disconnect(conn: Connection, reason: 'transport' | 'leave' = 'transport'): void {
     const state = this.states.get(conn);
     if (state === undefined) {
       return;
     }
     this.states.delete(conn);
     this.admission.forgetConnection(conn.id);
-    state.room?.detach(conn);
+    if (reason === 'leave') {
+      state.room?.leave(conn);
+    } else {
+      state.room?.detach(conn);
+    }
   }
 
   /** Closes every socket of an account at once (a committed denial or a revoked session). */

@@ -229,17 +229,25 @@ describe('ongoing authorization and liveness', () => {
     expect(other.closed).toBeNull();
   });
 
-  it('the periodic live check closes a revoked session but keeps sockets through a provider outage', async () => {
+  it('a provider outage closes unverifiable sockets with recoverable 1013 and allows a fresh connection after recovery', async () => {
+    const a = await startAccountServer({ reauthMs: 40 });
+    const first = await open(a, approvedUser(a, 'first'));
+    const token = approvedUser(a, 'steady');
+    const steady = await open(a, token);
+    a.identity.outage = true;
+    expect((await first.waitForClose()).code).toBe(1013);
+    expect((await steady.waitForClose()).code).toBe(1013);
+    expect(a.runtime.stats().connections).toBe(0);
+    a.identity.outage = false;
+    const recovered = await open(a, token);
+    recovered.send({ t: 'ping' });
+    await recovered.waitFor(() => recovered.of('pong').length === 1, 'recovered pong');
+  });
+
+  it('the periodic live check closes a revoked session with 4003 while healthy sessions stay connected', async () => {
     const a = await startAccountServer({ reauthMs: 40 });
     const revoked = await open(a, approvedUser(a, 'rev'));
     const steady = await open(a, approvedUser(a, 'steady'));
-
-    a.identity.outage = true;
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    expect(revoked.closed).toBeNull();
-    expect(steady.closed).toBeNull();
-
-    a.identity.outage = false;
     a.identity.revokeSession('rev');
     expect((await revoked.waitForClose()).code).toBe(4003);
     expect(steady.closed).toBeNull();

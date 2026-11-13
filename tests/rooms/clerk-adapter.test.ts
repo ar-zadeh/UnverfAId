@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vites
 import { IdentityError, type IdentityProvider } from '../../src/server/access.js';
 import { buildAccounts, loadAccountSettings } from '../../src/server/accounts.js';
 import { ClerkIdentityProvider } from '../../src/server/identity-clerk.js';
+import { OriginPolicy } from '../../src/server/origin.js';
 import { ResendNotifier } from '../../src/server/notifier-resend.js';
 import {
   FAKE_SECRET_KEY,
@@ -40,6 +41,29 @@ async function failureKind(promise: Promise<unknown>): Promise<string> {
 }
 
 describe('Clerk session token verification', () => {
+  it('accepts permitted azp origins and supports a token without azp', async () => {
+    const provider = new ClerkIdentityProvider({
+      secretKey: FAKE_SECRET_KEY, jwtKey: pair.publicPem,
+      isAuthorizedParty: origin => origin === 'https://game.example.test',
+    });
+    for (const claims of [{ azp: 'https://game.example.test' }, {}]) {
+      expect(await provider.verifyToken(signToken(pair, claims), signal())).toMatchObject({ userId: 'user_pat' });
+    }
+  });
+
+  it.each(['https://unrelated.example.test', '', null, ['https://game.example.test']])('refuses a correctly signed token with unauthorized azp %j', async (azp) => {
+    const provider = new ClerkIdentityProvider({
+      secretKey: FAKE_SECRET_KEY, jwtKey: pair.publicPem,
+      isAuthorizedParty: origin => origin === 'https://game.example.test',
+    });
+    expect(await failureKind(provider.verifyToken(signToken(pair, { azp }), signal()))).toBe('unauthenticated');
+  });
+
+  it('does not silently allow an azp claim when no application origin policy was supplied', async () => {
+    const provider = new ClerkIdentityProvider({ secretKey: FAKE_SECRET_KEY, jwtKey: pair.publicPem });
+    expect(await failureKind(provider.verifyToken(signToken(pair, { azp: 'https://unrelated.example.test' }), signal()))).toBe('unauthenticated');
+  });
+
   it('accepts a signed token with CLERK_JWT_KEY, as a PEM or as a one-line value with escaped newlines', async () => {
     const clerk = await startFakeClerk([pair]);
     onTestFinished(() => clerk.close());
@@ -228,6 +252,20 @@ describe('owner notification email', () => {
 });
 
 describe('account settings', () => {
+  it('permits only the configured application origin in production, with loopback development origins as a local fallback', () => {
+    const production = new OriginPolicy({ publicUrl: 'https://game.example.test', allowHostOrigin: false });
+    const development = new OriginPolicy({ publicUrl: 'https://game.example.test', allowHostOrigin: true });
+    expect(production.isAuthorizedParty('https://game.example.test')).toBe(true);
+    for (const origin of ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://[::1]:5173']) {
+      expect(production.isAuthorizedParty(origin)).toBe(false);
+      expect(development.isAuthorizedParty(origin)).toBe(true);
+    }
+    for (const origin of ['https://unrelated.example.test', 'http://localhost.evil.test:5173', 'null', 'https://game.example.test/path']) {
+      expect(production.isAuthorizedParty(origin)).toBe(false);
+      expect(development.isAuthorizedParty(origin)).toBe(false);
+    }
+  });
+
   const base = {
     GAME_OWNER_EMAIL: ' Boss@Example.Test ',
     CLERK_SECRET_KEY: 'sk_test_x',
@@ -285,6 +323,23 @@ describe('account settings', () => {
 });
 
 describe('the real adapter behind the real server', () => {
+  it('wires the configured public origin into Clerk JWT verification', async () => {
+    const clerk = await startFakeClerk([pair]);
+    onTestFinished(() => clerk.close());
+    clerk.users.set('user_pat', clerkUser('pat', { metadata: { gameAccess: { status: 'approved' } } }));
+    clerk.sessions.set('sess_pat', { id: 'sess_pat', user_id: 'user_pat', status: 'active', expire_at: Date.now() + 60_000 });
+    const accounts = buildAccounts({
+      mode: 'production',
+      env: {
+        GAME_OWNER_EMAIL: 'boss@example.test', CLERK_SECRET_KEY: FAKE_SECRET_KEY,
+        CLERK_API_URL: clerk.url, CLERK_JWT_KEY: pair.publicPem, APP_PUBLIC_URL: 'https://game.example.test',
+      },
+    });
+    if (accounts === undefined) throw new Error('test accounts are not configured');
+    expect((await accounts.service.authenticate(signToken(pair, { azp: 'https://game.example.test' }))).access.status).toBe('approved');
+    await expect(accounts.service.authenticate(signToken(pair, { azp: 'https://unrelated.example.test' }))).rejects.toMatchObject({ status: 401 });
+  });
+
   it('signs in with a Clerk-style token, requests access, is approved by the owner, and gets a ticket', async () => {
     const clerk = await startFakeClerk([pair]);
     onTestFinished(() => clerk.close());

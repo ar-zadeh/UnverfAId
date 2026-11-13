@@ -42,6 +42,20 @@ export class OriginPolicy {
     this.allowHostOrigin = options.allowHostOrigin;
   }
 
+  /** JWT authorized parties use configured origins, plus loopback origins in development. */
+  isAuthorizedParty(origin: string): boolean {
+    const canonical = canonicalOrigin(origin);
+    if (canonical === null) {
+      return false;
+    }
+    if (canonical === this.publicOrigin) {
+      return true;
+    }
+    const url = new URL(canonical);
+    return this.allowHostOrigin && url.protocol === 'http:' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  }
+
   /** Whether `origin` is acceptable for a request that carried `host`. */
   isAllowed(origin: string | undefined, host: string | undefined): boolean {
     const canonical = canonicalOrigin(origin);

@@ -5,7 +5,7 @@ import type { Duplex } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import type { Express } from 'express';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
-import { CLOSE_CODES, GAME_SUBPROTOCOL, MAX_FRAME_BYTES, type Principal } from '../shared/access.js';
+import { CLOSE_CODES, GAME_SUBPROTOCOL, MAX_FRAME_BYTES, ROOM_LEAVE_REASON, type Principal } from '../shared/access.js';
 import { MALFORMED_MESSAGE } from '../shared/protocol.js';
 import type { AccessService } from './access.js';
 import { createApp, type AccountsWiring } from './app.js';
@@ -184,8 +184,8 @@ export function createServer(options: CreateServerOptions): ServerHandle {
       }
       live.receive(conn, rawToText(data));
     });
-    ws.on('close', () => {
-      live.disconnect(conn);
+    ws.on('close', (code, reason) => {
+      live.disconnect(conn, code === 1000 && reason.toString('utf8') === ROOM_LEAVE_REASON ? 'leave' : 'transport');
     });
     ws.on('error', () => {
       // A close event follows; it releases the seat.
@@ -373,7 +373,11 @@ async function reauthorize(service: AccessService | null, runtime: Runtime | und
   }
   for (const principal of runtime.principals()) {
     const outcome = await service.recheck(principal);
-    // A provider outage is not a denial: keep the socket and check again on the next sweep.
+    // Fail closed without claiming the owner denied access. A 1013 closure backs off and
+    // reauthorizes; disconnecting the runtime binding also stops actions during the close handshake.
+    if (outcome === 'unavailable') {
+      runtime.closeSession(principal.userId, principal.sessionId, CLOSE_CODES.tryAgainLater, 'Account verification temporarily unavailable');
+    }
     if (outcome === 'denied' || outcome === 'invalid') {
       runtime.closeSession(principal.userId, principal.sessionId, CLOSE_CODES.authRequired, 'Sign-in or approval required');
     }
