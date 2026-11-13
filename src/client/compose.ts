@@ -41,6 +41,7 @@ export class Compose {
   private lastSent = '';
   private lastDraft = '';
   private draftTimer: unknown = null;
+  private connected = true;
 
   constructor(
     private readonly el: ComposeElements,
@@ -85,16 +86,23 @@ export class Compose {
   }
 
   isOpen(): boolean {
-    return this.pub !== null && this.priv !== null && myTurnOpen(this.pub, this.priv, this.clock.now());
+    return this.connected && this.pub !== null && this.priv !== null && myTurnOpen(this.pub, this.priv, this.clock.now());
+  }
+
+  /** Drop pending traffic on disconnect. Only fresh input or a new turn may start a draft again. */
+  setConnected(connected: boolean): void {
+    this.connected = connected;
+    if (!connected) this.cancelTimer();
+    this.render();
   }
 
   private onInput(): void {
     const box = this.el.box;
     const value = box.value;
     const caret = box.selectionStart ?? value.length;
-    const stripped = stripPunctuation(value);
+    const stripped = Array.from(stripPunctuation(value)).slice(0, this.max()).join('');
     if (stripped !== value) {
-      const position = stripPunctuation(value.slice(0, caret)).length;
+      const position = Math.min(stripped.length, stripPunctuation(value.slice(0, caret)).length);
       box.value = stripped;
       box.setSelectionRange(position, position);
     }
@@ -216,7 +224,9 @@ export class Compose {
     this.el.send.disabled = !enabled;
     this.el.panel.classList.toggle('open-turn', open);
     const seconds = pub.turnEndsAt !== null ? this.clock.secondsUntil(pub.turnEndsAt) : 0;
-    setText(this.el.status, composeStatus(pub, priv, { open, seconds, typed, autoSend: this.el.autoSend.checked }));
+    setText(this.el.status, this.connected
+      ? composeStatus(pub, priv, { open, seconds, typed, autoSend: this.el.autoSend.checked })
+      : 'Connection lost. Keep drafting; send after reconnecting.');
   }
 
   /** Empties the box and resets the turn tracking (a game reset). */

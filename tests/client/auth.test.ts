@@ -11,6 +11,7 @@ import { accessRequestFor, approvedAccount, ownerAccount, pendingAccount, unveri
 
 class FakeIdentity implements IdentityProvider {
   user: string | null = null;
+  session = 'session_one';
   loads = 0;
   failLoad = false;
   hangLoad = false;
@@ -22,6 +23,9 @@ class FakeIdentity implements IdentityProvider {
   }
   userId(): string | null {
     return this.user;
+  }
+  sessionId(): string | null {
+    return this.user === null ? null : this.session;
   }
   getToken(): Promise<string | null> {
     return Promise.resolve(this.user === null ? null : `token-${this.user}`);
@@ -37,6 +41,7 @@ class FakeIdentity implements IdentityProvider {
   mountUserButton(): boolean {
     return false;
   }
+  unmountUserButton(): void {}
   onChange(listener: () => void): () => void {
     this.listeners.push(listener);
     return () => undefined;
@@ -97,6 +102,39 @@ function setup(path = '/') {
 }
 
 describe('the access gate', () => {
+  it('locks an approved account immediately when the active user changes, before the new check resolves', async () => {
+    const t = setup();
+    t.identity.user = 'user_alice';
+    t.session(approvedAccount('alice'));
+    await t.gate.start();
+    expect(t.app.hidden).toBe(false);
+    let release!: (response: Response) => void;
+    t.responders.unshift((call) => call.path === '/api/auth/session' ? new Promise<Response>((resolve) => { release = resolve; }) : undefined);
+    t.identity.user = 'user_bob';
+    t.identity.emit();
+    await settle();
+    expect(t.app.hidden).toBe(true);
+    expect(t.locked()).toBe(1);
+    release(json(200, approvedAccount('bob')));
+    await settle();
+    expect(t.approved).toEqual(['user_alice', 'user_bob']);
+  });
+
+  it('ignores an old response after the same user changes sessions without a second check finishing', async () => {
+    const t = setup();
+    t.identity.user = 'user_alice';
+    t.session(approvedAccount('alice'));
+    await t.gate.start();
+    let release!: (response: Response) => void;
+    t.responders.unshift((call) => call.path === '/api/auth/session' ? new Promise<Response>((resolve) => { release = resolve; }) : undefined);
+    const checking = t.gate.refresh(true);
+    await settle();
+    t.identity.session = 'session_two';
+    release(json(200, approvedAccount('alice')));
+    await checking;
+    expect(t.app.hidden).toBe(true);
+    expect(t.approved).toEqual(['user_alice']);
+  });
   it('keeps the app hidden and inert until the server approves the signed-in account', async () => {
     const t = setup();
     expect(t.app.hidden).toBe(true);
@@ -210,6 +248,68 @@ describe('the access gate', () => {
 });
 
 describe('the owner review page', () => {
+  it('does not send an old owner decision if identity changes while obtaining its bearer token', async () => {
+    const t = setup(REVIEW_PATH);
+    t.identity.user = 'user_boss';
+    t.session(ownerAccount('boss'));
+    t.responders.push((call) => call.path === '/api/auth/requests?offset=0'
+      ? json(200, { requests: [accessRequestFor('carol')], nextOffset: null }) : undefined);
+    await t.gate.start();
+    await settle();
+    let release!: (token: string) => void;
+    t.identity.getToken = () => new Promise<string>((resolve) => { release = resolve; });
+    (document.querySelector('#review-requests button[data-decision="approved"]') as HTMLButtonElement).click();
+    await settle();
+    await t.identity.signOut();
+    release('dummy-old-owner-token');
+    await settle();
+    expect(t.calls.some((c) => c.path === '/api/auth/requests/user_carol')).toBe(false);
+    expect(document.querySelectorAll('#review-requests li')).toHaveLength(0);
+  });
+  it('clears owner data on sign-out and ignores requests that complete afterwards', async () => {
+    const t = setup(REVIEW_PATH);
+    t.identity.user = 'user_boss';
+    t.session(ownerAccount('boss'));
+    t.responders.push((call) => call.path === '/api/auth/requests?offset=0' ? json(200, { requests: [accessRequestFor('carol')], nextOffset: null }) : undefined);
+    await t.gate.start();
+    await settle();
+    expect(document.querySelectorAll('#review-requests li')).toHaveLength(1);
+    let release!: (response: Response) => void;
+    t.responders.unshift((call) => call.path === '/api/auth/requests?offset=0' ? new Promise<Response>((resolve) => { release = resolve; }) : undefined);
+    (document.getElementById('review-refresh') as HTMLButtonElement).click();
+    await settle();
+    await t.identity.signOut();
+    await settle();
+    release(json(200, { requests: [accessRequestFor('dave')], nextOffset: null }));
+    await settle();
+    expect(document.querySelectorAll('#review-requests li')).toHaveLength(0);
+    expect(document.getElementById('access-review')?.hidden).toBe(true);
+    expect(t.approved).toEqual([]);
+  });
+
+  it('keeps loaded pages when approval is refreshed and ignores repeated Load more clicks', async () => {
+    const t = setup(REVIEW_PATH);
+    t.identity.user = 'user_boss';
+    t.session(ownerAccount('boss'));
+    let release!: (response: Response) => void;
+    t.responders.push((call) => {
+      if (call.path === '/api/auth/requests?offset=0') return json(200, { requests: [accessRequestFor('carol')], nextOffset: 100 });
+      if (call.path === '/api/auth/requests?offset=100') return new Promise<Response>((resolve) => { release = resolve; });
+      return undefined;
+    });
+    await t.gate.start();
+    await settle();
+    const more = document.getElementById('review-more') as HTMLButtonElement;
+    more.click();
+    more.click();
+    await settle();
+    expect(t.calls.filter((c) => c.path.endsWith('offset=100'))).toHaveLength(1);
+    release(json(200, { requests: [accessRequestFor('dave')], nextOffset: null }));
+    await settle();
+    await t.gate.refresh();
+    await settle();
+    expect(document.querySelectorAll('#review-requests li')).toHaveLength(2);
+  });
   it('pages through requests and sends explicit decisions without ever unlocking the game', async () => {
     const t = setup(REVIEW_PATH);
     t.identity.user = 'user_boss';

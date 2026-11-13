@@ -22,6 +22,7 @@ import type { Timers } from './platform.js';
 export interface IdentityProvider {
   load(): Promise<void>;
   userId(): string | null;
+  sessionId(): string | null;
   getToken(): Promise<string | null>;
   openSignIn(): void;
   openSignUp(): void;
@@ -29,6 +30,7 @@ export interface IdentityProvider {
   signOut(): Promise<void>;
   /** Mounts the provider's user menu. Returns false when it has none (a Sign out button is shown). */
   mountUserButton(element: HTMLElement): boolean;
+  unmountUserButton(element: HTMLElement): void;
   onChange(listener: () => void): () => void;
 }
 
@@ -84,11 +86,14 @@ export class AccessGate {
   private readonly doc: Document;
   private generation = 0;
   private unlockedFor: string | null = null;
-  private lastUser: string | null = null;
+  private lastIdentity: string | null = null;
   private autoRequested = new Set<string>();
   private access: AccountAccess | null = null;
   private loaded = false;
   private reviewOffset: number | null = 0;
+  private reviewGeneration = 0;
+  private reviewRequest = 0;
+  private reviewLoading = false;
 
   constructor(private readonly options: AccessGateOptions) {
     this.doc = options.doc;
@@ -133,7 +138,10 @@ export class AccessGate {
     if (generation !== this.generation) return;
     if (!this.loaded) {
       this.loaded = true;
-      this.options.identity.onChange(() => void this.refresh());
+      this.options.identity.onChange(() => {
+        // Clerk also emits for token/resource updates; only an identity change needs a new gate.
+        if (this.identityKey() !== this.lastIdentity) void this.refresh();
+      });
       this.options.setInterval(() => {
         if (this.options.isVisible()) void this.refresh();
       }, ACCESS_REFRESH_MS);
@@ -157,6 +165,8 @@ export class AccessGate {
       user.hidden = !mounted;
       byId(doc, 'account-sign-out').hidden = mounted;
     } else if (!signedIn) {
+      if (!user.hidden) this.options.identity.unmountUserButton(user);
+      user.replaceChildren();
       user.hidden = true;
       byId(doc, 'account-sign-out').hidden = true;
     }
@@ -174,6 +184,14 @@ export class AccessGate {
     byId(doc, 'access-profile').hidden = !buttons.has('profile');
     byId(doc, 'access-gate').hidden = false;
     byId(doc, 'access-review').hidden = true;
+    byId(doc, 'account-review').hidden = true;
+    this.reviewGeneration += 1;
+    this.reviewRequest += 1;
+    this.reviewLoading = false;
+    this.reviewOffset = 0;
+    byId(doc, 'review-requests').replaceChildren();
+    byId(doc, 'review-status').textContent = '';
+    byId(doc, 'review-more').hidden = true;
     const app = byId(doc, 'app');
     app.hidden = true;
     app.inert = true;
@@ -207,27 +225,31 @@ export class AccessGate {
     const generation = ++this.generation;
     const identity = this.options.identity;
     const userId = identity.userId();
-    if (userId !== this.lastUser) {
-      this.lastUser = userId;
+    const identityKey = this.identityKey();
+    if (identityKey !== this.lastIdentity) {
+      this.lastIdentity = identityKey;
       this.access = null;
+      // Do not leave the previous user's game or review data usable while this check waits.
+      this.setStatus('Checking account…');
+      this.lock(LOCKS.checking);
     }
     this.renderAccount(userId);
-    if (userId === null) {
+    if (userId === null || identityKey === null) {
       this.setStatus('Signed out.');
       this.lock(LOCKS.signedOut);
       return;
     }
     if (force) this.lock(LOCKS.reconnecting);
-    else if (this.unlockedFor === null) this.lock(LOCKS.checking);
+    else if (this.unlockedFor === null && byId(this.doc, 'access-review').hidden) this.lock(LOCKS.checking);
     let access: AccountAccess;
     try {
       access = await this.call(AUTH_PATHS.session, 'GET', AccountAccessSchema);
     } catch (error) {
-      if (!this.current(generation, userId)) return;
+      if (!this.current(generation, identityKey)) return;
       this.lockForError(error);
       return;
     }
-    if (!this.current(generation, userId)) return;
+    if (!this.current(generation, identityKey)) return;
     if (access.userId !== userId) {
       this.lock(LOCKS.signedOut);
       return;
@@ -239,13 +261,19 @@ export class AccessGate {
       } catch {
         // The request stays retryable from the gate.
       }
-      if (!this.current(generation, userId)) return;
+      if (!this.current(generation, identityKey)) return;
     }
-    this.apply(access);
+    if (access.userId === userId) this.apply(access);
   }
 
-  private current(generation: number, userId: string): boolean {
-    return generation === this.generation && this.options.identity.userId() === userId;
+  private identityKey(): string | null {
+    const user = this.options.identity.userId();
+    const session = this.options.identity.sessionId();
+    return user === null || session === null ? null : JSON.stringify([user, session]);
+  }
+
+  private current(generation: number, identityKey: string): boolean {
+    return generation === this.generation && this.identityKey() === identityKey;
   }
 
   private lockForError(error: unknown): void {
@@ -303,19 +331,21 @@ export class AccessGate {
 
   private async requestAccess(): Promise<void> {
     const userId = this.options.identity.userId();
-    if (userId === null) return;
+    const identityKey = this.identityKey();
+    if (userId === null || identityKey === null) return;
     const generation = ++this.generation;
     try {
       const access = await this.call(AUTH_PATHS.requestAccess, 'POST', AccountAccessSchema);
-      if (this.current(generation, userId)) this.apply(access);
+      if (this.current(generation, identityKey) && access.userId === userId) this.apply(access);
     } catch (error) {
-      if (this.current(generation, userId)) this.lockForError(error);
+      if (this.current(generation, identityKey)) this.lockForError(error);
     }
   }
 
   private async call<T>(path: string, method: 'GET' | 'POST', schema: { parse(value: unknown): T }, body?: unknown): Promise<T> {
+    const identityKey = this.identityKey();
     const token = await this.options.identity.getToken();
-    if (token === null) throw new HttpError(401);
+    if (token === null || identityKey === null || this.identityKey() !== identityKey) throw new HttpError(401);
     const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const response = await this.options.fetch(`${AUTH_BASE_PATH}${path}`, {
@@ -325,7 +355,9 @@ export class AccessGate {
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
     if (!response.ok) throw new HttpError(response.status);
-    return schema.parse(await response.json());
+    const data: unknown = await response.json();
+    if (this.identityKey() !== identityKey) throw new HttpError(401);
+    return schema.parse(data);
   }
 
   // ---------------------------------------------------------------------------
@@ -334,15 +366,25 @@ export class AccessGate {
 
   private showReview(): void {
     const doc = this.doc;
+    const opening = byId(doc, 'access-review').hidden;
     byId(doc, 'access-gate').hidden = true;
     byId(doc, 'access-review').hidden = false;
     const app = byId(doc, 'app');
     app.hidden = true;
     app.inert = true;
-    void this.loadReview(true);
+    if (opening) void this.loadReview(true);
+  }
+
+  private currentReview(identityKey: string | null, generation: number): boolean {
+    return identityKey !== null && this.identityKey() === identityKey &&
+      generation === this.reviewGeneration && this.access?.isOwner === true &&
+      !byId(this.doc, 'access-review').hidden;
   }
 
   private async loadReview(reset: boolean): Promise<void> {
+    const identityKey = this.identityKey();
+    const generation = this.reviewGeneration;
+    if (!this.currentReview(identityKey, generation) || (this.reviewLoading && !reset)) return;
     const doc = this.doc;
     const list = byId(doc, 'review-requests');
     const status = byId(doc, 'review-status');
@@ -351,31 +393,46 @@ export class AccessGate {
       list.innerHTML = '';
     }
     if (this.reviewOffset === null) return;
+    const request = ++this.reviewRequest;
+    this.reviewLoading = true;
+    byId<HTMLButtonElement>(doc, 'review-more').disabled = true;
+    byId<HTMLButtonElement>(doc, 'review-refresh').disabled = true;
     status.textContent = 'Loading requests…';
     try {
       const page = await this.call(`${AUTH_PATHS.requests}?offset=${this.reviewOffset}`, 'GET', RequestsPageSchema);
+      if (!this.currentReview(identityKey, generation) || request !== this.reviewRequest) return;
       list.insertAdjacentHTML('beforeend', page.requests.map(reviewItem).join(''));
       this.reviewOffset = page.nextOffset;
       byId(doc, 'review-more').hidden = page.nextOffset === null;
       status.textContent = list.children.length === 0 ? (page.nextOffset === null ? 'No access requests.' : 'No requests on this page. Load more to keep looking.') : '';
     } catch (error) {
+      if (!this.currentReview(identityKey, generation) || request !== this.reviewRequest) return;
       status.textContent =
         error instanceof HttpError && error.status === 403 ? 'Only the game owner can review access requests.' : 'Requests could not be loaded. Try again.';
+    } finally {
+      if (request === this.reviewRequest) {
+        this.reviewLoading = false;
+        byId<HTMLButtonElement>(doc, 'review-more').disabled = false;
+        byId<HTMLButtonElement>(doc, 'review-refresh').disabled = false;
+      }
     }
   }
 
   private async decide(userId: string, decision: AccessDecision, button: HTMLButtonElement): Promise<void> {
-    if (!TARGET_USER_ID_PATTERN.test(userId)) return;
+    const identityKey = this.identityKey();
+    const generation = this.reviewGeneration;
+    if (!TARGET_USER_ID_PATTERN.test(userId) || !this.currentReview(identityKey, generation)) return;
     const item = button.closest('li');
     for (const b of item?.querySelectorAll('button') ?? []) b.disabled = true;
     const status = byId(this.doc, 'review-status');
     try {
       await this.call(AUTH_PATHS.decide.replace(':userId', encodeURIComponent(userId)), 'POST', OkResponseSchema, { decision });
+      if (!this.currentReview(identityKey, generation)) return;
       const label = item?.querySelector('.review-state');
       if (label !== null && label !== undefined) label.textContent = decision === 'approved' ? 'approved' : 'denied';
       status.textContent = decision === 'approved' ? 'Access approved.' : 'Access declined.';
     } catch {
-      status.textContent = 'The decision could not be saved. Try again.';
+      if (this.currentReview(identityKey, generation)) status.textContent = 'The decision could not be saved. Try again.';
     } finally {
       for (const b of item?.querySelectorAll('button') ?? []) b.disabled = false;
     }

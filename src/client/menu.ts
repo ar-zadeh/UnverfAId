@@ -190,10 +190,12 @@ export class MainMenu {
 
   /** Called by show(): leaving the landing closes both dialogs. */
   setActive(active: boolean): void {
+    const leaving = this.active && !active;
     this.active = active;
     this.audio.setLandingActive(active);
     if (!active) {
       closeDialog(this.entry);
+      if (leaving) closeDialog(this.settings);
       if (this.frame !== null) {
         this.doc.defaultView?.cancelAnimationFrame?.(this.frame);
         this.frame = null;

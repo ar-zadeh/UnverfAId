@@ -29,6 +29,7 @@ import {
   vignetteOn,
 } from './hud-model.js';
 import type { Timers } from './platform.js';
+import { trapFocus } from './tutorial.js';
 
 export const NARRATION_MS = 8_000;
 export const WIN_NARRATION_MS = 20_000;
@@ -80,6 +81,7 @@ export class Hud {
   private lastRoleHtml = '';
   private lastChallengeKey = '';
   private narrationTimer: unknown = null;
+  private modalOpener: HTMLElement | null = null;
   private readonly compose: Compose;
   private readonly doc: Document;
   private readonly keyListener: (event: KeyboardEvent) => void;
@@ -168,6 +170,16 @@ export class Hud {
   }
 
   private onKey(event: KeyboardEvent): void {
+    const overlay = this.identityVisible ? byId(this.doc, 'identity') :
+      !byId(this.doc, 'gameover').hidden ? byId(this.doc, 'gameover') : null;
+    if (overlay !== null) {
+      if (event.key === 'Tab') trapFocus(overlay, event);
+      else if (event.key === 'Escape' && this.identityVisible) {
+        event.preventDefault();
+        this.hideIdentity();
+      }
+      return;
+    }
     if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
     if (this.pub === null || this.handlers.isCovered() || isEditable(event.target)) return;
     const key = event.key.toLowerCase();
@@ -346,6 +358,10 @@ export class Hud {
     this.compose.tick();
   }
 
+  setConnected(connected: boolean): void {
+    this.compose.setConnected(connected);
+  }
+
   setNarration(text: string, kind: NarrationKind): void {
     const banner = byId(this.doc, 'narration');
     banner.textContent = text;
@@ -381,9 +397,11 @@ export class Hud {
     const priv = this.priv;
     const overlay = byId(this.doc, 'identity');
     if (pub === null || priv === null || !isSeated(priv) || this.identityDismissed) return;
+    this.rememberModalFocus();
     overlay.innerHTML = identityHtml(pub, priv);
     overlay.hidden = false;
     this.identityVisible = true;
+    this.syncModal();
     overlay.querySelector<HTMLButtonElement>('#identity-ok')?.focus();
   }
 
@@ -395,6 +413,8 @@ export class Hud {
     overlay.innerHTML = '';
     this.identityVisible = false;
     this.identityDismissed = true;
+    this.syncModal();
+    if (wasVisible) this.restoreModalFocus();
     if (wasVisible && startTour && this.pub !== null && this.priv !== null) {
       this.guide.identityHidden(this.pub, this.priv);
     }
@@ -407,15 +427,46 @@ export class Hud {
   showGameOver(winner: Team, players: readonly FinalReveal[], isHost: boolean): void {
     if (this.pub === null) return;
     const overlay = byId(this.doc, 'gameover');
+    const opening = overlay.hidden;
+    if (opening) this.rememberModalFocus();
+    const focusId = overlay.contains(this.doc.activeElement) ? this.doc.activeElement?.id : null;
     const html = gameOverHtml(this.pub, winner, players, isHost);
     if (overlay.innerHTML !== html) overlay.innerHTML = html;
     overlay.hidden = false;
+    this.syncModal();
+    if (opening || focusId !== null) {
+      (focusId ? this.doc.getElementById(focusId) : overlay.querySelector('button'))?.focus();
+    }
   }
 
   hideGameOver(): void {
     const overlay = byId(this.doc, 'gameover');
+    const showing = !overlay.hidden;
     overlay.hidden = true;
     overlay.innerHTML = '';
+    this.syncModal();
+    if (showing) this.restoreModalFocus();
+  }
+
+  private rememberModalFocus(): void {
+    const active = this.doc.activeElement;
+    this.modalOpener = isHtmlElement(active) && active !== this.doc.body ? active : null;
+  }
+
+  private restoreModalFocus(): void {
+    const opener = this.modalOpener;
+    this.modalOpener = null;
+    if (opener !== null && opener.isConnected && !opener.closest('[hidden],[inert]')) opener.focus();
+    else if (!byId(this.doc, 'game').hidden) byId(this.doc, 'help').focus();
+  }
+
+  /** Modal cards keep the table and the other HUD controls out of the keyboard focus order. */
+  private syncModal(): void {
+    const active = this.identityVisible ? 'identity' : !byId(this.doc, 'gameover').hidden ? 'gameover' : null;
+    for (const element of byId(this.doc, 'hud').children) {
+      if (isHtmlElement(element)) element.inert = active !== null && element.id !== active;
+    }
+    byId(this.doc, 'scene').inert = active !== null;
   }
 
   /** Forget everything for a reset (section 6.9). */
@@ -432,6 +483,9 @@ export class Hud {
     this.hideIdentity(false);
     this.hideGameOver();
     this.compose.clear();
+    if (this.narrationTimer !== null) this.timers.clearTimeout(this.narrationTimer);
+    this.narrationTimer = null;
+    byId(this.doc, 'toasts').replaceChildren();
     byId(this.doc, 'action').innerHTML = '';
     byId(this.doc, 'role-card').innerHTML = '';
     byId(this.doc, 'narration').hidden = true;

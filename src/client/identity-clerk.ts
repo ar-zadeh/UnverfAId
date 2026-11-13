@@ -4,22 +4,23 @@
 // publishable key is used here. A missing or malformed key fails `load()`, and the gate then shows
 // "Sign-in is unavailable" with a retry action.
 
-import type { IdentityProvider } from './auth.js';
+import { IDENTITY_LOAD_DEADLINE_MS, type IdentityProvider } from './auth.js';
 
 /** The subset of the Clerk browser object this adapter calls. */
 interface ClerkLike {
   load(options?: Record<string, unknown>): Promise<void>;
   readonly user: { id: string } | null | undefined;
-  readonly session: { getToken(): Promise<string | null> } | null | undefined;
+  readonly session: { id: string; getToken(): Promise<string | null> } | null | undefined;
   openSignIn(options?: Record<string, unknown>): void;
   openSignUp(options?: Record<string, unknown>): void;
   openUserProfile(options?: Record<string, unknown>): void;
   signOut(): Promise<void>;
   mountUserButton(element: HTMLDivElement, options?: Record<string, unknown>): void;
+  unmountUserButton(element: HTMLDivElement): void;
   addListener(listener: (resources: unknown) => void): () => void;
 }
 
-const CLERK_JS_MAJOR = '5';
+const CLERK_JS_MAJOR = '6';
 
 /** Decodes the Frontend API host from a publishable key `pk_(test|live)_<base64(host$)>`, or null. */
 export function frontendApiFromKey(key: string): string | null {
@@ -49,44 +50,96 @@ export class ClerkIdentity implements IdentityProvider {
   load(): Promise<void> {
     if (this.clerk !== null) return Promise.resolve();
     if (this.loading !== null) return this.loading;
-    this.loading = this.loadScript().finally(() => {
+    this.loading = this.initialize().finally(() => {
       this.loading = null;
     });
     return this.loading;
   }
 
-  private async loadScript(): Promise<void> {
+  private async initialize(): Promise<void> {
     const key = this.publishableKey ?? '';
     const host = frontendApiFromKey(key);
     if (host === null) throw new Error('Sign-in is not configured.');
-    const win = this.doc.defaultView as (Window & { Clerk?: ClerkLike }) | null;
+    const win = this.doc.defaultView as (Window & { Clerk?: ClerkLike; __internal_ClerkUICtor?: unknown }) | null;
     if (win === null) throw new Error('No window.');
-    if (win.Clerk === undefined) {
-      await new Promise<void>((resolve, reject) => {
+    const controller = new AbortController();
+    const scripts: HTMLScriptElement[] = [];
+    let timer: number | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = win.setTimeout(() => {
+        controller.abort();
+        reject(new Error('Sign-in loading timed out.'));
+      }, IDENTITY_LOAD_DEADLINE_MS);
+    });
+    const script = (url: string, key?: string): Promise<void> =>
+      new Promise<void>((resolve, reject) => {
+        if (controller.signal.aborted) return reject(new Error('Sign-in loading cancelled.'));
         const script = this.doc.createElement('script');
+        scripts.push(script);
         script.async = true;
         script.crossOrigin = 'anonymous';
-        script.dataset.clerkPublishableKey = key;
-        script.src = `https://${host}/npm/@clerk/clerk-js@${CLERK_JS_MAJOR}/dist/clerk.browser.js`;
-        script.addEventListener('load', () => resolve());
-        script.addEventListener('error', () => {
+        if (key !== undefined) script.dataset.clerkPublishableKey = key;
+        script.src = url;
+        const cleanup = (): void => {
+          script.removeEventListener('load', loaded);
+          script.removeEventListener('error', failed);
+          controller.signal.removeEventListener('abort', failed);
+        };
+        const loaded = (): void => { cleanup(); resolve(); };
+        const failed = (): void => {
+          cleanup();
           script.remove();
           reject(new Error('Sign-in script failed to load.'));
-        });
+        };
+        script.addEventListener('load', loaded);
+        script.addEventListener('error', failed);
+        controller.signal.addEventListener('abort', failed, { once: true });
         this.doc.head.append(script);
       });
+    const initialize = async (): Promise<void> => {
+      // Core 3's prebuilt controls are a separate UI bundle, as in the main repository.
+      if (win.__internal_ClerkUICtor === undefined) await script(`https://${host}/npm/@clerk/ui@1/dist/ui.browser.js`);
+      if (win.__internal_ClerkUICtor === undefined) throw new Error('Account controls did not load.');
+      if (win.Clerk === undefined) await script(`https://${host}/npm/@clerk/clerk-js@${CLERK_JS_MAJOR}/dist/clerk.browser.js`, key);
+      const clerk = win.Clerk;
+      if (clerk === undefined) throw new Error('Sign-in did not start.');
+      await clerk.load({
+        ui: { ClerkUI: win.__internal_ClerkUICtor },
+        signInFallbackRedirectUrl: '/',
+        signUpFallbackRedirectUrl: '/',
+        appearance: {
+          variables: {
+            colorPrimary: '#e6bd78', colorBackground: '#17211e',
+            colorInputBackground: '#0c1411', colorInputText: '#eeeae1',
+            colorText: '#eeeae1', colorTextSecondary: '#a3b1b0',
+            fontFamily: "'Segoe UI', system-ui, sans-serif",
+          },
+        },
+      });
+      // A late SDK completion after a timeout cannot attach listeners or approve an old attempt.
+      if (controller.signal.aborted) return;
+      this.clerk = clerk;
+      clerk.addListener(() => {
+        for (const listener of this.listeners) listener();
+      });
+    };
+    try {
+      await Promise.race([initialize(), timeout]);
+    } catch (error) {
+      controller.abort();
+      for (const element of scripts) element.remove();
+      throw error;
+    } finally {
+      if (timer !== undefined) win.clearTimeout(timer);
     }
-    const clerk = win.Clerk;
-    if (clerk === undefined) throw new Error('Sign-in did not start.');
-    await clerk.load();
-    this.clerk = clerk;
-    clerk.addListener(() => {
-      for (const listener of this.listeners) listener();
-    });
   }
 
   userId(): string | null {
     return this.clerk?.user?.id ?? null;
+  }
+
+  sessionId(): string | null {
+    return this.clerk?.session?.id ?? null;
   }
 
   async getToken(): Promise<string | null> {
@@ -112,9 +165,13 @@ export class ClerkIdentity implements IdentityProvider {
   }
 
   mountUserButton(element: HTMLElement): boolean {
-    if (this.clerk === null || !(element instanceof HTMLDivElement)) return false;
-    this.clerk.mountUserButton(element);
+    if (this.clerk === null || element.tagName !== 'DIV') return false;
+    this.clerk.mountUserButton(element as HTMLDivElement);
     return true;
+  }
+
+  unmountUserButton(element: HTMLElement): void {
+    if (element.tagName === 'DIV') this.clerk?.unmountUserButton(element as HTMLDivElement);
   }
 
   onChange(listener: () => void): () => void {

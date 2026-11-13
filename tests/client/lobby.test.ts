@@ -27,6 +27,26 @@ function edit(h: ReturnType<typeof mountHud>, name: string, value: string, type:
 }
 
 describe('lobby', () => {
+  it('keeps a pending edit after blur while another lobby update arrives', async () => {
+    const h = host();
+    edit(h, 'turnSeconds', '45', 'input');
+    (field(h, 'voteSeconds') as HTMLInputElement).focus();
+    h.receive(lobbyMessage({ config: { ...lobbyMessage().config, turnSeconds: 30 } }));
+    await h.advance(CONFIG_DEBOUNCE_MS);
+    expect(h.net.last('config')?.config.turnSeconds).toBe(45);
+  });
+
+  it('cancels pending settings after losing host status, disconnecting, or starting a game', async () => {
+    for (const transition of ['host', 'connection', 'game'] as const) {
+      const h = host();
+      edit(h, 'turnSeconds', '45', 'input');
+      if (transition === 'host') h.receive(lobbyMessage({ youAreHost: false }));
+      else if (transition === 'connection') h.net.setStatus('retrying');
+      else h.receive(lobbyMessage({ phase: 'intro' }));
+      await h.advance(CONFIG_DEBOUNCE_MS);
+      expect(h.net.of('config'), transition).toHaveLength(0);
+    }
+  });
   it('lists the humans, marks you and the host, and explains readiness', () => {
     const h = host();
     expect(h.app.currentScreen()).toBe('lobby');

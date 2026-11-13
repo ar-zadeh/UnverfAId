@@ -183,6 +183,8 @@ export class App {
     // Any loss: the next snapshot is fresh and never replays elimination effects.
     const wasInRoom = this.seated || this.screen !== 'landing';
     this.seated = false;
+    this.lobby.cancelPending();
+    this.hud?.setConnected(false);
     this.resetEndGame();
     this.effectsState = null;
     this.disclosureKey = '';
@@ -448,6 +450,7 @@ export class App {
     const scene = this.scene;
     const hud = this.hud;
     if (scene === null || hud === null) return;
+    hud.setConnected(this.net.getStatus() === 'open');
     const side = pub.config.infiltratorSide;
     scene.setPlayers(pub.players, priv.yourSeat, eliminations, side);
     for (const elimination of eliminations) {
@@ -658,6 +661,8 @@ export class App {
   }
 
   resetGameView(): void {
+    this.mechanics.close();
+    this.tutorial.close();
     this.audio.stopFallSounds();
     this.pub = null;
     this.priv = null;
@@ -671,6 +676,7 @@ export class App {
     byId(this.doc, 'end-game-controls').hidden = true;
     this.resetEndGame();
     this.menu.closeSettings();
+    this.menu.closeEntry();
     this.lobby.cancelPending();
   }
 

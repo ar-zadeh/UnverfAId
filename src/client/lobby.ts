@@ -76,6 +76,8 @@ export class LobbyView {
 
   render(msg: LobbyMessage, myPlayerId: string | null): void {
     this.isHost = msg.youAreHost;
+    if (!this.isHost || msg.phase !== 'lobby' ||
+        (this.config !== null && byId(this.doc, 'lobby-code').textContent !== msg.roomCode)) this.cancelPending();
     this.config = msg.config;
     this.connected = msg.players.filter((p) => p.connected).length;
 
@@ -102,7 +104,11 @@ export class LobbyView {
     this.models = msg.models;
     if (this.configTimer === null) this.picks = [...msg.config.aiModels];
     this.writeConfigForm(msg.config);
-    this.syncHumanCountChoices(msg.config.infiltratorSide, msg.config.humanCount, false);
+    this.syncHumanCountChoices(
+      this.configTimer !== null ? this.side() : msg.config.infiltratorSide,
+      this.configTimer !== null ? Number(this.field<HTMLSelectElement>('humanCount').value) : msg.config.humanCount,
+      false,
+    );
     this.renderModels();
     this.renderStatus();
   }
@@ -114,7 +120,7 @@ export class LobbyView {
       const name = input.name as keyof GameConfig;
       if (name === undefined || name === ('' as keyof GameConfig) || !(name in config)) continue;
       input.disabled = !this.isHost;
-      if (input === active) continue;
+      if (input === active || this.configTimer !== null) continue;
       const value = config[name];
       if (isCheckbox(input)) input.checked = value === true;
       else if (typeof value !== 'object') input.value = String(value);

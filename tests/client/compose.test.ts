@@ -17,6 +17,36 @@ function setup(ms = 10_000) {
 }
 
 describe('the message box', () => {
+  it('limits the actual outgoing text by code points, keeping emoji intact and the caret in range', () => {
+    const { h, table } = setup();
+    h.state({ ...table, config: { ...table.config, maxMessageChars: 32 } }, humanAt(table, 1), HUD_START_MS);
+    h.type('🙂'.repeat(40));
+    const box = h.$('#draft') as HTMLTextAreaElement;
+    expect(box.value).toBe('🙂'.repeat(32));
+    expect(box.selectionStart).toBeLessThanOrEqual(box.value.length);
+    h.click('#send');
+    expect(h.net.last('say')?.text).toBe('🙂'.repeat(32));
+    h.type('short');
+    expect(box.value).toBe('short');
+  });
+
+  it('cancels pending drafts during an outage and never replays a failed Send after reconnect', async () => {
+    const { h, table } = setup();
+    h.click('#auto-send');
+    h.type('waiting to stream');
+    h.net.setStatus('retrying');
+    h.type('offline words');
+    expect((h.$('#send') as HTMLButtonElement).disabled).toBe(true);
+    h.click('#send');
+    await h.advance(DRAFT_THROTTLE_MS);
+    h.net.setStatus('open');
+    h.state(table, humanAt(table, 1), HUD_START_MS + DRAFT_THROTTLE_MS);
+    await h.advance(DRAFT_THROTTLE_MS);
+    expect(h.net.of('say')).toHaveLength(0);
+    expect((h.$('#draft') as HTMLTextAreaElement).value).toBe('offline words');
+    h.click('#send');
+    expect(h.net.last('say')?.text).toBe('offline words');
+  });
   it('strips punctuation as you type and keeps the caret where it was', () => {
     const { h } = setup();
     const box = h.$('#draft') as HTMLTextAreaElement;

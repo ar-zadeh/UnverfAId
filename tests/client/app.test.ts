@@ -32,6 +32,49 @@ function inGame(h: HudHarness, table: TableSnapshot, seat = 1): void {
 }
 
 describe('screens and lobby messages', () => {
+  it('focuses the game-over actions and traps Tab until the lobby replaces the overlay', () => {
+    const h = mountHud();
+    const table = aiTable('game_over');
+    inGame(h, table);
+    expect(document.activeElement?.id).toBe('again');
+    const first = h.$('#again');
+    first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+    expect(document.activeElement?.id).toBe('gameover-main-menu');
+    h.receive(lobbyMessage({ phase: 'lobby' }));
+    expect(h.$('#gameover').hidden).toBe(true);
+    expect(h.$('#topbar').inert).toBe(false);
+    h.app.locked();
+  });
+  it('clears tutorial, replay, toasts, and entry dialogs when an account is locked', () => {
+    const h = mountHud();
+    const table = aiTable('day_discussion', { turn: turnFor(2), upcomingSpeakers: [1] });
+    inGame(h, table);
+    h.receive({ t: 'notice', level: 'warn', text: 'Private examiner result' });
+    h.app.tutorial.open();
+    h.app.mechanics.open();
+    h.app.menu.openEntry('join');
+    h.app.locked();
+    expect(h.app.tutorial.isOpen()).toBe(false);
+    expect(h.app.mechanics.isOpen()).toBe(false);
+    expect(h.$('#toasts').textContent).toBe('');
+    expect((h.$('#entry-dialog') as HTMLDialogElement).open).toBe(false);
+    expect(h.app.snapshot().pub).toBeNull();
+  });
+
+  it('traps identity-card focus and leaves the keyboard on visible controls when it closes', () => {
+    const h = mountHud();
+    const table = aiTable('intro');
+    inGame(h, table);
+    const last = h.$('#identity-menu');
+    last.focus();
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    last.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(true);
+    expect(document.activeElement?.id).toBe('identity-find');
+    h.click('#identity-ok');
+    expect(document.activeElement?.closest('[hidden]')).toBeNull();
+    h.app.locked();
+  });
   it('only an explicit lobby phase resets a running game; a lobby packet without a phase is refused', () => {
     const h = mountHud();
     const table = aiTable('day_discussion', { turn: turnFor(2), upcomingSpeakers: [1] });
