@@ -481,8 +481,9 @@ export class Room {
       return;
     }
     this.game.abort();
-    this.broadcast({ t: 'notice', text: HOST_ENDED_NOTICE, level: 'info' });
+    // build/07 section 6.11: the lobby first, then the notice, so it lands in every lobby hint.
     this.returnToLobby();
+    this.broadcast({ t: 'notice', text: HOST_ENDED_NOTICE, level: 'info' });
   }
 
   /** Ends any game, drops disconnected seats (the table size stays), and shows the lobby. */

@@ -1,0 +1,262 @@
+// Landing room, entry dialog, and settings dialog (build/07 sections 4, 12, 14). The options are
+// always in the DOM; the flashlight only decides what is visible. Dialogs open with showModal(),
+// trap focus natively, close on Escape or a backdrop click, and return focus to their opener.
+
+import type { GameAudio, TestSoundResult } from './audio.js';
+import { byId, isHtmlElement } from './dom.js';
+import type { PreferenceStore } from './preferences.js';
+
+export interface MenuHandlers {
+  onCreate(): void;
+  onJoin(): void;
+  onHelp(): void;
+  /** The settings dialog closed (any way). */
+  onSettingsClosed(): void;
+}
+
+export type EntryKind = 'create' | 'join';
+
+const TEST_STATUS: Readonly<Record<TestSoundResult, string>> = Object.freeze({
+  played: '',
+  unavailable: 'Sound is unavailable on this device right now.',
+  muted: 'Turn sound on and raise the volume to test it.',
+});
+
+function openDialog(dialog: HTMLDialogElement): void {
+  if (dialog.open) return;
+  if (typeof dialog.showModal === 'function') dialog.showModal();
+  else dialog.setAttribute('open', '');
+}
+
+function closeDialog(dialog: HTMLDialogElement): void {
+  if (!dialog.open) return;
+  if (typeof dialog.close === 'function') dialog.close();
+  else {
+    dialog.removeAttribute('open');
+    dialog.dispatchEvent(new Event('close'));
+  }
+}
+
+export class MainMenu {
+  private active = true;
+  private readonly landing: HTMLElement;
+  private readonly entry: HTMLDialogElement;
+  private readonly settings: HTMLDialogElement;
+  private openers = new Map<HTMLDialogElement, HTMLElement | null>();
+  private frame: number | null = null;
+  private pending: { x: number; y: number } | null = null;
+  private testGeneration = 0;
+
+  constructor(
+    private readonly doc: Document,
+    private readonly prefs: PreferenceStore,
+    private readonly audio: GameAudio,
+    private readonly handlers: MenuHandlers,
+  ) {
+    this.landing = byId(doc, 'landing');
+    this.entry = byId<HTMLDialogElement>(doc, 'entry-dialog');
+    this.settings = byId<HTMLDialogElement>(doc, 'settings-dialog');
+
+    byId(doc, 'menu-new').addEventListener('click', () => this.openEntry('create'));
+    byId(doc, 'menu-join').addEventListener('click', () => this.openEntry('join'));
+    byId(doc, 'menu-settings').addEventListener('click', () => this.openSettings());
+    byId(doc, 'landing-help').addEventListener('click', () => handlers.onHelp());
+    this.landing.addEventListener('click', (event) => {
+      if ((event.target as Element).closest('button') !== null) audio.click();
+    });
+
+    byId(doc, 'create').addEventListener('click', () => handlers.onCreate());
+    byId(doc, 'join').addEventListener('click', () => handlers.onJoin());
+    byId(doc, 'code').addEventListener('keydown', (event) => {
+      if ((event as KeyboardEvent).key === 'Enter') {
+        event.preventDefault();
+        handlers.onJoin();
+      }
+    });
+    byId(doc, 'entry-close').addEventListener('click', () => closeDialog(this.entry));
+    byId(doc, 'settings-close').addEventListener('click', () => closeDialog(this.settings));
+    byId(doc, 'settings-done').addEventListener('click', () => closeDialog(this.settings));
+
+    for (const dialog of [this.entry, this.settings]) {
+      dialog.addEventListener('click', (event) => {
+        if (event.target === dialog && this.outside(dialog, event as MouseEvent)) closeDialog(dialog);
+      });
+      dialog.addEventListener('close', () => {
+        const opener = this.openers.get(dialog) ?? null;
+        this.openers.delete(dialog);
+        if (dialog === this.settings) handlers.onSettingsClosed();
+        if (opener !== null && opener.isConnected && !opener.closest('[hidden],[inert]')) opener.focus();
+      });
+    }
+
+    const sound = byId<HTMLInputElement>(doc, 'settings-sound');
+    sound.addEventListener('change', () => {
+      prefs.save({ sound: sound.checked });
+      if (sound.checked) audio.unlock();
+    });
+    byId(doc, 'menu-sound').addEventListener('click', () => {
+      const on = !prefs.get().sound;
+      prefs.save({ sound: on });
+      if (on) audio.unlock();
+    });
+    const volume = byId<HTMLInputElement>(doc, 'settings-volume');
+    volume.addEventListener('input', () => prefs.save({ volume: Number(volume.value) / 100 }));
+    const reveal = byId<HTMLInputElement>(doc, 'settings-reveal');
+    reveal.addEventListener('change', () => prefs.save({ revealMenu: reveal.checked }));
+    byId(doc, 'menu-reveal').addEventListener('click', () => prefs.save({ revealMenu: !prefs.get().revealMenu }));
+    const motion = byId<HTMLInputElement>(doc, 'settings-motion');
+    motion.addEventListener('change', () => prefs.save({ reducedMotion: motion.checked }));
+    const crt = byId<HTMLInputElement>(doc, 'settings-crt');
+    crt.addEventListener('change', () => prefs.save({ crt: crt.checked }));
+    byId(doc, 'settings-test').addEventListener('click', () => void this.testSound());
+
+    this.landing.addEventListener('pointermove', (event) => {
+      if (this.active && !this.entry.open && !this.settings.open) this.aim(event.clientX, event.clientY);
+    });
+    this.landing.addEventListener('focusin', (event) => {
+      const option = (event.target as Element).closest<HTMLElement>('.room-option');
+      if (option !== null) {
+        const box = option.getBoundingClientRect();
+        this.aim(box.left + box.width / 2, box.top + box.height / 2);
+      }
+    });
+    const view = doc.defaultView;
+    view?.addEventListener('resize', () => {
+      if (this.active) this.initialAim();
+    });
+
+    prefs.onChange(() => this.sync());
+    this.sync();
+    this.initialAim();
+  }
+
+  private outside(dialog: HTMLDialogElement, event: MouseEvent): boolean {
+    const box = dialog.getBoundingClientRect();
+    if (box.width === 0 && box.height === 0) return true;
+    return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
+  }
+
+  private remember(dialog: HTMLDialogElement): void {
+    if (dialog.open) return;
+    const active = this.doc.activeElement;
+    this.openers.set(dialog, isHtmlElement(active) && active !== this.doc.body ? active : null);
+  }
+
+  openEntry(kind: EntryKind): void {
+    const create = kind === 'create';
+    byId(this.doc, 'entry-title').textContent = create ? 'Take the first seat.' : 'Someone is expecting you.';
+    byId(this.doc, 'entry-description').textContent = create
+      ? 'Start a table. Invite your friends. Let the suspicion in.'
+      : 'Enter the four-letter code shared by your host.';
+    byId(this.doc, 'create').hidden = !create;
+    byId(this.doc, 'join-fields').hidden = create;
+    byId(this.doc, 'landing-error').hidden = true;
+    this.remember(this.entry);
+    openDialog(this.entry);
+    const name = byId<HTMLInputElement>(this.doc, 'name');
+    if (!create && name.value.trim() !== '') byId(this.doc, 'code').focus();
+    else name.focus();
+  }
+
+  /** The landing's error display: opens the entry dialog in join mode when it is closed. */
+  showError(text: string): void {
+    if (!this.entry.open) this.openEntry('join');
+    const error = byId(this.doc, 'landing-error');
+    error.textContent = text;
+    error.hidden = false;
+  }
+
+  hideError(): void {
+    byId(this.doc, 'landing-error').hidden = true;
+  }
+
+  openSettings(): void {
+    this.remember(this.settings);
+    openDialog(this.settings);
+    byId(this.doc, 'settings-done').focus();
+  }
+
+  closeSettings(): void {
+    closeDialog(this.settings);
+  }
+
+  closeEntry(): void {
+    closeDialog(this.entry);
+  }
+
+  isAnyDialogOpen(): boolean {
+    return this.entry.open || this.settings.open;
+  }
+
+  /** Called by show(): leaving the landing closes both dialogs. */
+  setActive(active: boolean): void {
+    this.active = active;
+    this.audio.setLandingActive(active);
+    if (!active) {
+      closeDialog(this.entry);
+      if (this.frame !== null) {
+        this.doc.defaultView?.cancelAnimationFrame?.(this.frame);
+        this.frame = null;
+      }
+    } else {
+      this.initialAim();
+    }
+    byId(this.doc, 'settings-main-menu').hidden = active;
+  }
+
+  private aim(x: number, y: number): void {
+    this.pending = { x, y };
+    const view = this.doc.defaultView;
+    if (this.frame !== null) return;
+    const apply = (): void => {
+      this.frame = null;
+      if (this.pending === null) return;
+      this.landing.style.setProperty('--beam-x', `${Math.round(this.pending.x)}px`);
+      this.landing.style.setProperty('--beam-y', `${Math.round(this.pending.y)}px`);
+    };
+    if (typeof view?.requestAnimationFrame === 'function') this.frame = view.requestAnimationFrame(apply);
+    else apply();
+  }
+
+  private initialAim(): void {
+    const box = byId(this.doc, 'menu-new').getBoundingClientRect();
+    if (box.width > 0) this.aim(box.left + box.width * 0.45, box.top + box.height * 0.6);
+  }
+
+  private async testSound(): Promise<void> {
+    const button = byId<HTMLButtonElement>(this.doc, 'settings-test');
+    const status = byId(this.doc, 'settings-test-status');
+    const generation = ++this.testGeneration;
+    button.setAttribute('aria-busy', 'true');
+    status.textContent = 'Loading sound…';
+    this.audio.unlock();
+    const result = await this.audio.testSound();
+    if (generation !== this.testGeneration) return;
+    button.removeAttribute('aria-busy');
+    status.textContent = TEST_STATUS[result];
+  }
+
+  /** Writes every preference to its controls and the document classes. */
+  sync(): void {
+    const prefs = this.prefs.get();
+    const root = this.doc.documentElement;
+    byId<HTMLInputElement>(this.doc, 'settings-sound').checked = prefs.sound;
+    const volume = Math.round(prefs.volume * 100);
+    const slider = byId<HTMLInputElement>(this.doc, 'settings-volume');
+    if (slider.value !== String(volume)) slider.value = String(volume);
+    byId(this.doc, 'settings-volume-value').textContent = `${volume}%`;
+    byId<HTMLButtonElement>(this.doc, 'settings-test').disabled = !prefs.sound || prefs.volume === 0;
+    byId<HTMLInputElement>(this.doc, 'settings-reveal').checked = prefs.revealMenu;
+    byId<HTMLInputElement>(this.doc, 'settings-motion').checked = prefs.reducedMotion;
+    byId<HTMLInputElement>(this.doc, 'settings-crt').checked = prefs.crt;
+    const menuSound = byId(this.doc, 'menu-sound');
+    menuSound.textContent = prefs.sound ? 'Sound on' : 'Sound off';
+    menuSound.setAttribute('aria-pressed', String(prefs.sound));
+    const menuReveal = byId(this.doc, 'menu-reveal');
+    menuReveal.textContent = prefs.revealMenu ? 'Dim the room' : 'Reveal menu';
+    menuReveal.setAttribute('aria-pressed', String(prefs.revealMenu));
+    this.landing.classList.toggle('menu-revealed', prefs.revealMenu);
+    root.classList.toggle('reduce-motion', prefs.reducedMotion);
+    root.classList.toggle('crt-on', prefs.crt);
+  }
+}

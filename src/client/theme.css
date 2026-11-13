@@ -1,0 +1,39 @@
+/* Skin over base.css (build/07 sections 13.4, 13.7, 13.8): backgrounds, the lobby grid at narrow
+   widths, responsive HUD sizes, and the OS reduced-motion rule. Fonts use local stacks only. */
+
+#lobby {
+  background: radial-gradient(ellipse at 8% 25%, #51807721, transparent 55%),
+    radial-gradient(ellipse at 100% 80%, #e6bd7810, transparent 50%), var(--bg);
+}
+
+@media (max-width: 1000px) {
+  #role-card { width: 220px; }
+  #action { width: 260px; }
+}
+
+@media (max-width: 760px) {
+  form#config { grid-template-columns: 1fr; }
+  .advanced-grid { grid-template-columns: 1fr 1fr; }
+  #topbar { flex-wrap: wrap; gap: 8px; }
+  .toggle span { display: none; }
+  #role-card, #action { top: auto; bottom: 200px; max-height: 30vh; }
+  #role-card { left: 8px; width: calc(50vw - 12px); }
+  #action { right: 8px; width: calc(50vw - 12px); }
+  #turn-banner { top: 120px; font-size: 1rem; }
+}
+
+@media (max-width: 480px) {
+  .table-code-button span { display: none; }
+  .advanced-grid { grid-template-columns: 1fr; }
+  #role-card, #action { position: absolute; width: calc(100vw - 16px); left: 8px; right: 8px; }
+  #role-card { bottom: calc(200px + 30vh + 8px); }
+  #turn-banner { white-space: normal; }
+}
+
+@media (max-height: 650px) {
+  #role-card, #action { max-height: calc(100vh - 260px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

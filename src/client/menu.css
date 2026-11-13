@@ -1,0 +1,104 @@
+/* Landing room, dialogs, account strip (build/07 sections 14, 14.5). The landing picture arrives with
+   06-scene-and-audio's asset pipeline; until then the room is drawn with gradients only. */
+
+nav.account-controls {
+  position: fixed; top: 20px; right: 7%; z-index: 60; display: flex; gap: 8px; align-items: center; font-size: 0.85em;
+}
+body:has(#game:not([hidden])) nav.account-controls { display: none; }
+#account-status { color: var(--muted); }
+
+#landing {
+  display: block; position: relative; overflow: hidden; isolation: isolate; background: #0c100f; cursor: none;
+  --beam-x: 72vw; --beam-y: 40vh; --beam-size: clamp(200px, 23vw, 380px);
+}
+#landing[hidden] { display: none; }
+.room-art, .room-dust, .room-darkness, .room-beam, .room-vignette { position: absolute; inset: 0; pointer-events: none; }
+.room-art { background: radial-gradient(ellipse at 30% 65%, #24352b 0%, transparent 45%), radial-gradient(ellipse at 75% 35%, #2a2a3a 0%, transparent 40%), linear-gradient(#141a19, #0b0f0e); }
+.room-dust {
+  z-index: 1; opacity: 0.38; animation: room-drift 30s linear infinite alternate;
+  background-image: radial-gradient(1px 1px at 20px 30px, #ded5b9, transparent), radial-gradient(1.5px 1.5px at 140px 90px, #ded5b9, transparent);
+  background-size: 330px 310px, 270px 260px;
+}
+nav.room-options { position: absolute; z-index: 2; top: 31%; right: 9%; width: 28%; max-width: 395px; }
+.room-caption { font: 9px var(--mono); text-transform: uppercase; color: #baad86; letter-spacing: 2.7px; }
+.room-option {
+  display: flex; width: 100%; min-height: 86px; align-items: center; gap: 16px; padding: 14px 0; background: transparent;
+  border: none; border-bottom: 1px solid #d1c9a526; border-radius: 0; color: #e8e2cf; text-align: left; cursor: none;
+}
+.room-option:hover:not(:disabled), .room-option:focus-visible { background: transparent; color: #fff1c9; border-color: #c9b07c; }
+.room-option:focus-visible { outline-offset: 8px; }
+.option-number { font: 10px var(--mono); color: #a99466; }
+.option-text { display: grid; flex: 1; }
+.option-title { font-family: var(--serif); font-size: clamp(23px, 2.25vw, 34px); }
+.option-subtitle { font-size: 10px; color: #a6aa98; }
+.option-arrow { font-size: 26px; color: #a48d5c; opacity: 0; translate: -6px 0; transition: opacity 150ms, translate 150ms; }
+.room-option:hover .option-arrow, .room-option:focus-visible .option-arrow { opacity: 1; translate: 0 0; }
+.room-darkness {
+  z-index: 3; transition: opacity 350ms;
+  background: radial-gradient(circle var(--beam-size) at var(--beam-x) var(--beam-y), transparent 15%, #03060512 37%, #030605a6 74%, #030605eb 100%);
+}
+.room-beam { z-index: 4; mix-blend-mode: screen; background: radial-gradient(circle var(--beam-size) at var(--beam-x) var(--beam-y), #ffedbd15, #ffedbd04 48%, transparent 74%); }
+.room-vignette { z-index: 4; background: radial-gradient(ellipse at 55% 46%, transparent 28%, #02050488 100%), linear-gradient(transparent 70%, #050807c9); }
+.room-brand { position: absolute; z-index: 5; top: 10%; left: 7%; }
+.room-kicker { font: 10px var(--mono); text-transform: uppercase; letter-spacing: 3px; color: #b6b4a1; display: flex; gap: 8px; align-items: center; }
+.room-kicker span { width: 6px; height: 6px; background: #ae9a6b; box-shadow: 0 0 8px #ae9a6b; }
+.room-title { font-family: 'Pirata One', 'Old English Text MT', fantasy; font-size: clamp(46px, 6vw, 100px); line-height: 0.98; color: #e4dfc9; text-shadow: 0 3px 35px #0008; font-weight: 400; }
+.room-title em { font-style: normal; color: #b4b29a; }
+.room-title .stop { color: #ae6c47; }
+.room-tagline { font-family: 'Cinzel', 'Times New Roman', serif; font-weight: 500; font-size: clamp(17px, 1.6vw, 22px); line-height: 1.55; color: #c3c0ae; letter-spacing: 0.045em; margin-top: 24px; }
+.room-note { position: absolute; z-index: 5; left: 7%; bottom: 23%; font: 8px var(--mono); color: #727e70; letter-spacing: 2px; }
+.room-note .boxed { border: 1px solid #727e70; padding: 2px 4px; margin-right: 6px; }
+.room-footer {
+  position: absolute; z-index: 6; left: 7%; right: 7%; bottom: 5.5%; display: flex; justify-content: space-between; align-items: end;
+  border-top: 1px solid #c6bea21f; padding-top: 12px;
+}
+#menu-instructions { display: grid; font-size: 11px; color: #c3c5b3; margin: 0; }
+#menu-instructions small { font-size: 9px; color: #818b80; }
+.touch-hint { display: none; }
+.text-button { background: none; border: none; padding: 0 4px; font-size: 10px; color: #acb4a4; cursor: none; }
+.text-button:hover:not(:disabled) { background: none; color: #f0dfb5; }
+.flashlight-cursor {
+  position: absolute; z-index: 8; left: var(--beam-x); top: var(--beam-y); width: 26px; height: 26px; translate: -50% -50%;
+  border: 1px solid #ebddab66; border-radius: 50%; pointer-events: none;
+}
+.flashlight-cursor::after { content: ''; position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; translate: -50% -50%; background: #f5e9be; border-radius: 50%; }
+#landing.menu-revealed { cursor: auto; }
+#landing.menu-revealed .room-darkness { opacity: 0.25; }
+#landing.menu-revealed nav.room-options { z-index: 5; }
+#landing.menu-revealed .room-beam, #landing.menu-revealed .flashlight-cursor { display: none; }
+#landing.menu-revealed .room-option, #landing.menu-revealed .text-button { cursor: pointer; }
+@media (hover: none), (pointer: coarse) {
+  #landing, .room-option, .text-button { cursor: auto; }
+  .room-darkness { opacity: 0.38; }
+  nav.room-options { z-index: 5; }
+  .flashlight-cursor, .pointer-hint, .key-hint { display: none; }
+  .touch-hint { display: inline; }
+}
+@media (max-width: 760px) {
+  .room-brand { top: 6%; }
+  nav.room-options { position: relative; top: auto; right: auto; width: auto; max-width: none; margin: 46vh 7% 120px; }
+}
+
+.room-dialog {
+  width: min(460px, calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 38px; box-sizing: border-box;
+  color: #e4dfce; border: 1px solid #958e674d; border-radius: 4px; background: linear-gradient(150deg, #202b27, #111916);
+  box-shadow: 0 25px 120px #000a;
+}
+.room-dialog::backdrop { background: #030805b8; backdrop-filter: blur(9px); }
+.room-dialog h2 { font-family: var(--serif); font-size: 31px; font-weight: 400; }
+.room-dialog .eyebrow { font-size: 9px; letter-spacing: 2.4px; }
+#entry-description { font-size: 12px; color: var(--muted); line-height: 1.7; }
+.room-dialog input:not([type='checkbox']):not([type='range']) { width: 100%; border-radius: 3px; background: #0c1411; }
+.room-dialog button.primary { width: 100%; border-radius: 3px; font-size: 12px; display: flex; justify-content: space-between; margin-top: 12px; }
+.dialog-close { position: absolute; top: 10px; right: 12px; background: none; border: none; font-size: 24px; color: #a7ae9c; }
+.footnote { font-size: 10px; color: #8c9584; border-top: 1px solid #a4aa8926; padding-top: 10px; margin-top: 16px; }
+.setting-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; border-top: 1px solid #a4aa8926; padding: 10px 0; }
+.setting-row label { display: grid; font-size: 12px; }
+.setting-row label span { font-size: 10px; color: #a3ad9c; }
+.volume { display: flex; gap: 8px; align-items: center; }
+#settings-volume { accent-color: var(--accent); }
+
+html.reduce-motion *, html.reduce-motion ::before, html.reduce-motion ::after {
+  animation: none !important; transition: none !important; scroll-behavior: auto !important;
+}
+@keyframes room-drift { to { translate: 16px -22px; } }

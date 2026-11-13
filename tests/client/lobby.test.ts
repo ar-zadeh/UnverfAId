@@ -1,0 +1,115 @@
+// @vitest-environment happy-dom
+// 04-client-hud: lobby rendering and settings edits (build/07 section 5).
+import { describe, expect, it } from 'vitest';
+import { CONFIG_DEBOUNCE_MS } from '../../src/client/lobby.js';
+import { ALICE_ID, lobbyMessage, mountHud } from '../helpers/hud.js';
+
+const MODELS = [
+  { id: 'openrouter:a', label: 'Model A (OpenRouter)' },
+  { id: 'grok:b', label: 'Model B (xAI)' },
+];
+
+function host() {
+  const h = mountHud();
+  h.receive({ t: 'welcome', playerId: ALICE_ID, roomCode: 'QMTR', reconnectToken: 'tok' });
+  h.receive(lobbyMessage());
+  return h;
+}
+
+function field(h: ReturnType<typeof mountHud>, name: string): HTMLInputElement | HTMLSelectElement {
+  return (h.$('#config') as HTMLFormElement).elements.namedItem(name) as HTMLInputElement;
+}
+
+function edit(h: ReturnType<typeof mountHud>, name: string, value: string, type: 'input' | 'change' = 'change'): void {
+  const element = field(h, name);
+  element.value = value;
+  element.dispatchEvent(new Event(type, { bubbles: true }));
+}
+
+describe('lobby', () => {
+  it('lists the humans, marks you and the host, and explains readiness', () => {
+    const h = host();
+    expect(h.app.currentScreen()).toBe('lobby');
+    const items = [...h.$('#lobby-players').querySelectorAll('li')];
+    expect(items[0]?.textContent).toContain('Alice (you)');
+    expect(items[0]?.classList.contains('host')).toBe(true);
+    expect(h.$('#human-seat-count').textContent).toBe('3/3 seats filled');
+    expect(h.$('#lobby-hint').textContent).toBe('3/3 humans (hunting); 1 AI (in disguise) will join. Ready to start.');
+    expect((h.$('#start') as HTMLButtonElement).disabled).toBe(false);
+    expect(h.$('#llm-mode').textContent).toBe('Mock agents (no API key)');
+  });
+
+  it('an invalid table disables Start and says why; a guest sees disabled settings and waits for the host', () => {
+    const h = host();
+    h.receive(lobbyMessage({ config: { ...lobbyMessage().config, aiCount: 3 } }));
+    expect(h.$('#lobby-hint').textContent).toContain('Humans must outnumber the AI');
+    expect((h.$('#start') as HTMLButtonElement).disabled).toBe(true);
+    h.receive(lobbyMessage({ youAreHost: false, config: { ...lobbyMessage().config, humanCount: 4 } }));
+    expect(h.$('#lobby-hint').textContent).toContain('Waiting for 1 more human player. Share the code to fill the seats.');
+    expect(h.$('#lobby-hint').textContent).toMatch(/Waiting for the host\.$/);
+    expect(field(h, 'turnSeconds').disabled).toBe(true);
+    expect((h.$('#start') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it(`sends edits after ${CONFIG_DEBOUNCE_MS} ms, and Start flushes a pending edit first`, async () => {
+    const h = host();
+    edit(h, 'turnSeconds', '45', 'input');
+    await h.advance(CONFIG_DEBOUNCE_MS - 1);
+    expect(h.net.of('config')).toHaveLength(0);
+    await h.advance(1);
+    expect(h.net.last('config')?.config.turnSeconds).toBe(45);
+    edit(h, 'voteSeconds', '20', 'input');
+    h.click('#start');
+    expect(h.net.sent.slice(-2).map((m) => m.t)).toEqual(['config', 'start']);
+    expect(h.net.last('config')?.config.voteSeconds).toBe(20);
+    await h.advance(CONFIG_DEBOUNCE_MS);
+    expect(h.net.of('config')).toHaveLength(2);
+  });
+
+  it('keeps the focused field while another lobby update arrives', () => {
+    const h = host();
+    const turn = field(h, 'turnSeconds') as HTMLInputElement;
+    turn.focus();
+    turn.value = '7';
+    h.receive(lobbyMessage({ config: { ...lobbyMessage().config, turnSeconds: 30, voteSeconds: 44 } }));
+    expect(turn.value).toBe('7');
+    expect((field(h, 'voteSeconds') as HTMLInputElement).value).toBe('44');
+  });
+
+  it('changing side or human count re-suggests the AI count and limits the human options', () => {
+    const h = host();
+    edit(h, 'infiltratorSide', 'humans');
+    expect((field(h, 'aiCount') as HTMLInputElement).value).toBe('9');
+    expect(h.$('#ai-label').textContent).toBe('AI players (hunting)');
+    const options = [...(field(h, 'humanCount') as HTMLSelectElement).options];
+    expect(options.filter((o) => !o.disabled).map((o) => o.value)).toEqual(['3', '4', '5', '6', '7']);
+    expect(field(h, 'blackoutRounds').disabled).toBe(false);
+    edit(h, 'infiltratorSide', 'ai');
+    expect(field(h, 'blackoutRounds').disabled).toBe(true);
+    expect(h.$('#blackout-rounds-label').textContent).toBe('Blackout rounds (3 + Mastermind)');
+  });
+
+  it('model picks survive an intermediate AI count, and a mix is described', async () => {
+    const h = mountHud();
+    h.receive(lobbyMessage({ models: MODELS, config: { ...lobbyMessage().config, aiCount: 3, humanCount: 3, aiModels: ['grok:b', 'openrouter:a', 'grok:b'] } }));
+    expect(h.$('#ai-model-mix-note').textContent).toBe('(2 × Model B, 1 × Model A)');
+    expect((h.$('#ai-model-mix') as HTMLDetailsElement).open).toBe(true);
+    edit(h, 'aiCount', '1', 'input');
+    edit(h, 'aiCount', '3', 'input');
+    await h.advance(CONFIG_DEBOUNCE_MS);
+    expect(h.net.last('config')?.config.aiModels).toEqual(['grok:b', 'openrouter:a', 'grok:b']);
+    const all = h.$('#ai-model-all') as HTMLSelectElement;
+    all.value = 'openrouter:a';
+    all.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(h.$('#ai-model-mix-note').textContent).toBe('(every AI on Model A)');
+  });
+
+  it('a normal status replaces an error and removes its alert role', () => {
+    const h = host();
+    h.receive({ t: 'error', message: 'Only the host can start the game.' });
+    expect(h.$('#lobby-hint').getAttribute('role')).toBe('alert');
+    h.receive(lobbyMessage({ config: { ...lobbyMessage().config, turnSeconds: 31 } }));
+    expect(h.$('#lobby-hint').textContent).toContain('Ready to start.');
+    expect(h.$('#lobby-hint').hasAttribute('role')).toBe(false);
+  });
+});

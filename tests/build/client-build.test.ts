@@ -153,16 +153,16 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
   );
 
   it(
-    'FND-ENV-04, FND-ENV-05: a build whose synthetic fixture .env holds every Secret_Variable, an unlisted variable, and VITE_CLERK_PUBLISHABLE_KEY writes none of them',
+    'FND-ENV-04, FND-ENV-05: a build whose synthetic fixture .env holds every Secret_Variable, an unlisted variable, and VITE_CLERK_PUBLISHABLE_KEY writes only the public publishable key',
     async () => {
       const sentinels: Record<string, string> = {};
       for (const name of SECRET_VARIABLE_NAMES) {
         sentinels[name] = makeSentinel(name);
       }
       sentinels[UNLISTED_NAME] = makeSentinel('UNLISTED');
-      sentinels[CONTRAST_NAME] = makeSentinel('CLERK_PUBLISHABLE');
+      const publishable = makeSentinel('CLERK_PUBLISHABLE');
       const values = Object.values(sentinels);
-      const fixture = newFixture({ env: sentinels });
+      const fixture = newFixture({ env: { ...sentinels, [CONTRAST_NAME]: publishable } });
       const outDir = path.join(makeTmp(), 'out');
 
       // The process environment holds none of these names. The values come only from the fixture .env.
@@ -178,28 +178,27 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
       expect(findSentinelHits(probeDir, [planted])).toEqual([{ file: 'probe.txt', sentinel: planted }]);
 
       expect(findSentinelHits(outDir, values)).toEqual([]);
+      // 04-client-hud: the browser sign-in reads the public publishable key (build/09 environment contract).
+      expect(findSentinelHits(outDir, [publishable]).length).toBeGreaterThan(0);
     },
     TEST_TIMEOUT_MS,
   );
 
   it(
-    'FND-ENV-04: a build with the VITE-prefixed publishable key set to a sentinel writes nothing that reads it',
+    'FND-ENV-04: a build with the VITE-prefixed publishable key set embeds that public key and no secret',
     async () => {
       const fixture = newFixture();
       const outDir = path.join(makeTmp(), 'out');
       const sentinel = makeSentinel('CLERK_PUBLISHABLE');
+      const secret = makeSentinel('CLERK_SECRET_KEY');
 
-      const result = await runBuild(fixture, outDir, { [CONTRAST_NAME]: sentinel });
+      const result = await runBuild(fixture, outDir, { [CONTRAST_NAME]: sentinel, CLERK_SECRET_KEY: secret });
       expect(result.timedOut, describeResult(result)).toBe(false);
       expect(result.code, describeResult(result)).toBe(0);
       expect(listFiles(outDir).length).toBeGreaterThan(0);
 
-      // The search must find the sentinel when it is present, so a miss below is meaningful.
-      const probeDir = makeTmp();
-      fs.writeFileSync(path.join(probeDir, 'probe.txt'), sentinel);
-      expect(findSentinelHits(probeDir, [sentinel])).toEqual([{ file: 'probe.txt', sentinel }]);
-
-      expect(findSentinelHits(outDir, [sentinel])).toEqual([]);
+      expect(findSentinelHits(outDir, [sentinel]).length).toBeGreaterThan(0);
+      expect(findSentinelHits(outDir, [secret])).toEqual([]);
     },
     TEST_TIMEOUT_MS,
   );

@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { mountShell } from '../../src/client/shell.js';
+import { mountShell, SHELL_ROOT_PARTS } from '../../src/client/shell.js';
+import { CONFIG_LIMITS } from '../../src/shared/protocol.js';
 
 // import.meta.url is an http URL under happy-dom, so resolve from the Node-provided directory.
 const INDEX_HTML_PATH = path.join(import.meta.dirname, '..', '..', 'src', 'client', 'index.html');
@@ -10,7 +11,6 @@ const INDEX_HTML_PATH = path.join(import.meta.dirname, '..', '..', 'src', 'clien
 const EXPECTED_TITLE = 'AI Against Humanity';
 const EXPECTED_VIEWPORT = 'width=device-width, initial-scale=1';
 const ROOT_ID = 'app';
-const HEADING_TEXT = 'AI Against Humanity';
 
 // Attributes that make the browser request a resource.
 const RESOURCE_ATTRIBUTES = ['src', 'href', 'data', 'poster', 'srcset'] as const;
@@ -256,26 +256,37 @@ describe('mountShell', () => {
     expect(doc.body.innerHTML).toBe(bodyBefore);
   });
 
-  it('FND-SHELL-02: an empty root receives exactly one h1 with the exact text', () => {
+  it('FND-SHELL-02: an empty root receives the screens, starts hidden and inert, and gets the gate before it', () => {
     const doc = mountFixture('<div id="app"></div>');
     const root = mountShell(doc);
 
-    expect(root.childNodes).toHaveLength(1);
-    const heading = root.firstElementChild;
-    expect(heading?.tagName).toBe('H1');
-    expect(heading?.textContent?.trim()).toBe(HEADING_TEXT);
-    expect(doc.querySelectorAll('h1')).toHaveLength(1);
+    expect(Array.from(root.children).map((child) => child.id)).toEqual([...SHELL_ROOT_PARTS]);
+    expect(root.hidden).toBe(true);
+    expect(root.hasAttribute('inert')).toBe(true);
+    expect(doc.getElementById('access-gate')?.compareDocumentPosition(root)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(doc.getElementById('access-title')?.textContent).toBe('Checking your access…');
+    expect(doc.querySelector('#landing h1')?.textContent).toContain('HUMANITY');
   });
 
-  it('FND-SHELL-02: existing element and text children are replaced by exactly one h1', () => {
+  it('FND-SHELL-02: existing element and text children are replaced by the screens', () => {
     const doc = mountFixture('<div id="app"><p>old</p>stale text</div>');
     const root = mountShell(doc);
 
-    expect(root.childNodes).toHaveLength(1);
-    const onlyChild = root.childNodes[0];
-    expect(onlyChild?.nodeType).toBe(Node.ELEMENT_NODE);
-    expect((onlyChild as Element).tagName).toBe('H1');
-    expect(root.textContent?.trim()).toBe(HEADING_TEXT);
+    expect(root.querySelector('p')?.textContent).not.toBe('old');
+    expect(root.textContent).not.toContain('stale text');
+    expect(Array.from(root.childNodes).every((node) => node.nodeType === Node.ELEMENT_NODE)).toBe(true);
+    expect(Array.from(root.children).map((child) => child.id)).toEqual([...SHELL_ROOT_PARTS]);
+  });
+
+  it('FND-SHELL-02: number inputs take their min and max from CONFIG_LIMITS', () => {
+    const doc = mountFixture('<div id="app"></div>');
+    mountShell(doc);
+    const inputs = Array.from(doc.querySelectorAll<HTMLInputElement>('#config input[type="number"]'));
+    expect(inputs.length).toBeGreaterThan(5);
+    for (const input of inputs) {
+      const limits = CONFIG_LIMITS[input.name as keyof typeof CONFIG_LIMITS] as { min: number; max: number };
+      expect([input.name, input.min, input.max]).toEqual([input.name, String(limits.min), String(limits.max)]);
+    }
   });
 
   it('FND-SHELL-02: returns the Shell_Root element itself', () => {

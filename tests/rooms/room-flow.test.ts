@@ -257,6 +257,9 @@ describe('rooms: lobby recovery and host rules', () => {
     expect(bob.conn.last('lobby')?.phase).toBe('lobby');
     expect(bob.conn.of('game_over')).toHaveLength(0);
     expect(bob.conn.last('notice')?.text).toBe(HOST_ENDED_NOTICE);
+    // build/07 section 6.11: the lobby comes first, then the notice, so the notice lands in the lobby hint.
+    const kinds = bob.conn.messages().map(m => (m.t === 'lobby' ? `lobby:${m.phase ?? ''}` : m.t === 'notice' ? `notice:${m.text}` : m.t));
+    expect(kinds.lastIndexOf('lobby:lobby')).toBeLessThan(kinds.lastIndexOf(`notice:${HOST_ENDED_NOTICE}`));
     h.runtime.shutdown();
   });
 

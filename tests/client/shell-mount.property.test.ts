@@ -2,7 +2,7 @@
 // Feature: 00-foundation, Property 17: Shell mount replaces root content
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { mountShell, SHELL_ROOT_ID } from '../../src/client/shell.js';
+import { mountShell, SHELL_ROOT_ID, SHELL_ROOT_PARTS, SHELL_SIBLINGS } from '../../src/client/shell.js';
 
 const TITLE_TEXT = 'AI Against Humanity';
 const TAGS = ['p', 'span', 'div', 'h1', 'section', 'b'] as const;
@@ -143,31 +143,30 @@ function checkMountReplacesRoot(scenario: Scenario): void {
   expect(returned).toBe(root);
   expect(doc.getElementById(SHELL_ROOT_ID)).toBe(root);
 
-  // Root content: exactly one h1 with the title text, and nothing else.
-  expect(root.childNodes.length).toBe(1);
-  const heading = root.firstChild as Element;
-  expect(heading.nodeType).toBe(Node.ELEMENT_NODE);
-  expect(heading.tagName).toBe('H1');
-  expect(heading.childNodes.length).toBe(1);
-  expect(heading.firstChild?.nodeType).toBe(Node.TEXT_NODE);
-  expect(heading.textContent?.trim()).toBe(TITLE_TEXT);
+  // Root content: exactly the app's screens and overlays, in order, and nothing else.
+  expect(Array.from(root.childNodes).map((node) => (node as Element).id)).toEqual([...SHELL_ROOT_PARTS]);
+  expect(root.querySelectorAll('#landing h1')).toHaveLength(1);
+  expect(root.textContent).not.toContain('stray');
 
   // Replaced children are detached from the root.
   for (const node of rootChildrenBefore) {
     expect(node.parentNode).toBeNull();
   }
 
-  // Root attributes are untouched.
-  expect(Array.from(root.attributes).map((attr) => [attr.name, attr.value])).toEqual(
-    rootAttributesBefore,
-  );
+  // Root attributes are kept; the root additionally starts hidden and inert until approval.
+  const attributesAfter = Array.from(root.attributes).map((attr) => [attr.name, attr.value]);
+  expect(attributesAfter.filter(([name]) => name !== 'hidden' && name !== 'inert')).toEqual(rootAttributesBefore);
+  expect(root.hidden).toBe(true);
+  expect(root.hasAttribute('inert')).toBe(true);
 
-  // Body: same nodes, same order, same content, with the root at its original index.
+  // Body: the original nodes in the same order with the same content, plus the account strip,
+  // gate, and review page inserted immediately before the root.
   const bodyAfter = Array.from(doc.body.childNodes);
-  expect(bodyAfter.length).toBe(bodyBefore.length);
-  bodyBefore.forEach((node, index) => {
-    expect(bodyAfter[index]).toBe(node);
-  });
+  expect(bodyAfter.length).toBe(bodyBefore.length + SHELL_SIBLINGS.length);
+  const rootIndex = bodyAfter.indexOf(root);
+  const inserted = bodyAfter.slice(rootIndex - SHELL_SIBLINGS.length, rootIndex) as Element[];
+  expect(inserted.map((element) => element.id || element.className)).toEqual([...SHELL_SIBLINGS]);
+  expect(bodyAfter.filter((node) => !inserted.includes(node as Element))).toEqual(bodyBefore);
   for (const { node, snapshot } of outsideBefore) {
     expect(snapshotNode(node)).toBe(snapshot);
   }
@@ -177,14 +176,14 @@ function checkMountReplacesRoot(scenario: Scenario): void {
 }
 
 describe('Property 17: Shell mount replaces root content', () => {
-  it('FND-SHELL-02: for any generated root children and siblings, mountShell leaves one h1 and changes nothing else', () => {
+  it('FND-SHELL-02: for any generated root children and siblings, mountShell builds the app in the root and changes nothing else', () => {
     fc.assert(fc.property(scenarioArb, (scenario) => checkMountReplacesRoot(scenario)), {
       numRuns: 100,
       seed: 20240617,
     });
   });
 
-  it('FND-SHELL-02: an empty root gets one h1 and siblings are kept', () => {
+  it('FND-SHELL-02: an empty root gets the app and siblings are kept', () => {
     checkMountReplacesRoot({
       rootClass: 'c',
       rootDataX: 'd',

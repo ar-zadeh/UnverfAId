@@ -1,0 +1,681 @@
+// Client wiring (build/07 sections 3 and 6). One App per page. It routes validated server messages
+// to the lobby, HUD, and table view, and turns player input into ClientMessages. The server is
+// authoritative: the App renders the latest snapshot and never computes outcomes. A snapshot is never
+// a replay: elimination effects fire only for live transitions, and every disconnect or reset clears
+// the dedupe state so a reconnect snapshot restores without replaying sounds, falls, or badges.
+
+import {
+  roleLabel,
+  type ClientMessage,
+  type PrivateState,
+  type PublicState,
+  type Reveal,
+  type ServerMessage,
+} from '../shared/protocol.js';
+import { SilentAudio, type GameAudio } from './audio.js';
+import { ServerClock } from './clock.js';
+import { Coach } from './coach.js';
+import { byId, escapeHtml } from './dom.js';
+import { newEliminations } from './eliminations.js';
+import { Hud } from './hud.js';
+import { codename, floorSeat, isSeated, seatsSelectable } from './hud-model.js';
+import { LobbyView } from './lobby.js';
+import { Mechanics, durationText } from './mechanics.js';
+import { MainMenu } from './menu.js';
+import type { NetHandlers, NetStatus } from './net.js';
+import type { SafeStorage, Timers } from './platform.js';
+import { PreferenceStore } from './preferences.js';
+import { accusationLines, litSeat } from './scene/lighting.js';
+import { TableView } from './scene/table2d.js';
+import type { SceneView } from './scene/types.js';
+import { TourGuide } from './tours.js';
+import { Tutorial } from './tutorial.js';
+
+export const INTRO_FOCUS_MS = 9_000;
+export const RESULT_BADGE_MS = 9_000;
+export const HANDS_BADGE_MS = 4_500;
+export const REVEAL_TALK_MS = 7_000;
+export const NAME_KEY = 'aah.name';
+export const ACCOUNT_KEY = 'aah.account';
+
+/** Errors that end a stored seat (section 6.9). */
+export const SESSION_ERROR = /not found|reconnect|session|credential|expired/i;
+
+export const REPLACED_TEXT = 'This game is open in another tab. Continue there, or reload this tab to take your seat back.';
+export const RECONNECTING_TEXT = 'Connection lost. Reconnecting…';
+export const OFFLINE_TEXT = 'Connection lost. Reload the page to try again.';
+
+/** The part of NetClient the App uses. */
+export interface GameNet {
+  connect(): void;
+  close(): void;
+  leave(): void;
+  send(message: ClientMessage): boolean;
+  getStatus(): NetStatus;
+  accountChanged(): void;
+}
+
+export interface SceneOptions {
+  onPick(seat: number): void;
+  timers: Timers;
+  firstPerson: boolean;
+}
+
+export interface AppDeps {
+  doc: Document;
+  timers: Timers;
+  storage: SafeStorage;
+  osReducedMotion: boolean;
+  createNet(handlers: NetHandlers): GameNet;
+  createScene?(host: HTMLElement, options: SceneOptions): SceneView;
+  createAudio?(prefs: PreferenceStore): GameAudio;
+  reload(): void;
+  clipboard(text: string): Promise<void>;
+  /** The socket was refused for access reasons: refresh the account gate. */
+  onAccessProblem(): void;
+}
+
+type Screen = 'landing' | 'lobby' | 'game';
+
+export class App {
+  readonly prefs: PreferenceStore;
+  readonly clock: ServerClock;
+  readonly audio: GameAudio;
+  readonly menu: MainMenu;
+  readonly lobby: LobbyView;
+  readonly tutorial: Tutorial;
+  readonly mechanics: Mechanics;
+  readonly coach: Coach;
+  readonly net: GameNet;
+  private readonly doc: Document;
+  private hud: Hud | null = null;
+  private scene: SceneView | null = null;
+  private pub: PublicState | null = null;
+  private priv: PrivateState | null = null;
+  private effectsState: PublicState | null = null;
+  private lastRevealAt: number | null = null;
+  private disclosureKey = '';
+  private handsKey = '';
+  private myPlayerId: string | null = null;
+  private seated = false;
+  private host = false;
+  private outageNoticed = false;
+  private screen: Screen = 'landing';
+  private lobbyPhase: string = 'lobby';
+  private endGameSent = false;
+
+  constructor(private readonly deps: AppDeps) {
+    const doc = deps.doc;
+    this.doc = doc;
+    this.prefs = new PreferenceStore(deps.storage, deps.osReducedMotion);
+    this.clock = new ServerClock(() => deps.timers.now());
+    this.audio = deps.createAudio?.(this.prefs) ?? new SilentAudio(() => this.prefs.get());
+    this.coach = new Coach(byId(doc, 'coach'), deps.storage);
+    this.mechanics = new Mechanics(byId(doc, 'mechanics'), deps.timers, {
+      onDone: () => this.tutorial.close(),
+      onMainMenu: () => this.returnToMainMenu(),
+    });
+    this.tutorial = new Tutorial(byId(doc, 'tutorial'), deps.storage, {
+      onWatch: () => this.mechanics.open(),
+      onMainMenu: () => this.returnToMainMenu(),
+      watchNote: () => `About ${durationText()}. Let it play, or step through with the arrow keys. This page is still here when you close it.`,
+    });
+    this.menu = new MainMenu(doc, this.prefs, this.audio, {
+      onCreate: () => this.send({ t: 'create', name: this.playerName() }),
+      onJoin: () => this.joinCode(),
+      onHelp: () => this.tutorial.open(),
+      onSettingsClosed: () => this.resetEndGame(),
+    });
+    this.lobby = new LobbyView(doc, deps.timers, {
+      send: (message) => this.send(message),
+      onHelp: () => this.tutorial.open(),
+      onMainMenu: () => this.returnToMainMenu(),
+      onCopyCode: (code) => void this.copyTableCode(code, false),
+    });
+    this.net = deps.createNet({
+      onMessage: (message) => this.handle(message),
+      onStatus: (status) => this.statusChanged(status),
+    });
+
+    byId<HTMLInputElement>(doc, 'name').value = deps.storage.get(NAME_KEY) ?? '';
+    byId(doc, 'end-game').addEventListener('click', () => {
+      byId(doc, 'end-game').hidden = true;
+      byId(doc, 'end-game-confirmation').hidden = false;
+      byId(doc, 'cancel-end-game').focus();
+    });
+    byId(doc, 'cancel-end-game').addEventListener('click', () => {
+      this.resetEndGame();
+      byId(doc, 'end-game').focus();
+    });
+    byId(doc, 'confirm-end-game').addEventListener('click', () => this.confirmEndGame());
+    byId(doc, 'settings-main-menu').addEventListener('click', () => this.returnToMainMenu());
+    this.show('landing');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Accounts and connection (3.1, 3.3)
+  // ---------------------------------------------------------------------------
+
+  /** The account gate approved this user. A different account must not reuse another's seat. */
+  approved(userId: string): void {
+    if (this.deps.storage.get(ACCOUNT_KEY) !== userId) {
+      this.deps.storage.set(ACCOUNT_KEY, userId);
+      this.net.accountChanged();
+    }
+    this.net.connect();
+  }
+
+  locked(): void {
+    this.net.close();
+    this.resetGameView();
+    this.show('landing');
+  }
+
+  private send(message: ClientMessage): boolean {
+    return this.net.send(message);
+  }
+
+  private statusChanged(status: NetStatus): void {
+    if (status === 'open' || status === 'connecting' || status === 'idle') {
+      if (status === 'open') this.outageNoticed = false;
+      return;
+    }
+    // Any loss: the next snapshot is fresh and never replays elimination effects.
+    const wasInRoom = this.seated || this.screen !== 'landing';
+    this.seated = false;
+    this.resetEndGame();
+    this.effectsState = null;
+    this.disclosureKey = '';
+    this.handsKey = '';
+    this.lastRevealAt = null;
+    if (status === 'auth-required' || status === 'not-approved') {
+      this.deps.onAccessProblem();
+      return;
+    }
+    if (status === 'replaced') {
+      this.resetGameView();
+      this.show('landing');
+      this.menu.showError(REPLACED_TEXT);
+      return;
+    }
+    if (status === 'retrying' && wasInRoom && !this.outageNoticed) {
+      this.outageNoticed = true;
+      this.notify(RECONNECTING_TEXT, 'warn');
+    } else if (status === 'offline' && wasInRoom) {
+      this.notify(OFFLINE_TEXT, 'error');
+    }
+  }
+
+  private notify(text: string, level: 'info' | 'warn' | 'error'): void {
+    if (this.screen === 'game' && this.hud !== null) this.hud.toast(text, level);
+    else if (this.screen === 'lobby') this.lobby.showNotice(text, level === 'error');
+    else if (level !== 'info') this.menu.showError(text);
+  }
+
+  private playerName(): string {
+    const value = byId<HTMLInputElement>(this.doc, 'name').value.trim();
+    const name = value === '' ? 'Player' : value;
+    this.deps.storage.set(NAME_KEY, name);
+    return name;
+  }
+
+  private joinCode(): void {
+    const roomCode = byId<HTMLInputElement>(this.doc, 'code').value.trim().toUpperCase();
+    if (roomCode.length !== 4) {
+      this.menu.showError('Table codes are 4 letters.');
+      return;
+    }
+    this.send({ t: 'join', roomCode, name: this.playerName() });
+  }
+
+  /** Releases the seat, forgets it, and reloads into the main menu. */
+  returnToMainMenu(): void {
+    this.net.leave();
+    this.deps.reload();
+  }
+
+  async copyTableCode(code: string, inGame: boolean): Promise<void> {
+    let ok = true;
+    try {
+      await this.deps.clipboard(code);
+    } catch {
+      ok = false;
+    }
+    const text = ok
+      ? `Table code ${code} copied. Share it with your friends.`
+      : `Copy is unavailable. Share the table code ${code} with your friends.`;
+    if (inGame) this.hud?.toast(text, ok ? 'info' : 'warn');
+    else byId(this.doc, 'table-invite-status').textContent = text;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Screens (3.2)
+  // ---------------------------------------------------------------------------
+
+  currentScreen(): Screen {
+    return this.screen;
+  }
+
+  private show(screen: Screen): void {
+    this.screen = screen;
+    for (const id of ['landing', 'lobby', 'game'] as const) byId(this.doc, id).hidden = id !== screen;
+    this.menu.setActive(screen === 'landing');
+    if (screen !== 'lobby') this.lobby.clearNotice();
+    if (screen === 'game') this.ensureGame();
+  }
+
+  private ensureGame(): void {
+    if (this.hud !== null) return;
+    const doc = this.doc;
+    const sceneOptions: SceneOptions = {
+      onPick: (seat) => this.onPick(seat),
+      timers: this.deps.timers,
+      firstPerson: this.prefs.get().firstPerson,
+    };
+    const sceneHost = byId(doc, 'scene');
+    this.scene = this.deps.createScene?.(sceneHost, sceneOptions) ?? new TableView(sceneHost, sceneOptions);
+    const scene = this.scene;
+    const guide = new TourGuide(
+      doc,
+      this.coach,
+      () => (this.pub !== null && this.priv !== null ? { pub: this.pub, priv: this.priv } : null),
+      (seat) => scene.screenRectOf(seat),
+    );
+    this.hud = new Hud(
+      doc,
+      this.clock,
+      this.deps.timers,
+      {
+        onSend: (text) => this.send({ t: 'say', text }),
+        onDraft: (text) => this.send({ t: 'say', text, auto: true }),
+        autoSend: this.prefs.get().autoSend,
+        onAutoSend: (on) => this.prefs.save({ autoSend: on }),
+        onVote: (seat) => this.send({ t: 'vote', targetSeat: seat }),
+        onBlackout: (seat) => this.send({ t: 'blackout', targetSeat: seat }),
+        onSelectSeat: (seat) => this.onPick(seat),
+        onAimChange: () => this.renderRings(),
+        onGesture: (kind) => this.send({ t: 'gesture', kind }),
+        onStatusVote: (raised) => this.send({ t: 'status_vote', raised }),
+        onChallenge: (raised) => this.send({ t: 'challenge', raised }),
+        onGrant: (seat) => this.send({ t: 'grant', seat }),
+        onAgain: () => this.send({ t: 'again' }),
+        onMainMenu: () => this.returnToMainMenu(),
+        onAutoCamera: (on) => scene.setAutoCamera(on),
+        firstPerson: scene.firstPerson,
+        onFirstPerson: (on, persist) => {
+          scene.setFirstPerson(on);
+          if (persist) this.prefs.save({ firstPerson: on });
+        },
+        onFindMe: () => {
+          if (!scene.focusSelf(6_000)) this.hud?.toast('You are not seated at this table.', 'warn');
+        },
+        onHelp: () => this.tutorial.open(),
+        onSettings: () => this.menu.openSettings(),
+        onCopyCode: () => {
+          if (this.pub !== null) void this.copyTableCode(this.pub.roomCode, true);
+        },
+        isCovered: () => this.isCovered(),
+      },
+      guide,
+    );
+  }
+
+  private isCovered(): boolean {
+    return (
+      this.screen !== 'game' ||
+      this.menu.isAnyDialogOpen() ||
+      this.tutorial.isOpen() ||
+      this.mechanics.isOpen() ||
+      this.hud?.isIdentityVisible() === true ||
+      !byId(this.doc, 'gameover').hidden
+    );
+  }
+
+  /** Every animation frame: countdowns and the guide layout. */
+  frame(): void {
+    this.hud?.tick();
+    this.coach.tick();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Messages (6.1)
+  // ---------------------------------------------------------------------------
+
+  handle(message: ServerMessage): void {
+    switch (message.t) {
+      case 'welcome':
+        this.myPlayerId = message.playerId;
+        this.seated = true;
+        this.menu.hideError();
+        return;
+      case 'lobby': {
+        // The server always sends the phase; a lobby packet without it is refused here.
+        if (message.phase === undefined) return;
+        this.host = message.youAreHost;
+        this.lobbyPhase = message.phase;
+        this.lobby.render(message, this.myPlayerId);
+        if (message.phase === 'lobby') {
+          this.endGameSent = false;
+          if (this.pub !== null && this.pub.phase !== 'lobby') this.resetGameView();
+          this.show('lobby');
+        }
+        this.renderEndGameControls();
+        this.renderFinalResults();
+        return;
+      }
+      case 'state':
+        this.applyState(message.pub, message.priv);
+        return;
+      case 'reveal':
+        this.showReveal(message.reveal);
+        return;
+      case 'gesture': {
+        const gesture = message.gesture;
+        if (gesture.kind === 'thumbs_up') this.scene?.showReaction(gesture.fromSeat, '👍', 'thumbs-up', gesture.at);
+        else if (gesture.kind === 'thumbs_down') this.scene?.showReaction(gesture.fromSeat, '👎', 'thumbs-down', gesture.at);
+        return;
+      }
+      case 'blackout_signal':
+        this.hud?.announceSignal(message.signal);
+        return;
+      case 'accusations':
+        if (this.pub !== null && this.priv !== null) {
+          this.pub = { ...this.pub, accusationResult: message.result };
+          this.renderDisclosures();
+          this.hud?.setState(this.pub, this.priv);
+        }
+        return;
+      case 'votes':
+        if (this.pub !== null && this.priv !== null) {
+          this.pub = { ...this.pub, voteResult: message.result };
+          this.renderDisclosures();
+          this.hud?.setState(this.pub, this.priv);
+        }
+        return;
+      case 'narration':
+        this.hud?.setNarration(message.text, message.kind);
+        this.scene?.runReels(message.text.length * 60);
+        return;
+      case 'notice':
+        if (this.screen === 'lobby' && this.lobbyPhase === 'lobby') this.lobby.showNotice(message.text, message.level === 'error');
+        else if (this.screen === 'game' || (this.screen === 'lobby' && this.lobbyPhase !== 'lobby')) {
+          // A game is running (its first snapshot may still be on the way): the notice is a toast.
+          this.ensureGame();
+          this.hud?.toast(message.text, message.level);
+        } else if (message.level !== 'info') this.menu.showError(message.text);
+        return;
+      case 'game_over':
+        if (this.pub !== null) {
+          this.pub = { ...this.pub, winner: message.winner, finalPlayers: message.players };
+          this.renderFinalResults();
+        }
+        return;
+      case 'error':
+        this.onError(message.message);
+        return;
+      case 'pong':
+        this.clock.sync(message.now);
+        return;
+    }
+  }
+
+  private onError(text: string): void {
+    this.resetEndGame();
+    if (!this.seated && SESSION_ERROR.test(text)) {
+      // A failed reclaim or a missing room: the seat is gone. A refused move while seated keeps it.
+      this.resetGameView();
+      this.show('landing');
+    }
+    if (this.screen === 'lobby') this.lobby.showNotice(text, true);
+    else if (this.screen === 'game' && this.hud !== null) this.hud.toast(text, 'error');
+    else this.menu.showError(text);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Snapshots (6.2 to 6.8)
+  // ---------------------------------------------------------------------------
+
+  private applyState(pub: PublicState, priv: PrivateState): void {
+    const previousPhase = this.pub?.phase ?? null;
+    const eliminations = newEliminations(this.effectsState, pub);
+    this.effectsState = pub;
+    this.pub = pub;
+    this.priv = priv;
+    this.renderEndGameControls();
+    this.clock.sync(pub.serverNow);
+    if (pub.phase === 'lobby') return;
+    this.show('game');
+    const scene = this.scene;
+    const hud = this.hud;
+    if (scene === null || hud === null) return;
+    const side = pub.config.infiltratorSide;
+    scene.setPlayers(pub.players, priv.yourSeat, eliminations, side);
+    for (const elimination of eliminations) {
+      if (elimination.cause === 'blackout') {
+        if (side === 'humans') this.audio.gunshot();
+        else this.audio.electrocution();
+      } else {
+        this.audio.hatch(scene.voiceForSeat(elimination.seat));
+      }
+    }
+    scene.setPhase(pub.phase, side, litSeat(pub.phase, pub.currentSpeakerSeat, pub.suspects));
+    hud.setState(pub, priv);
+    scene.setSelectable(seatsSelectable(pub, priv));
+    if (pub.phase !== previousPhase) {
+      if (pub.phase === 'intro' && isSeated(priv)) scene.focusSelf(INTRO_FOCUS_MS);
+      if (['blackout', 'lights_on', 'day_status_vote', 'day_accuse', 'day_trial', 'day_vote', 'intro'].includes(pub.phase)) {
+        scene.clearBubbles();
+        scene.clearReactions();
+        scene.setSpeaker(null);
+      }
+      if (pub.phase === 'day_discussion') scene.clearRings();
+      if (pub.phase !== 'game_over') hud.hideGameOver();
+    }
+    const speaking = pub.phase === 'day_discussion' || pub.phase === 'day_trial';
+    scene.setTyping(speaking ? pub.currentSpeakerSeat : null);
+    if (pub.lastReveal !== null && pub.lastReveal.at !== this.lastRevealAt) this.showReveal(pub.lastReveal);
+    this.renderRings();
+    this.renderHands();
+    this.renderDisclosures();
+    this.renderFinalResults();
+  }
+
+  private showReveal(reveal: Reveal): void {
+    const scene = this.scene;
+    const pub = this.pub;
+    if (scene === null || pub === null) return;
+    this.lastRevealAt = reveal.at;
+    let html: string;
+    let kind: 'say' | 'pass' | 'blocked';
+    if (reveal.blocked) {
+      html = 'Struck by the Narrator';
+      kind = 'blocked';
+    } else if (reveal.passed || reveal.text === null || reveal.text === '') {
+      html = 'says nothing';
+      kind = 'pass';
+    } else {
+      html = escapeHtml(reveal.text);
+      kind = 'say';
+    }
+    if (reveal.challengeTo !== undefined) {
+      html = `<span class="bubble-tag">Challenge to ${escapeHtml(codename(pub, reveal.challengeTo))}</span>${html}`;
+    }
+    scene.clearReactions(pub.turnEndsAt ?? reveal.at);
+    scene.showBubble(reveal.seat, html, kind);
+    scene.setSpeaker(reveal.seat, kind === 'say' ? REVEAL_TALK_MS : 0);
+  }
+
+  private onPick(seat: number): void {
+    const pub = this.pub;
+    const priv = this.priv;
+    if (pub === null || priv === null) return;
+    const allowed = seatsSelectable(pub, priv);
+    if (allowed === null || !allowed.includes(seat)) return;
+    if (pub.phase === 'blackout') {
+      if (priv.role === 'infiltrator' || priv.role === 'guardian') this.hud?.aimAt(seat);
+      else if (priv.role === 'examiner') this.send({ t: 'blackout', targetSeat: priv.blackoutTarget === seat ? null : seat });
+    } else if (pub.phase === 'day_accuse') {
+      this.send({ t: 'accuse', targetSeat: seat, accused: !priv.yourAccusations.includes(seat) });
+    }
+  }
+
+  private renderRings(): void {
+    const scene = this.scene;
+    const pub = this.pub;
+    const priv = this.priv;
+    if (scene === null || pub === null || priv === null) return;
+    scene.clearRings();
+    const seated = isSeated(priv);
+    if (seated) {
+      if (pub.phase === 'blackout') {
+        for (const partner of priv.blackoutPartners) scene.setRing(partner, 'ally');
+        if (priv.blackoutTarget !== null) {
+          scene.setRing(priv.blackoutTarget, priv.role === 'guardian' ? 'protect' : priv.role === 'examiner' ? 'examine' : 'vote');
+        }
+      }
+      if (pub.phase === 'day_accuse') for (const seat of priv.yourAccusations) scene.setRing(seat, 'accuse');
+      if (pub.phase === 'day_trial' || pub.phase === 'day_vote' || pub.phase === 'day_result') {
+        for (const seat of pub.suspects) scene.setRing(seat, 'suspect');
+      }
+      if (pub.phase === 'day_vote' && priv.yourVote !== null) scene.setRing(priv.yourVote, 'vote');
+      const aimed = this.hud?.aimedSeat ?? null;
+      if (aimed !== null) scene.setRing(aimed, 'accuse');
+    }
+    const floor = floorSeat(pub);
+    if (floor !== null) scene.setRing(floor, 'speaker');
+  }
+
+  private renderHands(): void {
+    const scene = this.scene;
+    const pub = this.pub;
+    if (scene === null || pub === null) return;
+    const challenge = pub.challenge;
+    const key = JSON.stringify([
+      pub.dayNumber,
+      pub.phase,
+      pub.voteCandidateSeat,
+      pub.handsUp,
+      challenge?.stage === 'grant' ? challenge.hands : null,
+      pub.statusVote?.hands ?? null,
+      pub.hands.length,
+    ]);
+    if (key === this.handsKey) return;
+    this.handsKey = key;
+    if (pub.phase === 'day_status_vote') {
+      scene.setHands(pub.statusVote?.hands ?? []);
+      return;
+    }
+    if (pub.phase === 'day_discussion' && challenge?.stage === 'grant') {
+      scene.setHands(challenge.hands);
+      return;
+    }
+    const latest = pub.hands.at(-1);
+    scene.setHands(pub.handsUp && latest !== undefined ? latest.voters : []);
+    if (pub.phase === 'day_vote' && pub.voteCandidateSeat !== null) {
+      scene.setSpeaker(pub.voteCandidateSeat, 0);
+      if (pub.handsUp && latest !== undefined && latest.seat === pub.voteCandidateSeat) {
+        const n = latest.voters.length;
+        scene.showBadge(pub.voteCandidateSeat, `${n} ${n === 1 ? 'hand' : 'hands'}`, HANDS_BADGE_MS);
+      }
+    }
+  }
+
+  private renderDisclosures(): void {
+    const scene = this.scene;
+    const pub = this.pub;
+    if (scene === null || pub === null) return;
+    scene.setAccusationLines(accusationLines(pub.phase, pub.accusationsRevealed, pub.accusationResult));
+    const result = pub.voteResult ?? pub.accusationResult;
+    const showable = pub.voteResult !== null || (pub.phase === 'day_accuse' && pub.accusationsRevealed);
+    const key = JSON.stringify([pub.dayNumber, result]);
+    if (result === null || !showable || key === this.disclosureKey) return;
+    this.disclosureKey = key;
+    scene.clearBubbles();
+    scene.clearReactions();
+    if (pub.voteResult !== null) {
+      const counts = new Map<number, number>();
+      for (const vote of pub.voteResult.votes) {
+        if (vote.targetSeat !== null) counts.set(vote.targetSeat, (counts.get(vote.targetSeat) ?? 0) + 1);
+      }
+      for (const [seat, n] of counts) scene.showBadge(seat, `${n} ${n === 1 ? 'vote' : 'votes'}`, RESULT_BADGE_MS);
+      if (pub.voteResult.eliminatedSeat !== null) scene.setSpeaker(pub.voteResult.eliminatedSeat, 0);
+    } else if (pub.accusationResult !== null) {
+      for (const tally of pub.accusationResult.tallies) {
+        if (tally.accusers.length === 0) continue;
+        const text = `${tally.accusers.length}/${tally.eligible}`;
+        if (tally.onTrial) scene.showBadge(tally.seat, `ON TRIAL · ${text}`, RESULT_BADGE_MS, 'thumbs-down');
+        else scene.showBadge(tally.seat, text, RESULT_BADGE_MS);
+      }
+    }
+  }
+
+  private renderFinalResults(): void {
+    const pub = this.pub;
+    if (pub === null || this.hud === null) return;
+    if (pub.phase !== 'game_over' || pub.winner === null) return;
+    this.hud.showGameOver(pub.winner, pub.finalPlayers, this.host);
+    const tags = new Map<number, string>();
+    for (const player of pub.players) {
+      if (player.revealedRole !== null) tags.set(player.seat, roleLabel(player.revealedRole, pub.config.infiltratorSide));
+    }
+    this.scene?.setRoleTags(tags);
+  }
+
+  // ---------------------------------------------------------------------------
+  // End game (6.11) and reset (6.9)
+  // ---------------------------------------------------------------------------
+
+  private canEndGame(): boolean {
+    return this.host && this.pub !== null && this.pub.phase !== 'lobby' && this.pub.phase !== 'game_over';
+  }
+
+  private renderEndGameControls(): void {
+    const controls = byId(this.doc, 'end-game-controls');
+    if (!this.canEndGame()) {
+      controls.hidden = true;
+      this.resetEndGame();
+      return;
+    }
+    controls.hidden = false;
+  }
+
+  private resetEndGame(): void {
+    byId(this.doc, 'end-game').hidden = false;
+    byId(this.doc, 'end-game-confirmation').hidden = true;
+    byId<HTMLButtonElement>(this.doc, 'confirm-end-game').disabled = false;
+    this.endGameSent = false;
+  }
+
+  private confirmEndGame(): void {
+    if (this.endGameSent) return;
+    if (this.net.getStatus() !== 'open' || !this.send({ t: 'end_game' })) {
+      this.resetEndGame();
+      this.hud?.toast('Wait for the connection to return before ending the game.', 'warn');
+      return;
+    }
+    this.endGameSent = true;
+    byId<HTMLButtonElement>(this.doc, 'confirm-end-game').disabled = true;
+  }
+
+  resetGameView(): void {
+    this.audio.stopFallSounds();
+    this.pub = null;
+    this.priv = null;
+    this.effectsState = null;
+    this.lastRevealAt = null;
+    this.disclosureKey = '';
+    this.handsKey = '';
+    this.hud?.clear();
+    this.scene?.clear();
+    this.coach.stop();
+    byId(this.doc, 'end-game-controls').hidden = true;
+    this.resetEndGame();
+    this.menu.closeSettings();
+    this.lobby.cancelPending();
+  }
+
+  /** Test seam: the latest snapshot the App rendered. */
+  snapshot(): { pub: PublicState | null; priv: PrivateState | null } {
+    return { pub: this.pub, priv: this.priv };
+  }
+}
