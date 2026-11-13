@@ -1,6 +1,24 @@
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { AUTH_BASE_PATH } from '../shared/access.js';
+import type { AccessService } from './access.js';
+import { createAuthRouter } from './auth.js';
 import type { Mode } from './config.js';
+import { OriginPolicy } from './origin.js';
+import type { TicketStore } from './socket-tickets.js';
+
+/**
+ * What the server needs to admit accounts. When it is absent the server fails closed:
+ * the account endpoints answer 503 and every WebSocket upgrade is refused. There is no
+ * anonymous or mock-identity mode.
+ */
+export interface AccountsWiring {
+  service: AccessService;
+  tickets: TicketStore;
+  origins: OriginPolicy;
+  /** Total time allowed for the checks of one upgrade. Default 8,000 ms. */
+  handshakeDeadlineMs?: number;
+}
 
 export interface AppOptions {
   mode: Mode;
@@ -8,6 +26,7 @@ export interface AppOptions {
   clientDir?: string;
   /** Reports whether the server has begun shutting down. Called once per request. */
   isStopping: () => boolean;
+  accounts?: AccountsWiring;
 }
 
 const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
@@ -158,6 +177,15 @@ export function createApp(options: AppOptions): Express {
     res.setHeader('Allow', 'GET, HEAD');
     sendJson(res, 405, METHOD_NOT_ALLOWED_BODY);
   });
+
+  // Accounts: the same router in every deployment. Unconfigured accounts answer 503.
+  app.use(
+    AUTH_BASE_PATH,
+    createAuthRouter({
+      service: options.accounts?.service ?? null,
+      origins: options.accounts?.origins ?? new OriginPolicy({ publicUrl: null, allowHostOrigin: options.mode === 'development' }),
+    }),
+  );
 
   // Item 4: every method under /api and /api/... answers JSON 404.
   app.use('/api', (_req: Request, res: Response) => {

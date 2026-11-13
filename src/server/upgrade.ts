@@ -1,10 +1,15 @@
 /** Result of classifying an upgrade request target. `ws` means exactly `/ws` before any query. */
 export type UpgradeClass = 'ws' | 'other';
 
+/** Statuses a refused upgrade can carry (build/09: 401 ticket or session, 403 approval, 404 path, 503 outage). */
+export type RefusalStatus = 401 | 403 | 404 | 503;
+
 const WS_PATH = '/ws';
 const CRLF = '\r\n';
 
-const REFUSAL_BODY: Readonly<Record<404 | 503, { reason: string; body: string }>> = {
+const REFUSAL_BODY: Readonly<Record<RefusalStatus, { reason: string; body: string }>> = {
+  401: { reason: 'Unauthorized', body: 'Unauthorized' },
+  403: { reason: 'Forbidden', body: 'Forbidden' },
   404: { reason: 'Not Found', body: 'Not Found' },
   503: { reason: 'Service Unavailable', body: 'Service Unavailable' },
 };
@@ -26,7 +31,7 @@ export function classifyUpgradePath(requestTarget: string): UpgradeClass {
  * Headers are exactly `Connection: close` and `Content-Length`, each line ends with CRLF,
  * and the body is ASCII.
  */
-export function formatRefusal(status: 404 | 503): Buffer {
+export function formatRefusal(status: RefusalStatus): Buffer {
   const { reason, body } = REFUSAL_BODY[status];
   const head =
     `HTTP/1.1 ${status} ${reason}${CRLF}` +

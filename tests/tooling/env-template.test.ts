@@ -18,17 +18,22 @@ interface ExpectedVariable {
 }
 
 // Order from design.md (Environment template). Secret_Variables are the seven names other
-// than PORT and VITE_CLERK_PUBLISHABLE_KEY. The four provider and email keys are optional.
+// than PORT and VITE_CLERK_PUBLISHABLE_KEY. The four provider and email keys are optional. 03-rooms-and-access adds
+// four optional, non-secret names: CLERK_JWT_KEY, CLERK_API_URL, APPROVAL_EMAIL_FROM, and LLM_MODE.
 const EXPECTED: readonly ExpectedVariable[] = [
   { name: 'PORT', classification: 'not secret', optional: false, value: '3000' },
   { name: 'VITE_CLERK_PUBLISHABLE_KEY', classification: 'not secret', optional: false, value: '' },
   { name: 'CLERK_SECRET_KEY', classification: 'secret', optional: false, value: '' },
   { name: 'GAME_OWNER_EMAIL', classification: 'secret', optional: false, value: '' },
   { name: 'APP_PUBLIC_URL', classification: 'secret', optional: false, value: '' },
+  { name: 'CLERK_JWT_KEY', classification: 'not secret', optional: true, value: '' },
+  { name: 'CLERK_API_URL', classification: 'not secret', optional: true, value: '' },
   { name: 'OPENROUTER_API_KEY', classification: 'secret', optional: true, value: '' },
   { name: 'XAI_API_KEY', classification: 'secret', optional: true, value: '' },
   { name: 'ANTHROPIC_API_KEY', classification: 'secret', optional: true, value: '' },
   { name: 'RESEND_API_KEY', classification: 'secret', optional: true, value: '' },
+  { name: 'APPROVAL_EMAIL_FROM', classification: 'not secret', optional: true, value: '' },
+  { name: 'LLM_MODE', classification: 'not secret', optional: true, value: 'mock' },
 ];
 
 const EXPECTED_NAMES = EXPECTED.map((variable) => variable.name);

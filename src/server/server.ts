@@ -2,11 +2,19 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
+import { randomUUID } from 'node:crypto';
 import type { Express } from 'express';
-import { WebSocketServer } from 'ws';
-import { createApp } from './app.js';
+import { WebSocket, WebSocketServer, type RawData } from 'ws';
+import { CLOSE_CODES, GAME_SUBPROTOCOL, MAX_FRAME_BYTES, type Principal } from '../shared/access.js';
+import { MALFORMED_MESSAGE } from '../shared/protocol.js';
+import type { AccessService } from './access.js';
+import { createApp, type AccountsWiring } from './app.js';
 import type { Mode } from './config.js';
-import { classifyUpgradePath, formatRefusal } from './upgrade.js';
+import { createHeartbeat, type Heartbeat } from './heartbeat.js';
+import type { Connection } from './room.js';
+import { Runtime } from './runtime.js';
+import { authorizeUpgrade } from './socket-auth.js';
+import { formatRefusal, type RefusalStatus } from './upgrade.js';
 
 /** Destroys a refusal socket whose client has not let the refusal flush. */
 const REFUSAL_DESTROY_MS = 500;
@@ -14,11 +22,30 @@ const REFUSAL_DESTROY_MS = 500;
 /** Default limit, measured from the first close call, before remaining connections are destroyed. */
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
 
+/** Ongoing reauthorization of open sockets (build/09: live checks every 30 seconds). */
+export const REAUTH_INTERVAL_MS = 30_000;
+
+/** Output buffered for one browser socket before it is closed with 1013. */
+const MAX_BUFFERED_BYTES = 1024 * 1024;
+
 export interface CreateServerOptions {
   mode: Mode;
   /** Built client directory. Required in production mode. */
   clientDir?: string;
   shutdownTimeoutMs?: number;
+  /**
+   * Accounts. When absent the server fails closed: account endpoints answer 503 and every
+   * `/ws` upgrade is refused with 503. There is no anonymous mode.
+   */
+  accounts?: AccountsWiring;
+  /** The room runtime. Created on the first admitted socket when absent. */
+  runtime?: Runtime;
+  /** Protocol heartbeat interval. Default 30,000 ms. */
+  heartbeatMs?: number;
+  /** Reauthorization sweep interval. Default 30,000 ms. */
+  reauthMs?: number;
+  /** Peer addresses whose `X-Forwarded-For` header is believed. Empty by default. */
+  trustedProxies?: readonly string[];
   /** Tests only. Wraps the HTTP request listener. Production never passes this. */
   wrapRequestListener?: (inner: http.RequestListener) => http.RequestListener;
 }
@@ -32,6 +59,8 @@ export type ServerState = 'created' | 'listening' | 'stopping' | 'stopped';
 export interface ServerHandle {
   readonly app: Express;
   readonly state: ServerState;
+  /** The room runtime, once a socket has been admitted or one was supplied. */
+  readonly runtime: Runtime | undefined;
   listen(port: number, host?: string): Promise<{ port: number }>;
   close(): Promise<CloseResult>;
 }
@@ -82,30 +111,93 @@ interface RefusalEntry {
 }
 
 /**
- * Builds the HTTP server without binding a port or starting a timer.
- * Every upgrade request is refused with a raw response and a closed socket,
- * so `ws.handleUpgrade` is never called and no 101 or frame is written.
+ * Builds the HTTP server without binding a port or starting a timer. An upgrade request is
+ * admitted only after path, account configuration, ticket, origin, and live approval pass
+ * (`authorizeUpgrade`). Every other upgrade is refused with a raw response and a closed socket,
+ * so `ws.handleUpgrade` runs only for an admitted socket.
  */
 export function createServer(options: CreateServerOptions): ServerHandle {
   let state: ServerState = 'created';
   let closing: Promise<CloseResult> | undefined;
+  let runtime: Runtime | undefined = options.runtime;
+  let heartbeat: Heartbeat | undefined;
+  let reauthTimer: ReturnType<typeof setInterval> | undefined;
 
   const isStopping = (): boolean => state === 'stopping' || state === 'stopped';
-  const app = createApp({ mode: options.mode, clientDir: options.clientDir, isStopping });
+  const accounts = options.accounts;
+  const app = createApp({ mode: options.mode, clientDir: options.clientDir, isStopping, accounts });
   const baseListener: http.RequestListener = app;
   const requestListener = options.wrapRequestListener?.(baseListener) ?? baseListener;
 
   const server = http.createServer(requestListener);
   const shutdownTimeoutMs = options.shutdownTimeoutMs ?? DEFAULT_SHUTDOWN_TIMEOUT_MS;
-  // noServer: the handshake is never completed. The instance exists so shutdown can close it.
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: MAX_FRAME_BYTES,
+    perMessageDeflate: false,
+    // Negotiate only `aah-game`; the ticket entry is never echoed.
+    handleProtocols: (protocols) => (protocols.has(GAME_SUBPROTOCOL) ? GAME_SUBPROTOCOL : false),
+  });
   const refusals = new Set<RefusalEntry>();
 
-  server.on('upgrade', (req: http.IncomingMessage, socket: Duplex) => {
+  /** Starts the runtime-side timers the first time a socket is admitted. */
+  const ensureRuntime = (): Runtime => {
+    runtime ??= new Runtime();
+    heartbeat ??= createHeartbeat(options.heartbeatMs);
+    if (reauthTimer === undefined && accounts !== undefined) {
+      reauthTimer = setInterval(() => {
+        void reauthorize(accounts.service, runtime);
+      }, options.reauthMs ?? REAUTH_INTERVAL_MS);
+      reauthTimer.unref();
+    }
+    return runtime;
+  };
+
+  const acceptSocket = (ws: WebSocket, req: http.IncomingMessage, principal: Principal): void => {
+    const live = ensureRuntime();
+    heartbeat?.track(ws);
+    const conn: Connection = {
+      id: randomUUID(),
+      principal,
+      ip: clientIp(req, options.trustedProxies ?? []),
+      send(data: string): void {
+        if (ws.readyState !== WebSocket.OPEN) {
+          return;
+        }
+        if (ws.bufferedAmount > MAX_BUFFERED_BYTES) {
+          ws.close(CLOSE_CODES.tryAgainLater, 'Too much pending output');
+          return;
+        }
+        ws.send(data);
+      },
+      close(code: number, reason: string): void {
+        if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+          ws.close(code, reason);
+        }
+      },
+    };
+    live.connect(conn);
+    ws.on('message', (data: RawData, isBinary: boolean) => {
+      if (isBinary) {
+        conn.send(JSON.stringify({ t: 'error', message: MALFORMED_MESSAGE }));
+        return;
+      }
+      live.receive(conn, rawToText(data));
+    });
+    ws.on('close', () => {
+      live.disconnect(conn);
+    });
+    ws.on('error', () => {
+      // A close event follows; it releases the seat.
+    });
+  };
+
+  server.on('upgrade', (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
     if (socket.destroyed) {
       return;
     }
     const entry: RefusalEntry = { socket, timer: undefined };
+    let socketGone = false;
     const release = (): void => {
       clearTimeout(entry.timer);
       entry.timer = undefined;
@@ -114,24 +206,70 @@ export function createServer(options: CreateServerOptions): ServerHandle {
 
     // Listeners first, so a client reset or error cannot raise an uncaught exception.
     socket.on('error', () => {
+      socketGone = true;
       release();
       socket.destroy();
     });
-    socket.on('close', release);
+    socket.on('close', () => {
+      socketGone = true;
+      release();
+    });
 
     refusals.add(entry);
-    const status =
-      isStopping() || classifyUpgradePath(req.url ?? '') === 'ws' ? 503 : 404;
 
-    entry.timer = setTimeout(() => {
-      socket.destroy();
-    }, REFUSAL_DESTROY_MS);
-    entry.timer.unref();
+    const refuse = (status: RefusalStatus): void => {
+      if (socket.destroyed) {
+        return;
+      }
+      entry.timer = setTimeout(() => {
+        socket.destroy();
+      }, REFUSAL_DESTROY_MS);
+      entry.timer.unref();
 
-    socket.end(formatRefusal(status), () => {
-      release();
-      socket.destroy();
-    });
+      socket.end(formatRefusal(status), () => {
+        release();
+        socket.destroy();
+      });
+    };
+
+    if (isStopping()) {
+      refuse(503);
+      return;
+    }
+
+    void authorizeUpgrade(
+      req,
+      accounts === undefined
+        ? null
+        : {
+            service: accounts.service,
+            tickets: accounts.tickets,
+            origins: accounts.origins,
+            deadlineMs: accounts.handshakeDeadlineMs,
+          },
+    ).then(
+      (verdict) => {
+        // Stop if the raw socket closed while the checks ran, or the server began stopping.
+        if (socketGone || socket.destroyed) {
+          return;
+        }
+        if (isStopping()) {
+          refuse(503);
+          return;
+        }
+        if (!verdict.ok) {
+          refuse(verdict.status);
+          return;
+        }
+        release();
+        wss.handleUpgrade(req, socket, head, (ws) => {
+          acceptSocket(ws, req, verdict.principal);
+        });
+      },
+      () => {
+        refuse(503);
+      },
+    );
   });
 
   const destroyRefusals = (): void => {
@@ -148,9 +286,14 @@ export function createServer(options: CreateServerOptions): ServerHandle {
    */
   const beginShutdown = (): Promise<CloseResult> => {
     state = 'stopping';
+    clearInterval(reauthTimer);
+    heartbeat?.dispose();
     const closeWebSockets = (): void => {
+      // The runtime aborts every room and closes its sockets with 1012. Sockets still in the
+      // handshake window are closed here.
+      runtime?.shutdown();
       for (const client of wss.clients) {
-        client.close(1001, 'Server shutting down');
+        client.close(CLOSE_CODES.restart, 'Server restarting');
       }
       wss.close();
     };
@@ -193,6 +336,9 @@ export function createServer(options: CreateServerOptions): ServerHandle {
     get state() {
       return state;
     },
+    get runtime() {
+      return runtime;
+    },
 
     listen(port: number, host = '127.0.0.1'): Promise<{ port: number }> {
       if (state !== 'created') {
@@ -218,6 +364,40 @@ export function createServer(options: CreateServerOptions): ServerHandle {
       return closing;
     },
   };
+}
+
+/** Closes the sockets of accounts whose approval or session ended since they connected. */
+async function reauthorize(service: AccessService | null, runtime: Runtime | undefined): Promise<void> {
+  if (service === null || runtime === undefined) {
+    return;
+  }
+  for (const principal of runtime.principals()) {
+    const outcome = await service.recheck(principal);
+    // A provider outage is not a denial: keep the socket and check again on the next sweep.
+    if (outcome === 'denied' || outcome === 'invalid') {
+      runtime.closeSession(principal.userId, principal.sessionId, CLOSE_CODES.authRequired, 'Sign-in or approval required');
+    }
+  }
+}
+
+/** The peer address, or the first `X-Forwarded-For` entry when the peer is a configured trusted proxy. */
+function clientIp(req: http.IncomingMessage, trustedProxies: readonly string[]): string {
+  const peer = req.socket.remoteAddress ?? 'unknown';
+  if (trustedProxies.includes(peer)) {
+    const forwarded = req.headers['x-forwarded-for'];
+    const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim();
+    if (first !== undefined && first !== '') {
+      return first;
+    }
+  }
+  return peer;
+}
+
+function rawToText(data: RawData): string {
+  if (Array.isArray(data)) {
+    return Buffer.concat(data).toString('utf8');
+  }
+  return Buffer.isBuffer(data) ? data.toString('utf8') : Buffer.from(data).toString('utf8');
 }
 
 function toListenError(port: number, error: NodeJS.ErrnoException): ListenError {

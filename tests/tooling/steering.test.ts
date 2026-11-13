@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -10,7 +10,6 @@ import { describe, expect, it } from 'vitest';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STEERING_DIR = join(ROOT, '.kiro', 'steering');
 const BUILD_DIR = join(ROOT, 'build');
-const SPECS_DIR = join(ROOT, '.kiro', 'specs');
 const SECTION_4_FILE = '00-kiro-implementation.md';
 
 const MAX_BODY_LINES = 40;
@@ -25,8 +24,6 @@ const TECH_SCRIPTS = ['dev', 'dev:server', 'dev:client', 'build', 'start', 'type
 const BUILD_REF = /(?<![\w\/.-])build\/[A-Za-z0-9._\/-]+/g;
 const PARENT_BEFORE_BUILD = /\/build\//;
 const INCLUSION_SYNTAX = '#[[file:';
-// The active-spec line in structure.md names a spec folder by its name, for example `.kiro/specs/01-contracts/`.
-const ACTIVE_SPEC_LINE = /Active spec: \.kiro\/specs\/([A-Za-z0-9][A-Za-z0-9._-]*)\//;
 
 type FrontValue = string | string[];
 
@@ -132,26 +129,6 @@ export function flatten(body: readonly string[]): string {
 
 export function missingMentions(text: string, required: ReadonlyArray<readonly [string, RegExp]>): string[] {
   return required.filter(([, pattern]) => !pattern.test(text)).map(([label]) => label);
-}
-
-/**
- * Problem with the spec folder named by the `Active spec:` line, or null when that folder exists
- * under `specsDir` and contains a requirements.md. Only existence is checked; nothing is written.
- */
-export function activeSpecProblem(text: string, specsDir: string = SPECS_DIR): string | null {
-  const match = ACTIVE_SPEC_LINE.exec(text);
-  if (!match) {
-    return 'no "Active spec: .kiro/specs/<name>/" line';
-  }
-  const name = match[1];
-  const folder = join(specsDir, name);
-  if (!existsSync(folder) || !statSync(folder).isDirectory()) {
-    return `spec folder .kiro/specs/${name}/ does not exist`;
-  }
-  if (!existsSync(join(folder, 'requirements.md'))) {
-    return `spec folder .kiro/specs/${name}/ has no requirements.md`;
-  }
-  return null;
 }
 
 /** Script names listed under the "Scripts in package.json:" heading of tech.md. */
@@ -309,7 +286,6 @@ const STRUCTURE_MENTIONS: ReadonlyArray<readonly [string, RegExp]> = [
   ['src/server/ responsibility', /src\/server\/: Express and ws server/],
   ['src/client/ responsibility', /src\/client\/: browser app/],
   ['tests/ responsibility', /tests\/: Vitest suites/],
-  ['active spec folder', ACTIVE_SPEC_LINE],
   ['protocol owns wire fields and visibility', /build\/04-protocol-and-state\.md owns wire fields and visibility/],
   ['shared holds contracts derived from the protocol', /src\/shared\/ holds the contracts derived from it/],
 ];
@@ -406,38 +382,13 @@ describe('FND-STEER-03: structure.md', () => {
     expect(parsed.frontMatter.inclusion).toBe('always');
   });
 
-  it('FND-STEER-03: body states the four folder responsibilities, the active spec, and contract ownership', () => {
+  it('FND-STEER-03: body states the four folder responsibilities and contract ownership', () => {
     expect(missingMentions(text, STRUCTURE_MENTIONS)).toEqual([]);
   });
 
   it('FND-STEER-03: body without the src/server/ responsibility reports it as missing', () => {
     const weakened = text.replace('src/server/: Express and ws server', 'server notes');
     expect(missingMentions(weakened, STRUCTURE_MENTIONS)).toEqual(['src/server/ responsibility']);
-  });
-
-  it('FND-STEER-03: the spec folder named in the active-spec line exists under .kiro/specs with a requirements.md', () => {
-    expect(activeSpecProblem(text)).toBeNull();
-  });
-
-  it('FND-STEER-03: body without the active-spec line reports it as missing', () => {
-    const weakened = text.replace('Active spec: ', 'Spec: ');
-    expect(missingMentions(weakened, STRUCTURE_MENTIONS)).toEqual(['active spec folder']);
-  });
-
-  it('FND-STEER-03: an active-spec line naming a non-existent spec fails the active-spec check', () => {
-    const problem = activeSpecProblem('- Active spec: .kiro/specs/does-not-exist/ (requirements.md, design.md, tasks.md).');
-    expect(problem).not.toBeNull();
-    expect(problem).toContain('does-not-exist');
-  });
-
-  it('FND-STEER-03: a structure text with no active-spec line is reported as missing', () => {
-    const problem = activeSpecProblem('- src/shared/: contracts and pure logic used by both sides.');
-    expect(problem).not.toBeNull();
-    expect(problem).toContain('no "Active spec');
-  });
-
-  it('FND-STEER-03: an active-spec line naming an existing spec folder passes', () => {
-    expect(activeSpecProblem('- Active spec: .kiro/specs/01-contracts/ (requirements.md, design.md, tasks.md).')).toBeNull();
   });
 });
 

@@ -1,5 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildAccounts } from './accounts.js';
+import { CLOSE_CODES } from '../shared/access.js';
 import { loadConfig, parseCliArgs } from './config.js';
 import { applyEnvFile, readEnvFile } from './env.js';
 import { assertClientBuild, createServer, ListenError, MissingBuildError, type ServerHandle } from './server.js';
@@ -61,7 +63,7 @@ function installSignalHandlers(handle: ServerHandle): void {
 }
 
 async function main(): Promise<void> {
-  let handle: ServerHandle;
+  let handle: ServerHandle | undefined;
   try {
     applyEnvFile(process.env, readEnvFile(path.join(PROJECT_ROOT, '.env')));
     const cli = parseCliArgs(process.argv.slice(2), PROJECT_ROOT);
@@ -69,7 +71,19 @@ async function main(): Promise<void> {
     if (cli.mode === 'production') {
       assertClientBuild(cli.clientDir);
     }
-    handle = createServer({ mode: cli.mode, clientDir: cli.clientDir });
+    // Accounts are required for every game. Missing or invalid account settings leave `accounts`
+    // undefined, and the server then refuses sockets and answers 503 on /api/auth. LLM_MODE=mock
+    // never bypasses this. Live providers arrive with 05-ai-and-narrator, so the room runtime
+    // always runs the scripted mock AI for now.
+    const accounts = buildAccounts({
+      env: process.env,
+      mode: cli.mode,
+      projectRoot: PROJECT_ROOT,
+      onRevoked: (userId) => {
+        handle?.runtime?.closeUser(userId, CLOSE_CODES.authRequired, 'Sign-in or approval required');
+      },
+    });
+    handle = createServer({ mode: cli.mode, clientDir: cli.clientDir, accounts });
     const bound = await handle.listen(config.port);
     process.stdout.write(
       `AI Against Humanity server listening on port ${bound.port} (${cli.mode})\n`,

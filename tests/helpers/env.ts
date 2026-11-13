@@ -7,10 +7,14 @@ export const ENV_TEMPLATE_NAMES = [
   'CLERK_SECRET_KEY',
   'GAME_OWNER_EMAIL',
   'APP_PUBLIC_URL',
+  'CLERK_JWT_KEY',
+  'CLERK_API_URL',
   'OPENROUTER_API_KEY',
   'XAI_API_KEY',
   'ANTHROPIC_API_KEY',
   'RESEND_API_KEY',
+  'APPROVAL_EMAIL_FROM',
+  'LLM_MODE',
 ] as const;
 
 /** Template names whose values must never reach logs, responses or child output. */
