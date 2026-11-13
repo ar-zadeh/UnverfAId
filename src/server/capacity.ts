@@ -237,43 +237,66 @@ function fallbackFor<M extends BrainMethod>(method: M): () => (typeof BRAIN_FALL
   return () => structuredClone(BRAIN_FALLBACKS[method]);
 }
 
-/** A Brain that runs every method of `inner` under the model-call slots. */
-class CapacityBrain implements Brain {
-  constructor(
-    private readonly inner: Brain,
-    private readonly slots: Slots,
-    private readonly clock: Clock,
-  ) {}
-
-  private call<M extends BrainMethod>(
+/**
+ * A Brain that runs every method of `inner` under the model-call slots. A required method is
+ * always present. An optional method (statusVote, react, challenge, grant) exists on the wrapper
+ * only when `inner` has it, so the game sees the same capabilities with and without the wrapper.
+ */
+function capacityBrain(inner: Brain, slots: Slots, clock: Clock): Brain {
+  const call = <M extends BrainMethod>(
     method: M,
     budgetMs: number,
     invoke: () => Promise<(typeof BRAIN_FALLBACKS)[M]> | undefined,
     signal: AbortSignal,
-  ): Promise<(typeof BRAIN_FALLBACKS)[M]> {
+  ): Promise<(typeof BRAIN_FALLBACKS)[M]> => {
     const fallback = fallbackFor(method);
-    return guarded(this.slots, this.clock, budgetMs, fallback, fallback, invoke, signal);
+    return guarded(slots, clock, budgetMs, fallback, fallback, invoke, signal);
+  };
+
+  const brain: Brain = {
+    speak: (ctx, budgetMs) => call('speak', budgetMs, () => inner.speak(ctx, budgetMs), ctx.signal),
+    accuse: (ctx, budgetMs) => call('accuse', budgetMs, () => inner.accuse(ctx, budgetMs), ctx.signal),
+    vote: (ctx, budgetMs) => call('vote', budgetMs, () => inner.vote(ctx, budgetMs), ctx.signal),
+    blackoutSignal: (ctx, budgetMs) =>
+      call('blackoutSignal', budgetMs, () => inner.blackoutSignal(ctx, budgetMs), ctx.signal),
+    choose: (ctx, budgetMs) => call('choose', budgetMs, () => inner.choose(ctx, budgetMs), ctx.signal),
+  };
+  if (typeof inner.statusVote === 'function') {
+    brain.statusVote = (ctx, budgetMs) =>
+      call('statusVote', budgetMs, () => inner.statusVote?.(ctx, budgetMs), ctx.signal);
   }
-
-  speak: Brain['speak'] = (ctx, budgetMs) => this.call('speak', budgetMs, () => this.inner.speak(ctx, budgetMs), ctx.signal);
-  accuse: Brain['accuse'] = (ctx, budgetMs) => this.call('accuse', budgetMs, () => this.inner.accuse(ctx, budgetMs), ctx.signal);
-  vote: Brain['vote'] = (ctx, budgetMs) => this.call('vote', budgetMs, () => this.inner.vote(ctx, budgetMs), ctx.signal);
-  blackoutSignal: Brain['blackoutSignal'] = (ctx, budgetMs) =>
-    this.call('blackoutSignal', budgetMs, () => this.inner.blackoutSignal(ctx, budgetMs), ctx.signal);
-  choose: Brain['choose'] = (ctx, budgetMs) => this.call('choose', budgetMs, () => this.inner.choose(ctx, budgetMs), ctx.signal);
-  statusVote: NonNullable<Brain['statusVote']> = (ctx, budgetMs) =>
-    this.call('statusVote', budgetMs, () => this.inner.statusVote?.(ctx, budgetMs), ctx.signal);
-  react: NonNullable<Brain['react']> = (ctx, budgetMs) =>
-    this.call('react', budgetMs, () => this.inner.react?.(ctx, budgetMs), ctx.signal);
-  challenge: NonNullable<Brain['challenge']> = (ctx, budgetMs) =>
-    this.call('challenge', budgetMs, () => this.inner.challenge?.(ctx, budgetMs), ctx.signal);
-  grant: NonNullable<Brain['grant']> = (ctx, budgetMs) =>
-    this.call('grant', budgetMs, () => this.inner.grant?.(ctx, budgetMs), ctx.signal);
+  if (typeof inner.react === 'function') {
+    brain.react = (ctx, budgetMs) => call('react', budgetMs, () => inner.react?.(ctx, budgetMs), ctx.signal);
+  }
+  if (typeof inner.challenge === 'function') {
+    brain.challenge = (ctx, budgetMs) =>
+      call('challenge', budgetMs, () => inner.challenge?.(ctx, budgetMs), ctx.signal);
+  }
+  if (typeof inner.grant === 'function') {
+    brain.grant = (ctx, budgetMs) => call('grant', budgetMs, () => inner.grant?.(ctx, budgetMs), ctx.signal);
+  }
+  return brain;
 }
-
 /** Wraps a BrainFactory so every Brain it builds runs under the shared model-call slots. */
 export function withBrainCapacity(factory: BrainFactory, slots: Slots, clock: Clock): BrainFactory {
-  return (identity, config, table, model) => new CapacityBrain(factory(identity, config, table, model), slots, clock);
+  return (identity, config, table, model) => capacityBrain(factory(identity, config, table, model), slots, clock);
+}
+
+/**
+ * Accepts only a well-formed verdict: allowed, or blocked with a non-empty reason. Anything else
+ * from a provider is the unverified strike, so a malformed answer can never allow a message.
+ */
+function checkedVerdict(raw: unknown): ScreenVerdict {
+  if (typeof raw === 'object' && raw !== null) {
+    const { allowed, reason } = raw as { allowed?: unknown; reason?: unknown };
+    if (allowed === true) {
+      return { allowed: true };
+    }
+    if (allowed === false && typeof reason === 'string' && reason.trim() !== '') {
+      return { allowed: false, reason };
+    }
+  }
+  return { allowed: false, reason: SCREENING_REASONS.unverified };
 }
 
 /** Wraps a Moderator so screening runs under the shared model-call slots. */
@@ -286,7 +309,7 @@ export function withModeratorCapacity(inner: Moderator, slots: Slots, clock: Clo
         budgetMs,
         () => ({ allowed: false, reason: SCREENING_REASONS.busy }),
         () => ({ allowed: false, reason: SCREENING_REASONS.unverified }),
-        () => inner.screen(input, budgetMs),
+        () => inner.screen(input, budgetMs).then(checkedVerdict),
         input.signal,
       );
     },

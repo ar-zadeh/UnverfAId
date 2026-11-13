@@ -27,7 +27,7 @@ import {
   type Connection,
   type RoomContext,
 } from './room.js';
-import type { Clock, GameServices, PersonaSource, QuestionProvider } from './services.js';
+import type { Clock, GameServices, PersonaSource, QuestionHistory, QuestionProvider } from './services.js';
 import { parseClientMessage } from './validation.js';
 import { CLOSE_CODES } from '../shared/access.js';
 import {
@@ -50,6 +50,8 @@ export interface RuntimeServices {
   questions?: QuestionProvider;
   pauseScale?: number;
   screeningTimeoutMs?: number;
+  /** Releases provider resources (such as an ice breaker batch in flight) at shutdown. */
+  dispose?: () => void;
 }
 
 export interface RuntimeOptions {
@@ -62,6 +64,8 @@ export interface RuntimeOptions {
   llmMode?: 'live' | 'mock';
   models?: readonly AiModelOption[];
   services?: RuntimeServices;
+  /** The shared served-question history. A new one is created when absent. */
+  history?: QuestionHistory;
   graceMs?: number;
   sweepMs?: number;
   emptyRoomMs?: number;
@@ -96,7 +100,7 @@ export class Runtime {
   private readonly admission: Admission;
   private readonly gameSlots: Slots;
   private readonly modelSlots: Slots;
-  private readonly history = createQuestionHistory();
+  private readonly history: QuestionHistory;
   private readonly rooms = new Map<string, Room>();
   private readonly states = new Map<Connection, ConnectionState>();
   private readonly roomContext: RoomContext;
@@ -117,6 +121,7 @@ export class Runtime {
     this.codeRandom = options.codeRandom ?? systemRandom();
     this.gameRandom = options.gameRandom ?? systemRandom();
     this.services = options.services ?? {};
+    this.history = options.history ?? createQuestionHistory();
     this.sweepMs = options.sweepMs ?? SWEEP_INTERVAL_MS;
     this.emptyRoomMs = options.emptyRoomMs ?? EMPTY_ROOM_MS;
 
@@ -251,6 +256,7 @@ export class Runtime {
     this.stopped = true;
     this.sweepTimer?.cancel();
     this.sweepTimer = null;
+    this.services.dispose?.();
     for (const room of this.rooms.values()) {
       room.destroy();
     }

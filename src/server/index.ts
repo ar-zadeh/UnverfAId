@@ -2,7 +2,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildAccounts } from './accounts.js';
 import { CLOSE_CODES } from '../shared/access.js';
-import { loadConfig, parseCliArgs } from './config.js';
+import { LlmConfigError, loadConfig, loadLlmSettings, parseCliArgs } from './config.js';
+import { buildLlmRuntimeOptions } from './llm.js';
+import { Runtime } from './runtime.js';
 import { applyEnvFile, readEnvFile } from './env.js';
 import { assertClientBuild, createServer, ListenError, MissingBuildError, type ServerHandle } from './server.js';
 import { PortConfigError } from '../shared/port.js';
@@ -17,7 +19,7 @@ function oneLine(text: string): string {
 
 /** Maps a startup failure to its diagnostic. Only a rejected PORT value is echoed. */
 function describeStartupError(error: unknown): string {
-  if (error instanceof PortConfigError || error instanceof MissingBuildError) {
+  if (error instanceof PortConfigError || error instanceof MissingBuildError || error instanceof LlmConfigError) {
     return oneLine(error.message);
   }
   if (error instanceof ListenError && error.code === 'EADDRINUSE') {
@@ -71,10 +73,12 @@ async function main(): Promise<void> {
     if (cli.mode === 'production') {
       assertClientBuild(cli.clientDir);
     }
+    // Provider settings choose the scripted or the live AI. An explicit provider without its key
+    // stops startup here, before the port is bound.
+    const llm = loadLlmSettings(process.env);
     // Accounts are required for every game. Missing or invalid account settings leave `accounts`
     // undefined, and the server then refuses sockets and answers 503 on /api/auth. LLM_MODE=mock
-    // never bypasses this. Live providers arrive with 05-ai-and-narrator, so the room runtime
-    // always runs the scripted mock AI for now.
+    // never bypasses this.
     const accounts = buildAccounts({
       env: process.env,
       mode: cli.mode,
@@ -83,7 +87,19 @@ async function main(): Promise<void> {
         handle?.runtime?.closeUser(userId, CLOSE_CODES.authRequired, 'Sign-in or approval required');
       },
     });
-    handle = createServer({ mode: cli.mode, clientDir: cli.clientDir, accounts });
+    handle = createServer({
+      mode: cli.mode,
+      clientDir: cli.clientDir,
+      accounts,
+      createRuntime: () =>
+        new Runtime(
+          buildLlmRuntimeOptions(llm, {
+            log: (line) => {
+              process.stderr.write(`[llm] ${oneLine(line)}\n`);
+            },
+          }),
+        ),
+    });
     const bound = await handle.listen(config.port);
     process.stdout.write(
       `AI Against Humanity server listening on port ${bound.port} (${cli.mode})\n`,

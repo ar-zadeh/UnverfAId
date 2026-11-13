@@ -40,6 +40,8 @@ export interface CreateServerOptions {
   accounts?: AccountsWiring;
   /** The room runtime. Created on the first admitted socket when absent. */
   runtime?: Runtime;
+  /** Builds the runtime on the first admitted socket, so a failed start leaves no timer behind. */
+  createRuntime?: () => Runtime;
   /** Protocol heartbeat interval. Default 30,000 ms. */
   heartbeatMs?: number;
   /** Reauthorization sweep interval. Default 30,000 ms. */
@@ -142,7 +144,7 @@ export function createServer(options: CreateServerOptions): ServerHandle {
 
   /** Starts the runtime-side timers the first time a socket is admitted. */
   const ensureRuntime = (): Runtime => {
-    runtime ??= new Runtime();
+    runtime ??= options.createRuntime?.() ?? new Runtime();
     heartbeat ??= createHeartbeat(options.heartbeatMs);
     if (reauthTimer === undefined && accounts !== undefined) {
       reauthTimer = setInterval(() => {

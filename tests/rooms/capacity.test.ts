@@ -211,7 +211,7 @@ describe('model capacity wrapper (Q-01)', () => {
     expect(slots.acquire()).toBeNull();
   });
 
-  it('treats a missing optional method and a throwing provider as the fallback and frees the slot', async () => {
+  it('keeps a missing optional method absent and treats a throwing provider as the fallback, freeing the slot', async () => {
     const clock = createFakeClock(0);
     const slots = new Slots(2);
     const partial: Brain = {
@@ -223,8 +223,9 @@ describe('model capacity wrapper (Q-01)', () => {
     };
     const wrapped = withBrainCapacity(() => partial, slots, clock)(IDENTITY, {} as never, {} as never, null);
     expect(await wrapped.speak({} as never, 1_000)).toEqual({ text: null });
-    expect(await wrapped.statusVote?.({} as never, 1_000)).toBe(false);
-    expect(await wrapped.challenge?.({} as never, 1_000)).toBe(false);
+    for (const method of ['statusVote', 'react', 'challenge', 'grant'] as const) {
+      expect(method in wrapped).toBe(false);
+    }
     expect(slots.inUse()).toBe(0);
   });
 });
