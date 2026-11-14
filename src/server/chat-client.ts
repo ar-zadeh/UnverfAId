@@ -41,6 +41,7 @@ export async function postJson(options: PostJsonOptions): Promise<unknown> {
     log(`${label}: no time left for the request`);
     return null;
   }
+  const deadlineAt = options.clock.now() + options.timeoutMs;
   const controller = new AbortController();
   let stop: 'timeout' | 'cancel' | null = null;
   const halt = (reason: 'timeout' | 'cancel'): void => {
@@ -90,9 +91,9 @@ export async function postJson(options: PostJsonOptions): Promise<unknown> {
       return null;
     });
     const result = await Promise.race([work, stopped]);
-    if (result === HALTED) {
+    if (result === HALTED || stop !== null || (result !== null && options.clock.now() >= deadlineAt)) {
       log(
-        stop === 'timeout'
+        stop !== 'cancel'
           ? `${label}: timed out after ${options.timeoutMs}ms`
           : `${label}: cancelled because its game ended`,
       );
@@ -125,6 +126,8 @@ export function parseModelJson(text: string): Record<string, unknown> | null {
       if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
         return value as Record<string, unknown>;
       }
+      // Valid JSON of another shape is an invalid decision, not prose around an object.
+      return null;
     } catch {
       // Try the next candidate.
     }
@@ -231,8 +234,19 @@ export class ChatClient {
       this.log(`${this.options.label}: error in reply`);
       return null;
     }
-    const choice = Array.isArray(record.choices) ? (record.choices[0] as unknown) : undefined;
-    const message = (choice as { message?: unknown } | undefined)?.message;
+    const choice = Array.isArray(record.choices)
+      ? (record.choices[0] as { message?: unknown; finish_reason?: unknown } | null | undefined)
+      : undefined;
+    const message = choice?.message;
+    const refusal = (message as { refusal?: unknown } | null | undefined)?.refusal;
+    if ((typeof refusal === 'string' && refusal.trim() !== '') || choice?.finish_reason === 'content_filter') {
+      this.log(`${this.options.label}: refused`);
+      return null;
+    }
+    if (choice?.finish_reason === 'length') {
+      this.log(`${this.options.label}: reply reached its token limit`);
+      return null;
+    }
     const content = (message as { content?: unknown } | undefined)?.content;
     if (typeof content !== 'string' || content.trim() === '') {
       this.log(`${this.options.label}: empty reply`);

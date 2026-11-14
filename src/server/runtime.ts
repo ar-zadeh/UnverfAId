@@ -50,6 +50,8 @@ export interface RuntimeServices {
   questions?: QuestionProvider;
   pauseScale?: number;
   screeningTimeoutMs?: number;
+  /** Binds background model work to the same slots as AI decisions and screening. */
+  bindModelCapacity?: (slots: Slots) => void;
   /** Releases provider resources (such as an ice breaker batch in flight) at shutdown. */
   dispose?: () => void;
 }
@@ -121,6 +123,7 @@ export class Runtime {
     this.codeRandom = options.codeRandom ?? systemRandom();
     this.gameRandom = options.gameRandom ?? systemRandom();
     this.services = options.services ?? {};
+    this.services.bindModelCapacity?.(this.modelSlots);
     this.history = options.history ?? createQuestionHistory();
     this.sweepMs = options.sweepMs ?? SWEEP_INTERVAL_MS;
     this.emptyRoomMs = options.emptyRoomMs ?? EMPTY_ROOM_MS;

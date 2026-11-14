@@ -1,8 +1,8 @@
 // Runtime selection between the scripted and the live AI (build/05 section 2.1). Given the
 // provider settings, this builds the room runtime's options: the lobby model list, the Brain
 // factory, the Narrator, the personalities and the ice breaker pool. Mock settings produce the
-// runtime's own scripted defaults (MockBrain, MockModerator, neutral personas, built-in
-// questions). The capacity wrappers are applied by the Runtime, not here.
+// scripted MockBrain with simulated latency, fresh personas, MockModerator and built-in
+// questions. The capacity wrappers are applied by the Runtime, not here.
 
 import { personaSource } from './agents/personality.js';
 import { createBrainFactory } from './agents/brain.js';
@@ -40,11 +40,10 @@ export function buildLlmRuntimeOptions(settings: LlmSettings, deps: LlmWiringDep
     ...options.filter((option) => option.id !== preferred),
   ];
 
-  const services: RuntimeServices = {};
-  if (settings.agents !== 'mock') {
-    services.brainFactory = createBrainFactory(settings, rng, log, { clock, ...net });
-    services.personas = personaSource;
-  }
+  const services: RuntimeServices = {
+    brainFactory: createBrainFactory(settings, rng, log, { clock, ...net }),
+    personas: personaSource,
+  };
   if (settings.moderator !== 'mock') {
     services.moderator = createModerator(settings, { clock, log, ...net });
     services.screeningTimeoutMs = settings.moderatorTimeoutMs;
@@ -52,6 +51,7 @@ export function buildLlmRuntimeOptions(settings: LlmSettings, deps: LlmWiringDep
   const questions = createIcebreakers(settings, { clock, rng, history, log, ...net });
   if (questions !== undefined) {
     services.questions = questions;
+    services.bindModelCapacity = (slots) => questions.useCapacity(slots);
     services.dispose = () => {
       questions.close();
     };

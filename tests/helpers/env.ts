@@ -15,12 +15,36 @@ export const ENV_TEMPLATE_NAMES = [
   'RESEND_API_KEY',
   'APPROVAL_EMAIL_FROM',
   'LLM_MODE',
+  'ANTHROPIC_AUTH_TOKEN',
+  'AGENT_PROVIDER',
+  'MODERATOR_PROVIDER',
+  'GROK_MODEL',
+  'GROK_MODERATOR_MODEL',
+  'XAI_BASE_URL',
+  'OPENROUTER_MODEL',
+  'OPENROUTER_MODERATOR_MODEL',
+  'OPENROUTER_BASE_URL',
+  'AGENT_MODEL',
+  'AGENT_EFFORT',
+  'MODERATOR_MODEL',
+  'MODERATOR_EFFORT',
+  'MODERATOR_TIMEOUT_MS',
+  'ICEBREAKER_MODEL',
+  'ICEBREAKER_EFFORT',
+  'ICEBREAKER_TIMEOUT_MS',
 ] as const;
 
-/** Template names whose values must never reach logs, responses or child output. */
-export const SECRET_VARIABLE_NAMES = ENV_TEMPLATE_NAMES.filter(
-  (name) => name !== 'PORT' && name !== 'VITE_CLERK_PUBLISHABLE_KEY',
-);
+/** Credentials and private account settings used by the sentinel leak checks. */
+export const SECRET_VARIABLE_NAMES = [
+  'CLERK_SECRET_KEY',
+  'GAME_OWNER_EMAIL',
+  'APP_PUBLIC_URL',
+  'OPENROUTER_API_KEY',
+  'XAI_API_KEY',
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'RESEND_API_KEY',
+] as const;
 
 const LABEL_PATTERN = /^[A-Za-z0-9_]+$/;
 const MIN_SENTINEL_LENGTH = 16;

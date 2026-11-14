@@ -84,8 +84,15 @@ export class AnthropicClient {
       this.log('Anthropic: refused');
       return null;
     }
+    if (record.stop_reason === 'max_tokens') {
+      this.log('Anthropic: reply reached its token limit');
+      return null;
+    }
     const blocks = Array.isArray(record.content) ? (record.content as unknown[]) : [];
     for (const block of blocks) {
+      if (typeof block !== 'object' || block === null) {
+        continue;
+      }
       const { type, text } = block as { type?: unknown; text?: unknown };
       if (type === 'text' && typeof text === 'string') {
         return parseModelJson(text);

@@ -135,7 +135,7 @@ function tableLines(identity: BrainIdentity, config: GameConfig, table: TableInf
   }
   if (config.challenges) {
     lines.push(
-      `- Challenges: right after a discussion message appears, anyone except the next speaker may raise a hand to answer it out of turn. The player who sent it sees the raised hands and gives the floor to one of them, or keeps it, in full view. The chosen player gets ${config.challengeSeconds} seconds for one extra message, then the normal order carries on. Each player can be given the floor once per day. There are no challenges in the ice breaker or the trial.`,
+      `- Challenges: right after a discussion message appears, anyone except the next speaker may raise a hand to answer it out of turn. The player who sent it sees the raised hands and gives the floor to one of them, or keeps it, in full view. The chosen player gets ${config.challengeSeconds} seconds for one extra message, then the normal order carries on. Each player can be given the floor once per day. There are no challenges in the ${config.icebreaker ? 'ice breaker or the ' : ''}trial.`,
     );
   }
   lines.push(
@@ -463,7 +463,7 @@ export function votePrompt(
   accused: readonly string[],
   options: readonly string[],
 ): string {
-  const choices = options.length > 0 ? options.join(', ') : 'nobody you can vote for';
+  const choices = options.length > 0 ? options.join(' or ') : 'nobody you can vote for';
   return compose(seat, ctx, [
     `Day ${ctx.day}: the final vote, by show of hands. The Narrator calls the accused one at a time (${accused.join(', ')}) and asks who votes to eliminate them; everyone who does raises a hand, in full view. You have one vote, so you raise your hand for one accused player at most. You cannot vote for yourself, even if you are accused.`,
     'Fill in:',

@@ -17,9 +17,8 @@ interface ExpectedVariable {
   readonly value: string;
 }
 
-// Order from design.md (Environment template). Secret_Variables are the seven names other
-// than PORT and VITE_CLERK_PUBLISHABLE_KEY. The four provider and email keys are optional. 03-rooms-and-access adds
-// four optional, non-secret names: CLERK_JWT_KEY, CLERK_API_URL, APPROVAL_EMAIL_FROM, and LLM_MODE.
+// Foundation account settings, followed by the optional room and AI provider settings.
+// Only VITE_CLERK_PUBLISHABLE_KEY is public to the browser; provider keys stay empty.
 const EXPECTED: readonly ExpectedVariable[] = [
   { name: 'PORT', classification: 'not secret', optional: false, value: '3000' },
   { name: 'VITE_CLERK_PUBLISHABLE_KEY', classification: 'not secret', optional: false, value: '' },
@@ -33,7 +32,24 @@ const EXPECTED: readonly ExpectedVariable[] = [
   { name: 'ANTHROPIC_API_KEY', classification: 'secret', optional: true, value: '' },
   { name: 'RESEND_API_KEY', classification: 'secret', optional: true, value: '' },
   { name: 'APPROVAL_EMAIL_FROM', classification: 'not secret', optional: true, value: '' },
-  { name: 'LLM_MODE', classification: 'not secret', optional: true, value: 'mock' },
+  { name: 'LLM_MODE', classification: 'not secret', optional: true, value: '' },
+  { name: 'ANTHROPIC_AUTH_TOKEN', classification: 'secret', optional: true, value: '' },
+  { name: 'AGENT_PROVIDER', classification: 'not secret', optional: true, value: 'auto' },
+  { name: 'MODERATOR_PROVIDER', classification: 'not secret', optional: true, value: 'auto' },
+  { name: 'GROK_MODEL', classification: 'not secret', optional: true, value: 'grok-4.6' },
+  { name: 'GROK_MODERATOR_MODEL', classification: 'not secret', optional: true, value: '' },
+  { name: 'XAI_BASE_URL', classification: 'not secret', optional: true, value: 'https://api.x.ai/v1' },
+  { name: 'OPENROUTER_MODEL', classification: 'not secret', optional: true, value: '' },
+  { name: 'OPENROUTER_MODERATOR_MODEL', classification: 'not secret', optional: true, value: '' },
+  { name: 'OPENROUTER_BASE_URL', classification: 'not secret', optional: true, value: 'https://openrouter.ai/api/v1' },
+  { name: 'AGENT_MODEL', classification: 'not secret', optional: true, value: 'claude-opus-5' },
+  { name: 'AGENT_EFFORT', classification: 'not secret', optional: true, value: 'medium' },
+  { name: 'MODERATOR_MODEL', classification: 'not secret', optional: true, value: 'claude-opus-5' },
+  { name: 'MODERATOR_EFFORT', classification: 'not secret', optional: true, value: 'low' },
+  { name: 'MODERATOR_TIMEOUT_MS', classification: 'not secret', optional: true, value: '30000' },
+  { name: 'ICEBREAKER_MODEL', classification: 'not secret', optional: true, value: 'openai/gpt-6.1-sol' },
+  { name: 'ICEBREAKER_EFFORT', classification: 'not secret', optional: true, value: 'high' },
+  { name: 'ICEBREAKER_TIMEOUT_MS', classification: 'not secret', optional: true, value: '180000' },
 ];
 
 const EXPECTED_NAMES = EXPECTED.map((variable) => variable.name);

@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { InfiltratorSide } from '../shared/protocol.js';
 import { ChatClient, type FetchLike } from './chat-client.js';
 import { createSystemClock } from './clock.js';
+import type { Slots } from './capacity.js';
 import type { LlmSettings } from './config.js';
 import type { Clock, QuestionHistory, QuestionProvider } from './services.js';
 
@@ -96,8 +97,8 @@ export function cleanQuestion(raw: unknown): string | null {
   if (typeof raw !== 'string') {
     return null;
   }
-  let text = raw.replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim();
-  text = text.replace(/^["\u201C\u201D]+|["\u201C\u201D]+$/g, '').trim();
+  let text = raw.replace(/[\u2018\u2019\u02BC]/g, "'").replace(/\s+/g, ' ').trim();
+  text = text.replace(/^["'\u201C\u201D\s]+|["'\u201C\u201D\s]+$/g, '').trim();
   if (!text.endsWith('?')) {
     text = `${text.replace(/[.!]+$/, '').trimEnd()}?`;
   }
@@ -146,6 +147,7 @@ export class IcebreakerPool {
   };
   private readonly controller = new AbortController();
   private readonly log: (line: string) => void;
+  private capacity: Slots | undefined;
 
   constructor(private readonly options: IcebreakerPoolOptions) {
     this.log = options.log ?? (() => undefined);
@@ -156,8 +158,16 @@ export class IcebreakerPool {
     return this.sides[side].ready.length;
   }
 
+  /** The Runtime binds its actual server-wide model limit before any lobby can prefetch. */
+  useCapacity(slots: Slots): void {
+    this.capacity = slots;
+  }
+
   /** Starts a batch when fewer than KEEP_READY are ready, none is being written, and no retry wait is active. */
   prefetch(side: InfiltratorSide): void {
+    if (this.controller.signal.aborted) {
+      return;
+    }
     const state = this.sides[side];
     if (state.ready.length < KEEP_READY && state.pending === null && this.options.clock.now() >= state.retryAt) {
       this.startBatch(side);
@@ -169,12 +179,22 @@ export class IcebreakerPool {
    * null when none arrived in time, the wait was cancelled, or a retry wait is active.
    */
   async take(side: InfiltratorSide, waitMs: number, signal: AbortSignal): Promise<string | null> {
+    if (signal.aborted || this.controller.signal.aborted) {
+      return null;
+    }
+    if (!(waitMs > 0)) {
+      this.prefetch(side);
+      return null;
+    }
+    const deadlineAt = this.options.clock.now() + waitMs;
     const state = this.sides[side];
     let question = this.shift(side);
-    if (question === null && !signal.aborted && waitMs > 0 && this.options.clock.now() >= state.retryAt) {
+    if (question === null && this.options.clock.now() >= state.retryAt) {
       const batch = state.pending ?? this.startBatch(side);
-      await this.waitFor(batch, waitMs, signal);
-      question = this.shift(side);
+      await this.waitFor(batch, waitMs, AbortSignal.any([signal, this.controller.signal]));
+      if (!signal.aborted && !this.controller.signal.aborted && this.options.clock.now() < deadlineAt) {
+        question = this.shift(side);
+      }
     }
     this.prefetch(side);
     return question;
@@ -198,6 +218,9 @@ export class IcebreakerPool {
   }
 
   private waitFor(batch: Promise<void>, waitMs: number, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) {
+      return Promise.resolve();
+    }
     return new Promise<void>((resolve) => {
       const done = (): void => {
         timer.cancel();
@@ -234,6 +257,18 @@ export class IcebreakerPool {
   }
 
   private async writeBatch(side: InfiltratorSide): Promise<number> {
+    const release = this.capacity?.acquire();
+    if (release === null) {
+      return 0;
+    }
+    try {
+      return await this.generateBatch(side);
+    } finally {
+      release?.();
+    }
+  }
+
+  private async generateBatch(side: InfiltratorSide): Promise<number> {
     const avoid = this.avoided(side);
     const reply = await this.options.client.completeJson({
       model: this.options.model,
@@ -245,6 +280,9 @@ export class IcebreakerPool {
       timeoutMs: this.options.timeoutMs,
       signal: this.controller.signal,
     });
+    if (this.controller.signal.aborted) {
+      return 0;
+    }
     const parsed = QuestionsSchema.safeParse(reply);
     if (!parsed.success) {
       this.log('ice breaker: reply did not match its schema');
@@ -269,6 +307,7 @@ export class IcebreakerPool {
 /** The pool as the engine's QuestionProvider, plus shutdown. */
 export interface IcebreakerService extends QuestionProvider {
   prefetch(side: InfiltratorSide): void;
+  useCapacity(slots: Slots): void;
   close(): void;
 }
 
@@ -286,6 +325,9 @@ export function questionProvider(pool: IcebreakerPool, clock: Clock): Icebreaker
     request: (side, opts) => pool.take(side, opts.deadlineAt - clock.now(), opts.signal),
     prefetch: (side) => {
       pool.prefetch(side);
+    },
+    useCapacity: (slots) => {
+      pool.useCapacity(slots);
     },
     close: () => {
       pool.close();

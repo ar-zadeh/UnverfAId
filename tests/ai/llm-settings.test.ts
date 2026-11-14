@@ -135,11 +135,14 @@ describe('the lobby model list (05 section 2.2)', () => {
 });
 
 describe('runtime selection between mock and live', () => {
-  it('mock settings leave every service to the runtime scripted defaults', () => {
+  it('mock settings supply the scripted factory and fresh personas without a live provider', () => {
     const options = buildLlmRuntimeOptions(loadLlmSettings({ ...XAI, LLM_MODE: 'mock' }));
     expect(options.llmMode).toBe('mock');
     expect(options.models).toEqual([]);
-    expect(options.services).toEqual({});
+    expect(options.services?.brainFactory).toBeTypeOf('function');
+    expect(options.services?.personas).toBeDefined();
+    expect(options.services?.moderator).toBeUndefined();
+    expect(options.services?.questions).toBeUndefined();
   });
 
   it('live settings supply the Brain factory, personas and Narrator, and the pool only with OpenRouter', () => {
@@ -162,7 +165,7 @@ describe('runtime selection between mock and live', () => {
   it('scripted agents with a live Narrator keep the scripted Brain and lobby', () => {
     const options = buildLlmRuntimeOptions(loadLlmSettings({ ...OR, AGENT_PROVIDER: 'mock' }));
     expect(options.llmMode).toBe('mock');
-    expect(options.services?.brainFactory).toBeUndefined();
+    expect(options.services?.brainFactory).toBeTypeOf('function');
     expect(options.services?.moderator).toBeDefined();
   });
 });

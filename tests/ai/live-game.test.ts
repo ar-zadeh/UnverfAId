@@ -68,7 +68,7 @@ describe.each(MODES)('a live-wired room game: $name', ({ config, humans }) => {
         case 'accusations':
           return { notes: 'n', accuse: /chosen from ([^.]+)\.\s/.exec(prompt)?.[1]?.split(', ') ?? [] };
         case 'vote':
-          return { notes: 'n', vote: /you raise your hand for \(([^)]+)\)/.exec(prompt)?.[1]?.split(', ')[0] ?? '' };
+          return { notes: 'n', vote: /you raise your hand for \(([^)]+)\)/.exec(prompt)?.[1]?.split(/, | or /)[0] ?? '' };
         case 'blackout_target': {
           const names = /(?:Possible targets \(the humans\)|Options): ([^.\n]+)\./.exec(prompt)?.[1]?.split(', ') ?? [];
           return { notes: 'n', target: names[0] ?? '' };
