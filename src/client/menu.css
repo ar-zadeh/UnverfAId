@@ -22,17 +22,17 @@ body:has(#game:not([hidden])) nav.account-controls { display: none; }
   background-size: 330px 310px, 270px 260px;
 }
 nav.room-options { position: absolute; z-index: 2; top: 31%; right: 9%; width: 28%; max-width: 395px; }
-.room-caption { font: 9px var(--mono); text-transform: uppercase; color: #baad86; letter-spacing: 2.7px; }
+.room-caption { font: 9px/1.6 ui-monospace, Consolas, monospace; text-transform: uppercase; color: #baad86; letter-spacing: 2.7px; }
 .room-option {
   display: flex; width: 100%; min-height: 86px; align-items: center; gap: 16px; padding: 14px 0; background: transparent;
   border: none; border-bottom: 1px solid #d1c9a526; border-radius: 0; color: #e8e2cf; text-align: left; cursor: none;
 }
 .room-option:hover:not(:disabled), .room-option:focus-visible { background: transparent; color: #fff1c9; border-color: #c9b07c; }
 .room-option:focus-visible { outline-offset: 8px; }
-.option-number { font: 10px var(--mono); color: #a99466; }
+.option-number { font: 10px/1.5 ui-monospace, Consolas, monospace; color: #a99466; }
 .option-text { display: grid; flex: 1; }
-.option-title { font-family: var(--serif); font-size: clamp(23px, 2.25vw, 34px); }
-.option-subtitle { font-size: 10px; color: #a6aa98; }
+.option-title { font: 400 clamp(23px, 2.25vw, 34px)/1.15 var(--serif); letter-spacing: -0.4px; }
+.option-subtitle { font-size: 10px; color: #a6aa98; letter-spacing: 0.8px; }
 .option-arrow { font-size: 26px; color: #a48d5c; opacity: 0; translate: -6px 0; transition: opacity 150ms, translate 150ms; }
 .room-option:hover .option-arrow, .room-option:focus-visible .option-arrow { opacity: 1; translate: 0 0; }
 .room-darkness {
@@ -42,13 +42,13 @@ nav.room-options { position: absolute; z-index: 2; top: 31%; right: 9%; width: 2
 .room-beam { z-index: 4; mix-blend-mode: screen; background: radial-gradient(circle var(--beam-size) at var(--beam-x) var(--beam-y), #ffedbd15, #ffedbd04 48%, transparent 74%); }
 .room-vignette { z-index: 4; background: radial-gradient(ellipse at 55% 46%, transparent 28%, #02050488 100%), linear-gradient(transparent 70%, #050807c9); }
 .room-brand { position: absolute; z-index: 5; top: 10%; left: 7%; }
-.room-kicker { font: 10px var(--mono); text-transform: uppercase; letter-spacing: 3px; color: #b6b4a1; display: flex; gap: 8px; align-items: center; }
+.room-kicker { font: 10px/1.5 ui-monospace, Consolas, monospace; text-transform: uppercase; letter-spacing: 3px; color: #b6b4a1; display: flex; gap: 8px; align-items: center; }
 .room-kicker span { width: 6px; height: 6px; background: #ae9a6b; box-shadow: 0 0 8px #ae9a6b; }
-.room-title { font-family: 'Pirata One', 'Old English Text MT', fantasy; font-size: clamp(46px, 6vw, 100px); line-height: 0.98; color: #e4dfc9; text-shadow: 0 3px 35px #0008; font-weight: 400; }
+.room-title { font-family: 'Pirata One', 'Old English Text MT', fantasy; font-size: clamp(46px, 6vw, 100px); line-height: 0.98; color: #e4dfc9; text-shadow: 0 3px 35px #0008; font-weight: 400; letter-spacing: 0.005em; }
 .room-title em { font-style: normal; color: #b4b29a; }
 .room-title .stop { color: #ae6c47; }
 .room-tagline { font-family: 'Cinzel', 'Times New Roman', serif; font-weight: 500; font-size: clamp(17px, 1.6vw, 22px); line-height: 1.55; color: #c3c0ae; letter-spacing: 0.045em; margin-top: 24px; }
-.room-note { position: absolute; z-index: 5; left: 7%; bottom: 23%; font: 8px var(--mono); color: #727e70; letter-spacing: 2px; }
+.room-note { position: absolute; z-index: 5; left: 7%; bottom: 23%; font: 8px/1.5 ui-monospace, Consolas, monospace; color: #727e70; letter-spacing: 2px; }
 .room-note .boxed { border: 1px solid #727e70; padding: 2px 4px; margin-right: 6px; }
 .room-footer {
   position: absolute; z-index: 6; left: 7%; right: 7%; bottom: 5.5%; display: flex; justify-content: space-between; align-items: end;
@@ -87,7 +87,7 @@ nav.room-options { position: absolute; z-index: 2; top: 31%; right: 9%; width: 2
   box-shadow: 0 25px 120px #000a;
 }
 .room-dialog::backdrop { background: #030805b8; backdrop-filter: blur(9px); }
-.room-dialog h2 { font-family: var(--serif); font-size: 31px; font-weight: 400; }
+.room-dialog h2 { font-family: var(--serif); font-size: 31px; font-weight: 400; letter-spacing: -0.6px; }
 .room-dialog .eyebrow { font-size: 9px; letter-spacing: 2.4px; }
 #entry-description { font-size: 12px; color: var(--muted); line-height: 1.7; }
 .room-dialog input:not([type='checkbox']):not([type='range']) { width: 100%; border-radius: 3px; background: #0c1411; }
@@ -99,6 +99,34 @@ nav.room-options { position: absolute; z-index: 2; top: 31%; right: 9%; width: 2
 .setting-row label span { font-size: 10px; color: #a3ad9c; }
 .volume { display: flex; gap: 8px; align-items: center; }
 #settings-volume { accent-color: var(--accent); }
+
+/* Keep the menu type scale consistent across screen sizes. */
+@media (max-width: 900px) {
+  .room-title { font-size: clamp(44px, 6.5vw, 68px); }
+  .room-kicker { font-size: 8px; letter-spacing: 2px; }
+  .room-caption { font-size: 8px; letter-spacing: 1.3px; }
+  .room-note { font-size: 7px; }
+}
+@media (max-width: 600px) {
+  .room-title { font-size: clamp(42px, 11.5vw, 68px); }
+  .room-kicker { font-size: 7px; letter-spacing: 1.7px; }
+  .room-tagline { font-size: clamp(16px, 4.3vw, 19px); line-height: 1.45; }
+  .room-caption { font-size: 7px; }
+  .option-title { font-size: 25px; }
+  .option-subtitle { font-size: 9px; }
+}
+@media (max-height: 650px) and (min-width: 601px) {
+  .room-title { font-size: clamp(42px, 5.6vw, 70px); }
+}
+@media (max-height: 740px) and (max-width: 600px) {
+  .room-title { font-size: 42px; }
+  .option-title { font-size: 23px; }
+}
+@media (max-height: 480px) and (min-width: 601px) {
+  .option-title { font-size: 23px; }
+  .option-subtitle { font-size: 8px; }
+  .room-tagline { font-size: 16px; }
+}
 
 html.reduce-motion *, html.reduce-motion ::before, html.reduce-motion ::after {
   animation: none !important; transition: none !important; scroll-behavior: auto !important;
