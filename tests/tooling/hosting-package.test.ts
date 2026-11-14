@@ -101,6 +101,7 @@ describe('Dockerfile', () => {
       'package.json tsconfig.json tsconfig.server.json ./',
       'src/server ./src/server',
       'src/shared ./src/shared',
+      'scripts/healthcheck.mjs ./scripts/healthcheck.mjs',
       '--from=build /app/dist/client ./dist/client',
     ]);
   });
@@ -110,7 +111,7 @@ describe('Dockerfile', () => {
     expect(runtime).toMatch(/NODE_ENV=production/);
     expect(runtime).toMatch(/^CMD \["node", "--import", "tsx", "src\/server\/index\.ts", "--mode=production"\]$/m);
     expect(runtime).toMatch(/^STOPSIGNAL SIGTERM$/m);
-    expect(runtime).toMatch(/HEALTHCHECK[\s\S]*\/ready/);
+    expect(runtime).toMatch(/HEALTHCHECK[\s\S]*CMD \["node", "scripts\/healthcheck\.mjs"\]/);
   });
 
   it('puts no secret value in the image', () => {
@@ -134,6 +135,7 @@ describe('.dockerignore', () => {
         '!package-lock.json',
         '!package.json',
         '!scripts/restore-assets.mjs',
+        '!scripts/healthcheck.mjs',
         '!src',
         '!tsconfig.client.json',
         '!tsconfig.json',
@@ -148,7 +150,7 @@ describe('.dockerignore', () => {
     for (const forbidden of ['!.env', '!tests', '!.kiro', '!.git', '!node_modules', '!dist', '!.tmp', '!recordings', '!trailer', '!game-access', '!build/assets/pipeline', '!build/assets/reference']) {
       expect(text, forbidden).not.toContain(forbidden);
     }
-    for (const excluded of ['src/client/public/models', 'src/client/public/textures', 'src/client/public/voice-credits.txt', 'src/client/assets', '**/*.blend']) {
+    for (const excluded of ['src/client/public/models', 'src/client/public/textures', 'src/client/public/voice-credits.txt', 'src/client/assets', '**/*.blend', '**/.env', '**/.env.*', '**/game-access.config.json', '**/.cache', '**/tests', '**/*.test.ts']) {
       expect(lines, excluded).toContain(excluded);
     }
   });

@@ -38,10 +38,11 @@ anonymous mode.
 ```sh
 docker build --build-arg VITE_CLERK_PUBLISHABLE_KEY=pk_live_xxx -t ai-against-humanity:1 .
 
+PROXY_GATEWAY="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
 docker run -d --name aah --restart unless-stopped \
   -p 127.0.0.1:3000:3000 \
   --env-file /etc/aah/production.env \
-  -e TRUSTED_PROXIES=172.16.0.0/12 \
+  -e TRUSTED_PROXIES="$PROXY_GATEWAY" \
   ai-against-humanity:1
 ```
 
@@ -63,6 +64,9 @@ NODE_ENV=production npm start
 ```
 
 `npm start` runs production mode: it requires `dist/client/index.html` and binds `BIND_HOST` (default `0.0.0.0`).
+The server reads only the project-root `.env` as a fallback for process settings; it does not read
+`.env.local`. Vite supports its own environment files when building outside Docker. Set the build key
+and runtime settings explicitly to keep both consistent. The container uses injected settings only.
 
 ## Reverse proxy
 
@@ -92,14 +96,22 @@ server {
 }
 ```
 
-Caddy: `game.example.com { reverse_proxy 127.0.0.1:3000 }` (Caddy forwards upgrades and sets `X-Forwarded-For`).
+Caddy forwards upgrades and sets `X-Forwarded-For`:
+
+```caddyfile
+game.example.com {
+    reverse_proxy 127.0.0.1:3000
+}
+```
 
 **Trusted proxies.** The server uses a forwarded client address for per-IP create and start limits only when the
 connecting peer matches `TRUSTED_PROXIES`, and it takes the nearest address that is not itself a trusted proxy.
 With the default `-p 127.0.0.1:3000:3000` mapping, the container sees your proxy as the Docker bridge gateway, not
 `127.0.0.1`. Find it with `docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'` and trust
-that subnet (`172.16.0.0/12` covers Docker's default pools). Leave `TRUSTED_PROXIES` blank when nothing trusted sits
-in front: then every player is counted by the address that connects, and all players behind one shared proxy share one
+that exact address, as the run command above does. For a containerized proxy, use its address or a dedicated
+proxy-only network. Do not trust every private subnet or every container on a shared network. Leave
+`TRUSTED_PROXIES` blank when nothing trusted sits in front: then every player is counted by the address
+that connects, and all players behind one shared proxy share one
 allowance. Entries such as `*`, host names, and `/0` are refused at startup.
 
 ## Health, readiness, and shutdown
@@ -108,6 +120,8 @@ allowance. Entries such as `*`, host names, and `/0` are refused at startup.
 - `GET /ready` answers 200 only when `dist/client/index.html` exists, accounts are configured, and the server is not
   stopping. Otherwise it answers 503 with a reason (`client_build_missing`, `accounts_not_configured`, or `stopping`).
   Use it for the proxy or orchestrator readiness check. Neither endpoint returns private state.
+- The container probe uses the configured `BIND_HOST`, including IPv6. Wildcard binds are probed through
+  the matching loopback address, and each probe has a four-second deadline.
 - On `SIGTERM` or `SIGINT` the server turns unready, refuses new connections, aborts every room and model request, closes
   every WebSocket with code **1012**, stops its timers, and exits 0. After `SHUTDOWN_TIMEOUT_MS` it destroys remaining
   connections and exits 1, and a backstop ends the process shortly after that. Give `docker stop` more time than the

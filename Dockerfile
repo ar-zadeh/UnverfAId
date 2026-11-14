@@ -39,11 +39,12 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json tsconfig.json tsconfig.server.json ./
 COPY src/server ./src/server
 COPY src/shared ./src/shared
+COPY scripts/healthcheck.mjs ./scripts/healthcheck.mjs
 COPY --from=build /app/dist/client ./dist/client
 USER node
 EXPOSE 3000
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+  CMD ["node", "scripts/healthcheck.mjs"]
 # node is PID 1 and handles SIGTERM and SIGINT itself: it stops admissions, closes sockets with 1012, and exits.
 CMD ["node", "--import", "tsx", "src/server/index.ts", "--mode=production"]

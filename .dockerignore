@@ -10,6 +10,7 @@
 !tsconfig.server.json
 !vite.config.ts
 !scripts/restore-assets.mjs
+!scripts/healthcheck.mjs
 
 !src
 # Restored media is rebuilt inside the image from build/assets (hash verified), never copied from this machine.
@@ -17,6 +18,11 @@ src/client/public/models
 src/client/public/textures
 src/client/public/voice-credits.txt
 src/client/assets
+
+# Only runtime media and their checksum list, without pipeline, reference, or authoring material.
+!build/assets/SHA256SUMS.txt
+!build/assets/runtime
+
 **/node_modules
 **/.DS_Store
 **/*.blend
@@ -25,7 +31,16 @@ src/client/assets
 **/*.key
 **/*.p12
 **/*.pfx
-
-# Only the runtime media and their checksum list. Pipeline, reference, and authoring material is excluded.
-!build/assets/SHA256SUMS.txt
-!build/assets/runtime
+# Source directories are included recursively; deny local secrets and generated material at every depth.
+**/.env
+**/.env.*
+**/game-access.config.json
+**/.git
+**/.kiro
+**/.tmp
+**/.cache
+**/.vite
+**/coverage
+**/tests
+**/*.test.ts
+**/*.spec.ts
