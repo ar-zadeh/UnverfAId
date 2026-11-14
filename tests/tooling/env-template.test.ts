@@ -21,6 +21,9 @@ interface ExpectedVariable {
 // Only VITE_CLERK_PUBLISHABLE_KEY is public to the browser; provider keys stay empty.
 const EXPECTED: readonly ExpectedVariable[] = [
   { name: 'PORT', classification: 'not secret', optional: false, value: '3000' },
+  { name: 'BIND_HOST', classification: 'not secret', optional: true, value: '' },
+  { name: 'TRUSTED_PROXIES', classification: 'not secret', optional: true, value: '' },
+  { name: 'SHUTDOWN_TIMEOUT_MS', classification: 'not secret', optional: true, value: '' },
   { name: 'VITE_CLERK_PUBLISHABLE_KEY', classification: 'not secret', optional: false, value: '' },
   { name: 'CLERK_SECRET_KEY', classification: 'secret', optional: false, value: '' },
   { name: 'GAME_OWNER_EMAIL', classification: 'secret', optional: false, value: '' },

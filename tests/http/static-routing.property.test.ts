@@ -37,8 +37,8 @@ const FILE_EXTENSIONS = Object.keys(EXPECTED_MEDIA_TYPES);
 const MISSING_EXTENSIONS = [...FILE_EXTENSIONS, '.map', '.bin'];
 
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
-/** `api` and `health` route before static files. `index` would replace the shell. */
-const EXCLUDED_NAMES = new Set(['api', 'health', 'index']);
+/** `api`, `health`, and `ready` route before static files. `index` would replace the shell. */
+const EXCLUDED_NAMES = new Set(['api', 'health', 'ready', 'index']);
 
 const MODEL_BYTES = Buffer.from([0x67, 0x6c, 0x54, 0x46, 0x00, 0xff, 0x10, 0x00, 0xfe, 0x7f]);
 
@@ -176,7 +176,7 @@ describe('Property 13: production static routing matches the model', () => {
           expectExistingFile(response, file, 'GET');
         }
 
-        // Existing directories with no extension fall back to index.html.
+        // Existing directories with no extension are not client routes: 404 JSON, never the shell.
         const directoryUrls = new Set<string>();
         for (const file of files) {
           for (let depth = 1; depth <= file.dirs.length; depth += 1) {
@@ -184,7 +184,7 @@ describe('Property 13: production static routing matches the model', () => {
           }
         }
         for (const url of directoryUrls) {
-          expectShell(await inject(app, { method: 'GET', url }), 'GET');
+          expectMissingWithExtension(await inject(app, { method: 'GET', url }), 'GET');
         }
 
         // Missing paths with an extension: 404 JSON, never index.html.
@@ -196,11 +196,15 @@ describe('Property 13: production static routing matches the model', () => {
           expectMissingWithExtension(await inject(app, { method: 'GET', url: '/' + relativePath(parts) }), 'GET');
         }
 
-        // Missing extensionless paths: index.html with text/html.
+        // Missing extensionless paths are not client routes either.
         const missingExtensionless = scenario.missingExtensionless;
         for (const segments of missingExtensionless) {
-          expectShell(await inject(app, { method: 'GET', url: '/' + segments.join('/') }), 'GET');
+          expectMissingWithExtension(await inject(app, { method: 'GET', url: '/' + segments.join('/') }), 'GET');
         }
+
+        // The client routes receive the shell.
+        expectShell(await inject(app, { method: 'GET', url: '/' }), 'GET');
+        expectShell(await inject(app, { method: 'GET', url: '/access-review' }), 'GET');
 
         // HEAD sample: same status and media type as GET, no body.
         const [firstFile] = files;
@@ -214,10 +218,7 @@ describe('Property 13: production static routing matches the model', () => {
             'HEAD',
           );
         }
-        const [firstExtensionless] = missingExtensionless;
-        if (firstExtensionless !== undefined) {
-          expectShell(await inject(app, { method: 'HEAD', url: '/' + firstExtensionless.join('/') }), 'HEAD');
-        }
+        expectShell(await inject(app, { method: 'HEAD', url: '/access-review' }), 'HEAD');
 
         // The server keeps answering after the misses.
         const health = await inject(app, { method: 'GET', url: '/health' });

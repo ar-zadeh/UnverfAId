@@ -9,8 +9,9 @@ import { CLOSE_CODES, GAME_SUBPROTOCOL, MAX_FRAME_BYTES, ROOM_LEAVE_REASON, type
 import { MALFORMED_MESSAGE } from '../shared/protocol.js';
 import type { AccessService } from './access.js';
 import { createApp, type AccountsWiring } from './app.js';
-import type { Mode } from './config.js';
+import { DEFAULT_SHUTDOWN_TIMEOUT_MS, type Mode } from './config.js';
 import { createHeartbeat, type Heartbeat } from './heartbeat.js';
+import { NO_TRUSTED_PROXIES, type TrustedProxies } from './proxy.js';
 import type { Connection } from './room.js';
 import { Runtime } from './runtime.js';
 import { authorizeUpgrade } from './socket-auth.js';
@@ -18,9 +19,6 @@ import { formatRefusal, type RefusalStatus } from './upgrade.js';
 
 /** Destroys a refusal socket whose client has not let the refusal flush. */
 const REFUSAL_DESTROY_MS = 500;
-
-/** Default limit, measured from the first close call, before remaining connections are destroyed. */
-const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
 
 /** Ongoing reauthorization of open sockets (build/09: live checks every 30 seconds). */
 export const REAUTH_INTERVAL_MS = 30_000;
@@ -46,8 +44,8 @@ export interface CreateServerOptions {
   heartbeatMs?: number;
   /** Reauthorization sweep interval. Default 30,000 ms. */
   reauthMs?: number;
-  /** Peer addresses whose `X-Forwarded-For` header is believed. Empty by default. */
-  trustedProxies?: readonly string[];
+  /** Peers whose forwarded client addresses are believed, for HTTP and WebSocket alike. Default: none. */
+  trustedProxies?: TrustedProxies;
   /** Tests only. Wraps the HTTP request listener. Production never passes this. */
   wrapRequestListener?: (inner: http.RequestListener) => http.RequestListener;
 }
@@ -127,7 +125,8 @@ export function createServer(options: CreateServerOptions): ServerHandle {
 
   const isStopping = (): boolean => state === 'stopping' || state === 'stopped';
   const accounts = options.accounts;
-  const app = createApp({ mode: options.mode, clientDir: options.clientDir, isStopping, accounts });
+  const trustedProxies = options.trustedProxies ?? NO_TRUSTED_PROXIES;
+  const app = createApp({ mode: options.mode, clientDir: options.clientDir, isStopping, accounts, trustedProxies });
   const baseListener: http.RequestListener = app;
   const requestListener = options.wrapRequestListener?.(baseListener) ?? baseListener;
 
@@ -161,7 +160,7 @@ export function createServer(options: CreateServerOptions): ServerHandle {
     const conn: Connection = {
       id: randomUUID(),
       principal,
-      ip: clientIp(req, options.trustedProxies ?? []),
+      ip: trustedProxies.clientAddress(req.socket.remoteAddress, req.headers['x-forwarded-for']),
       send(data: string): void {
         if (ws.readyState !== WebSocket.OPEN) {
           return;
@@ -318,17 +317,32 @@ export function createServer(options: CreateServerOptions): ServerHandle {
       }, shutdownTimeoutMs);
       forceTimer.unref();
 
+      // Done when the HTTP server has closed and every open socket has finished its 1012 close handshake.
+      let socketsClosed: Promise<void> = Promise.resolve();
       server.close((error) => {
-        clearTimeout(forceTimer);
-        state = 'stopped';
-        if (error) {
-          reject(error);
-          return;
-        }
-        resolve({ forced: false });
+        void socketsClosed.then(() => {
+          clearTimeout(forceTimer);
+          state = 'stopped';
+          if (error) {
+            reject(error);
+            return;
+          }
+          resolve({ forced: false });
+        });
       });
       server.closeIdleConnections();
       closeWebSockets();
+      socketsClosed = Promise.all(
+        [...wss.clients].map((client) =>
+          client.readyState === WebSocket.CLOSED
+            ? Promise.resolve()
+            : new Promise<void>((done) => {
+                client.once('close', () => {
+                  done();
+                });
+              }),
+        ),
+      ).then(() => undefined);
       destroyRefusals();
     });
   };
@@ -384,19 +398,6 @@ async function reauthorize(service: AccessService | null, runtime: Runtime | und
       runtime.closeSession(principal.userId, principal.sessionId, CLOSE_CODES.authRequired, 'Sign-in or approval required');
     }
   }
-}
-
-/** The peer address, or the first `X-Forwarded-For` entry when the peer is a configured trusted proxy. */
-function clientIp(req: http.IncomingMessage, trustedProxies: readonly string[]): string {
-  const peer = req.socket.remoteAddress ?? 'unknown';
-  if (trustedProxies.includes(peer)) {
-    const forwarded = req.headers['x-forwarded-for'];
-    const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim();
-    if (first !== undefined && first !== '') {
-      return first;
-    }
-  }
-  return peer;
 }
 
 function rawToText(data: RawData): string {

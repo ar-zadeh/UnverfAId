@@ -3,6 +3,9 @@ import { randomBytes } from 'node:crypto';
 /** Every name in the Env_Template (`.env.example`), in template order. */
 export const ENV_TEMPLATE_NAMES = [
   'PORT',
+  'BIND_HOST',
+  'TRUSTED_PROXIES',
+  'SHUTDOWN_TIMEOUT_MS',
   'VITE_CLERK_PUBLISHABLE_KEY',
   'CLERK_SECRET_KEY',
   'GAME_OWNER_EMAIL',

@@ -279,4 +279,18 @@ describe('ongoing authorization and liveness', () => {
     expect((await alice.waitForClose()).code).toBe(1012);
     expect(a.runtime.stats().rooms).toBe(0);
   });
+
+  it('waits for a client to finish its 1012 close handshake, and force-closes one that never answers', async () => {
+    const a = await startAccountServer({ server: { shutdownTimeoutMs: 400 } });
+    const quiet = await open(a, approvedUser(a, 'quiet'));
+    quiet.send({ t: 'create', name: 'Quiet' });
+    await quiet.waitFor(() => quiet.of('welcome').length === 1, 'welcome');
+    // A client that stops reading never receives the close frame, so it never replies.
+    (quiet.ws as unknown as { _socket: { pause(): void } })._socket.pause();
+    const started = Date.now();
+    const result = await a.server.close();
+    expect(result.forced).toBe(true);
+    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(a.runtime.stats().rooms).toBe(0);
+  });
 });

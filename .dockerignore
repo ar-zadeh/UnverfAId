@@ -1,0 +1,31 @@
+# Allow-list: the build context contains only what the image needs. Everything else, including
+# .env files, game-access.config.json, Git metadata, node_modules, dist, tests, agent and editor
+# files, recordings, trailers, Blender authoring files, and temporary output, stays out.
+*
+
+!package.json
+!package-lock.json
+!tsconfig.json
+!tsconfig.client.json
+!tsconfig.server.json
+!vite.config.ts
+!scripts/restore-assets.mjs
+
+!src
+# Restored media is rebuilt inside the image from build/assets (hash verified), never copied from this machine.
+src/client/public/models
+src/client/public/textures
+src/client/public/voice-credits.txt
+src/client/assets
+**/node_modules
+**/.DS_Store
+**/*.blend
+**/*.blend1
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+
+# Only the runtime media and their checksum list. Pipeline, reference, and authoring material is excluded.
+!build/assets/SHA256SUMS.txt
+!build/assets/runtime

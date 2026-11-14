@@ -1,7 +1,9 @@
+import net from 'node:net';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { parsePort } from '../shared/port.js';
 import { CONFIG_LIMITS, type AiModelOption } from '../shared/protocol.js';
+import { parseTrustedProxies, type TrustedProxies } from './proxy.js';
 
 export type Mode = 'development' | 'production';
 
@@ -62,6 +64,71 @@ export function parseCliArgs(argv: readonly string[], projectRoot: string): CliO
   const mode = resolveMode(values.mode);
   const clientDir = resolveClientDir(values['client-dir'], projectRoot);
   return { mode, clientDir };
+}
+
+// ---------------------------------------------------------------------------
+// Hosting (build/09 "Local and single-process production")
+// ---------------------------------------------------------------------------
+
+export interface HostingConfig {
+  /** The address to bind. Development is always loopback. */
+  host: string;
+  /** Peers whose forwarded client addresses are believed. Empty by default. */
+  trustedProxies: TrustedProxies;
+  /** Time allowed for a graceful close before connections are destroyed. */
+  shutdownTimeoutMs: number;
+}
+
+/** A hosting setting (`BIND_HOST` or `SHUTDOWN_TIMEOUT_MS`) is unusable. */
+export class HostingConfigError extends Error {
+  readonly setting: string;
+
+  constructor(setting: string, message: string) {
+    super(message);
+    this.name = 'HostingConfigError';
+    this.setting = setting;
+  }
+}
+
+export const DEVELOPMENT_HOST = '127.0.0.1';
+/** All interfaces: the default in production, so a container port mapping and a proxy can reach it. */
+export const PRODUCTION_HOST = '0.0.0.0';
+export const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
+const MIN_SHUTDOWN_TIMEOUT_MS = 1_000;
+const MAX_SHUTDOWN_TIMEOUT_MS = 120_000;
+
+/**
+ * Reads the hosting settings from `env` only. In development the server always binds loopback and
+ * ignores `BIND_HOST`. In production `BIND_HOST` (an IP literal) defaults to all interfaces.
+ */
+export function loadHostingConfig(env: Readonly<Record<string, string | undefined>>, mode: Mode): HostingConfig {
+  const hostRaw = env.BIND_HOST?.trim() ?? '';
+  let host = DEVELOPMENT_HOST;
+  if (mode === 'production') {
+    host = PRODUCTION_HOST;
+    if (hostRaw !== '') {
+      const bare = hostRaw.startsWith('[') && hostRaw.endsWith(']') ? hostRaw.slice(1, -1) : hostRaw;
+      if (net.isIP(bare) === 0) {
+        throw new HostingConfigError('BIND_HOST', `Invalid BIND_HOST value ${JSON.stringify(hostRaw.slice(0, 64))}: expected an IPv4 or IPv6 address such as 0.0.0.0 or ::.`);
+      }
+      host = bare;
+    }
+  }
+
+  const timeoutRaw = env.SHUTDOWN_TIMEOUT_MS?.trim() ?? '';
+  let shutdownTimeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS;
+  if (timeoutRaw !== '') {
+    const value = Number(timeoutRaw);
+    if (!/^[0-9]{1,6}$/.test(timeoutRaw) || value < MIN_SHUTDOWN_TIMEOUT_MS || value > MAX_SHUTDOWN_TIMEOUT_MS) {
+      throw new HostingConfigError(
+        'SHUTDOWN_TIMEOUT_MS',
+        `Invalid SHUTDOWN_TIMEOUT_MS value: expected whole milliseconds from ${MIN_SHUTDOWN_TIMEOUT_MS} to ${MAX_SHUTDOWN_TIMEOUT_MS}.`,
+      );
+    }
+    shutdownTimeoutMs = value;
+  }
+
+  return { host, trustedProxies: parseTrustedProxies(env.TRUSTED_PROXIES), shutdownTimeoutMs };
 }
 
 function resolveMode(raw: string | undefined): Mode {

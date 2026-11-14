@@ -181,7 +181,7 @@ describe('Property 12: API paths are always JSON 404', () => {
     await fc.assert(propertyFor('production', clientDir), { numRuns: 100 });
   });
 
-  it('FND-HTTP-06: contrast, production serves index.html for / and /apix while /api and /api/ stay JSON 404', async () => {
+  it('FND-HTTP-06: contrast, production serves index.html for / and /access-review while /api, /api/, and /apix stay JSON 404', async () => {
     const clientDir = buildClientDir();
     const app = buildApp('production', clientDir, false);
 
@@ -189,11 +189,11 @@ describe('Property 12: API paths are always JSON 404', () => {
     expect(root.statusCode).toBe(200);
     expect(root.rawPayload.equals(INDEX_BYTES)).toBe(true);
 
-    const nearMiss = await inject(app, { method: 'GET', url: '/apix' });
-    expect(nearMiss.statusCode).toBe(200);
-    expect(nearMiss.rawPayload.equals(INDEX_BYTES)).toBe(true);
+    const review = await inject(app, { method: 'GET', url: '/access-review' });
+    expect(review.statusCode).toBe(200);
+    expect(review.rawPayload.equals(INDEX_BYTES)).toBe(true);
 
-    for (const url of ['/api', '/api/']) {
+    for (const url of ['/api', '/api/', '/apix']) {
       const response = await inject(app, { method: 'GET', url });
       assertJsonNotFound(response, 'GET');
     }

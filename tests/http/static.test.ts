@@ -185,11 +185,24 @@ describe('production SPA fallback', () => {
     expect(response.payload).toBe(NOT_FOUND_BODY);
   });
 
-  it('FND-PROD-08, FND-OD-10: an extensionless path that starts with api but is not under /api returns index.html', async () => {
+  it('FND-PROD-08, FND-OD-10: an extensionless path that is not a client route returns 404 JSON, not index.html', async () => {
     const { clientDir } = buildFixture();
-    const response = await inject(productionApp(clientDir), { method: 'GET', url: '/apix' });
-    expect(response.statusCode).toBe(200);
-    expect(response.rawPayload).toEqual(INDEX_BYTES);
+    const app = productionApp(clientDir);
+    for (const url of ['/apix', '/lobby', '/access-review/', '/access-review/x']) {
+      const response = await inject(app, { method: 'GET', url });
+      expect(response.statusCode, url).toBe(404);
+      expect(response.payload, url).toBe(NOT_FOUND_BODY);
+    }
+  });
+
+  it('FND-PROD-08: a query string does not change which routes receive index.html', async () => {
+    const { clientDir } = buildFixture();
+    const app = productionApp(clientDir);
+    const review = await inject(app, { method: 'GET', url: '/access-review?user=user_abc' });
+    expect(review.statusCode).toBe(200);
+    expect(review.rawPayload).toEqual(INDEX_BYTES);
+    const other = await inject(app, { method: 'GET', url: '/lobby?x=/access-review' });
+    expect(other.statusCode).toBe(404);
   });
 
   it('FND-OD-10: GET /api/x in production returns 404 JSON, never index.html', async () => {
@@ -210,14 +223,14 @@ describe('production SPA fallback', () => {
     expect(health.statusCode).toBe(200);
   });
 
-  it('FND-PROD-03: a missing file with a dot followed by a character is 404, while a dot with nothing after it falls back to index.html', async () => {
+  it('FND-PROD-03: a missing file with a dot followed by a character is 404, and so is a dot with nothing after it', async () => {
     const { clientDir } = buildFixture();
     const app = productionApp(clientDir);
     const withExtension = await inject(app, { method: 'GET', url: '/models/missing.glb' });
     expect(withExtension.statusCode).toBe(404);
     const trailingDot = await inject(app, { method: 'GET', url: '/access-review.' });
-    expect(trailingDot.statusCode).toBe(200);
-    expect(trailingDot.rawPayload).toEqual(INDEX_BYTES);
+    expect(trailingDot.statusCode).toBe(404);
+    expect(trailingDot.payload).toBe(NOT_FOUND_BODY);
   });
 });
 

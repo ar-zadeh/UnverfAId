@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { AUTH_BASE_PATH } from '../shared/access.js';
@@ -5,6 +6,7 @@ import type { AccessService } from './access.js';
 import { createAuthRouter } from './auth.js';
 import type { Mode } from './config.js';
 import { OriginPolicy } from './origin.js';
+import { NO_TRUSTED_PROXIES, type TrustedProxies } from './proxy.js';
 import type { TicketStore } from './socket-tickets.js';
 
 /**
@@ -27,15 +29,30 @@ export interface AppOptions {
   /** Reports whether the server has begun shutting down. Called once per request. */
   isStopping: () => boolean;
   accounts?: AccountsWiring;
+  /**
+   * Peers whose forwarded addresses Express believes (`req.ip`). Default: none, so forwarded headers
+   * are ignored. The WebSocket path resolves client addresses with the same object.
+   */
+  trustedProxies?: TrustedProxies;
 }
 
 const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
 const HEALTH_OK_BODY = '{"status":"ok"}';
 const HEALTH_STOPPING_BODY = '{"status":"stopping"}';
+const READY_OK_BODY = '{"status":"ready"}';
+const READY_STOPPING_BODY = '{"status":"stopping"}';
+const READY_NO_BUILD_BODY = '{"status":"unavailable","reason":"client_build_missing"}';
+const READY_NO_ACCOUNTS_BODY = '{"status":"unavailable","reason":"accounts_not_configured"}';
 const NOT_FOUND_BODY = '{"error":"not_found"}';
 const METHOD_NOT_ALLOWED_BODY = '{"error":"method_not_allowed"}';
 const INTERNAL_ERROR_BODY = '{"error":"internal_error"}';
 const BAD_REQUEST_BODY = '{"error":"bad_request"}';
+
+/**
+ * The browser routes that receive the single-page shell. `/` is served by the static handler.
+ * Every other path is a file or an API, and a miss is a 404.
+ */
+export const CLIENT_ROUTES: readonly string[] = Object.freeze(['/', '/access-review']);
 
 interface SafePath {
   /** Path before `?`, exactly as the client sent it. */
@@ -46,7 +63,7 @@ interface SafePath {
 
 /**
  * Adds item 5 for production: traversal guard, static files from `clientDir`,
- * and the SPA fallback for extensionless GET/HEAD paths.
+ * and the SPA fallback for the browser routes in CLIENT_ROUTES.
  * `etag` is off for static files and the fallback, so no ETag is sent. `send`
  * still sends Last-Modified and its default `Cache-Control: public, max-age=0`.
  * Because of Last-Modified, a conditional request can still get 304. An
@@ -75,15 +92,15 @@ function mountProductionStatic(app: Express, clientDir: string): void {
     }),
   );
 
-  // SPA fallback: an extensionless last segment gets index.html. A last
-  // segment with a dot followed by a character is a file request and gets 404.
+  // SPA fallback: only the browser routes in CLIENT_ROUTES receive index.html. Any other path that
+  // static serving did not answer (a missing asset, an unknown route) falls through to the 404.
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       next();
       return;
     }
     const safe = readSafePath(req);
-    if (safe === undefined || hasFileExtension(lastSegment(safe.decoded))) {
+    if (safe === undefined || !CLIENT_ROUTES.includes(safe.raw)) {
       next();
       return;
     }
@@ -131,13 +148,12 @@ function hasForbiddenCharacter(pathname: string): boolean {
   return pathname.includes('\\') || pathname.includes('\0');
 }
 
-function lastSegment(pathname: string): string {
-  return pathname.slice(pathname.lastIndexOf('/') + 1);
-}
-
-/** True when the segment has a dot followed by at least one character. */
-function hasFileExtension(segment: string): boolean {
-  return /\.[\s\S]/.test(segment);
+function isRegularFile(filePath: string): boolean {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -153,6 +169,9 @@ export function createApp(options: AppOptions): Express {
   app.disable('x-powered-by');
   app.set('etag', false);
   app.set('env', options.mode);
+  // Forwarded headers are believed only from configured proxies (`false` when none are configured).
+  const proxies = options.trustedProxies ?? NO_TRUSTED_PROXIES;
+  app.set('trust proxy', proxies.count === 0 ? false : (address: string) => proxies.isTrusted(address));
 
   // Item 2: evaluate the stopping state once per request and close the
   // connection after the response while stopping.
@@ -174,6 +193,25 @@ export function createApp(options: AppOptions): Express {
     sendHealth(res, 200, HEALTH_OK_BODY);
   });
   app.all('/health', (_req: Request, res: Response) => {
+    res.setHeader('Allow', 'GET, HEAD');
+    sendJson(res, 405, METHOD_NOT_ALLOWED_BODY);
+  });
+
+  // Readiness: 200 only while the process can serve a player. A stopping server, a missing
+  // production client build (checked on every request), and missing account settings answer 503.
+  const indexPath = options.clientDir === undefined ? undefined : path.resolve(options.clientDir, 'index.html');
+  app.get('/ready', (_req: Request, res: Response) => {
+    if (res.locals.stopping === true) {
+      sendHealth(res, 503, READY_STOPPING_BODY);
+    } else if (options.mode === 'production' && (indexPath === undefined || !isRegularFile(indexPath))) {
+      sendHealth(res, 503, READY_NO_BUILD_BODY);
+    } else if (options.accounts === undefined) {
+      sendHealth(res, 503, READY_NO_ACCOUNTS_BODY);
+    } else {
+      sendHealth(res, 200, READY_OK_BODY);
+    }
+  });
+  app.all('/ready', (_req: Request, res: Response) => {
     res.setHeader('Allow', 'GET, HEAD');
     sendJson(res, 405, METHOD_NOT_ALLOWED_BODY);
   });
