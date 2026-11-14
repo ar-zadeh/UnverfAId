@@ -11,8 +11,13 @@
   #action { width: 260px; }
 }
 
+/* Long option text and number fields must never be wider than the card (360 px phones). */
+form#config label, form#config select, form#config input { min-width: 0; max-width: 100%; }
+
 @media (max-width: 760px) {
-  form#config { grid-template-columns: 1fr; }
+  /* The fixed account strip sits in the top right; keep the lobby card clear of it. */
+  #lobby .card.wide { margin-top: 44px; }
+  form#config { grid-template-columns: minmax(0, 1fr); }
   .advanced-grid { grid-template-columns: 1fr 1fr; }
   #topbar { flex-wrap: wrap; gap: 8px; }
   .toggle span {

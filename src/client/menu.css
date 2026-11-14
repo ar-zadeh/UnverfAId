@@ -3,7 +3,9 @@
 
 nav.account-controls {
   position: fixed; top: 20px; right: 7%; z-index: 60; display: flex; gap: 8px; align-items: center; font-size: 0.85em;
+  flex-wrap: wrap; justify-content: flex-end; max-width: calc(93% - 8px);
 }
+#account-status { overflow-wrap: anywhere; min-width: 0; }
 body:has(#game:not([hidden])) nav.account-controls { display: none; }
 #account-status { color: var(--muted); }
 

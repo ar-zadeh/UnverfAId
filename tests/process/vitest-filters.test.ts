@@ -35,7 +35,8 @@ function vitest(args: readonly string[], timeoutMs = RUN_TIMEOUT_MS): Promise<Sp
 }
 
 function combined(result: SpawnResult): string {
-  return `${result.stdout}\n${result.stderr}`;
+  // A child vitest colours its report when the parent run did (for example in a container).
+  return `${result.stdout}\n${result.stderr}`.replace(/\x1b\[[0-9;]*m/g, '');
 }
 
 // Vitest prints file paths with a platform-specific root prefix; keep only the path tail.

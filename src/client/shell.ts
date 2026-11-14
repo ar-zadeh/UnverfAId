@@ -182,7 +182,7 @@ const LOBBY_HTML =
 const HUD_HTML =
   '<div id="topbar"><span class="hud-mark" role="img" aria-label="AI Against Humanity">◆</span>' +
   '<span id="phase" class="pill"></span><span id="timer" aria-label="Time left"></span><span class="spacer"></span>' +
-  '<label class="toggle"><input type="checkbox" id="autocam" checked> <span>Auto camera</span></label>' +
+  '<label class="toggle" title="Auto camera"><input type="checkbox" id="autocam" checked> <span>Auto camera</span></label>' +
   '<label class="toggle" title="See the table through your character\'s eyes (V)"><input type="checkbox" id="first-person"> <span>First person</span></label>' +
   '<button type="button" id="copy-game-code" class="small table-code-button" title="Copy the table code to share"><span>Table code</span> <strong id="room" class="code"></strong></button>' +
   '<button type="button" id="game-settings" class="small round" title="Game settings" aria-label="Game settings">⚙</button>' +

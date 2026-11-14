@@ -106,7 +106,7 @@ export interface FakeClerk {
   close(): Promise<void>;
 }
 
-export async function startFakeClerk(keys: KeyPair[]): Promise<FakeClerk> {
+export async function startFakeClerk(keys: KeyPair[], port = 0): Promise<FakeClerk> {
   const users = new Map<string, FakeClerkUser>();
   const sessions = new Map<string, FakeClerkSession>();
   const calls: string[] = [];
@@ -188,12 +188,12 @@ export async function startFakeClerk(keys: KeyPair[]): Promise<FakeClerk> {
     })();
   });
 
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
   const address = server.address();
-  const port = typeof address === 'object' && address !== null ? address.port : 0;
+  const boundPort = typeof address === 'object' && address !== null ? address.port : 0;
 
   return {
-    url: `http://127.0.0.1:${port}`,
+    url: `http://127.0.0.1:${boundPort}`,
     users,
     sessions,
     keys,

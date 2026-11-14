@@ -1,0 +1,84 @@
+// Test-only glue for the browser release suite: one stack and one browser per test file, with
+// helpers that open a signed-in player page for a fresh dummy identity.
+
+import { Browser, findBrowser, Page, type RouteHandler } from './browser.js';
+import { haveOpenssl, startStack, type E2eIdentity, type E2eStack } from './e2e-stack.js';
+import { PlayerBot, type BotOptions, type TableKnowledge } from './player-bot.js';
+
+/** The browser suite is opt-in: AAH_E2E=1, a local Chrome or Edge, and openssl for the local TLS proxy. */
+export const E2E_ENABLED = process.env.AAH_E2E === '1' && findBrowser() !== null && haveOpenssl();
+
+export interface OpenedPlayer {
+  bot: PlayerBot;
+  page: Page;
+  identity: E2eIdentity;
+  context: string;
+}
+
+export interface PlayerOptions extends BotOptions {
+  viewport?: { width: number; height: number; dpr?: number; mobile?: boolean };
+  reducedMotion?: boolean;
+  /** Reuse this storage context (a second tab of the same browser profile). */
+  context?: string;
+  /** Extra network routes installed before the first load. */
+  routes?: { pattern: string; handler: RouteHandler }[];
+  /** Skip opening the page. */
+  noOpen?: boolean;
+  /** Reuse an identity (a second tab of the same account). */
+  identity?: E2eIdentity;
+}
+
+export class Session {
+  readonly players: OpenedPlayer[] = [];
+
+  private constructor(
+    readonly stack: E2eStack,
+    readonly browser: Browser,
+  ) {}
+
+  static async start(extraEnv: Record<string, string> = {}): Promise<Session> {
+    const stack = await startStack(extraEnv);
+    const browser = await Browser.launch({ resolverRules: stack.resolverRules });
+    return new Session(stack, browser);
+  }
+
+  async player(label: string, table: TableKnowledge, options: PlayerOptions = {}): Promise<OpenedPlayer> {
+    const identity = options.identity ?? this.stack.addUser(label);
+    const { page, context } = await this.browser.newPage(options.context === undefined ? {} : { context: options.context });
+    await page.route(`https://clerk.aah.test/*`, this.stack.clerkRoute(identity));
+    for (const route of options.routes ?? []) await page.route(route.pattern, route.handler);
+    // Records when the identity card shows and hides, so a missed card can be explained.
+    await page.addInitScript(`(() => { window.__idLog = []; const tick = () => { const el = document.getElementById('identity'); const vis = !!el && !el.hidden; const last = window.__idLog[window.__idLog.length - 1]; if (!last || last.vis !== vis) window.__idLog.push({ vis, t: Math.round(performance.now()), phase: (document.getElementById('phase') || {}).textContent }); requestAnimationFrame(tick); }; requestAnimationFrame(tick); })();`);
+    const view = options.viewport ?? { width: 1280, height: 800 };
+    await page.setViewport(view.width, view.height, view.dpr ?? 1, view.mobile ?? false);
+    if (options.reducedMotion !== undefined) await page.setReducedMotion(options.reducedMotion);
+    const bot = new PlayerBot(page, label, table, options);
+    const opened: OpenedPlayer = { bot, page, identity, context };
+    this.players.push(opened);
+    if (options.noOpen !== true) await bot.open(`${this.stack.publicUrl}/`);
+    const visibility = await page.eval<string>('document.visibilityState');
+    if (visibility !== 'visible') throw new Error(`${label} page is ${visibility}; animation frames would pause`);
+    return opened;
+  }
+
+  /** Closes every player page so a finished test stops rendering and cannot slow the next one. */
+  async closePlayers(): Promise<void> {
+    const pages = this.players.splice(0);
+    await Promise.all(pages.map((player) => player.page.close()));
+  }
+
+  async close(): Promise<void> {
+    const step = async (name: string, work: Promise<unknown>): Promise<void> => {
+      const timeout = new Promise<string>((resolve) => setTimeout(() => resolve('timeout'), 20_000));
+      if ((await Promise.race([work.then(() => 'ok').catch(() => 'error'), timeout])) === 'timeout') console.warn(`session close: ${name} did not finish in 20 s`);
+    };
+    await step('browser', this.browser.close());
+    await step('stack', this.stack.close());
+  }
+}
+
+export function table(expectedHumans: number): TableKnowledge {
+  return { humanCodenames: new Set<string>(), expectedHumans };
+}
+
+export const FAST_RULES = { turnSeconds: 5, accuseSeconds: 5, voteSeconds: 5, blackoutRoundSeconds: 3, blackoutRounds: 1 } as const;

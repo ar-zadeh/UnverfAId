@@ -137,6 +137,8 @@ docker run --rm --entrypoint du ai-against-humanity:1 -sh /app/node_modules /app
 docker run --rm --entrypoint ls ai-against-humanity:1 /app/dist/client  # index.html voice-credits.txt models textures assets
 ```
 
+`scripts/verify-image.sh` runs the full local smoke test (contents, health on IPv4 and IPv6, routes, account gate, proxy accounting, shutdown) against an image tagged `aah-release-verify:1`. See `RELEASE.md`.
+
 ## Rollback
 
 Tag every image build (`:1`, `:2`, ...). To roll back, stop the container and start the previous tag with the same
