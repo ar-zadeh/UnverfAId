@@ -194,6 +194,8 @@ export class App {
     this.disclosureKey = '';
     this.handsKey = '';
     this.lastRevealAt = null;
+    this.audio.stopFallSounds();
+    this.scene?.cancelEffects();
     if (status === 'auth-required' || status === 'not-approved') {
       this.deps.onAccessProblem();
       return;

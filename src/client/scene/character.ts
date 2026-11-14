@@ -444,6 +444,7 @@ export class Character {
     if (reduced === this.reducedMotion) return;
     this.reducedMotion = reduced;
     if (reduced) {
+      this.finishFall();
       this.handLift = this.handGoal;
       this.reactionLift = this.reactionGoal;
       this.speakingBlend = 0;
@@ -788,6 +789,14 @@ export class Character {
     this.legRight.quaternion.setFromUnitVectors(FORWARD, limbs.legR);
     this.legLeft.quaternion.setFromUnitVectors(FORWARD, limbs.legL);
     this.headMesh.rotation.set(limbs.headPitch, 0, limbs.headRoll);
+  }
+
+  /** Completes an active vote-out without restarting it or playing another pose. */
+  finishFall(): void {
+    if (!this.falling || this.fallen) return;
+    this.fallen = true;
+    this.group.visible = false;
+    this.refreshOverlays();
   }
 
   // -------------------------------------------------------------------------

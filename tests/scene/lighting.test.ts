@@ -27,6 +27,18 @@ function settle(lighting: PhaseLighting, seconds: number, startMs: number, spot:
 }
 
 describe('light presets', () => {
+  it('stops an already-started lights-on flicker when reduced motion is enabled', () => {
+    const { lighting } = rig();
+    lighting.setPhase('blackout', 'ai', 0, false);
+    lighting.setPhase('lights_on', 'ai', 100, false);
+    lighting.update(0.016, 200, null, false);
+    expect(lighting.flickering).toBe(true);
+    lighting.update(0.016, 216, null, true);
+    expect(lighting.flickering).toBe(false);
+    expect(lighting.tubeLevel).toBe(1);
+    expect(lighting.lamp.intensity).toBe(1.5);
+  });
+
   it('give both modes the same brightness for every phase and differ only in colour', () => {
     for (const phase of PHASES) {
       const ai = lightingFor(phase, 'ai');

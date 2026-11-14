@@ -173,6 +173,15 @@ export class Trapdoor {
     return this.startedAt !== null;
   }
 
+  /** Completes an opening already in progress without triggering a closed hatch. */
+  finish(): void {
+    if (!this.opened) return;
+    this.startedAt = null;
+    this.setAngle(1);
+    this.warnings.color.setHex(WARNING_ALERT);
+    this.warnings.opacity = 0.8;
+  }
+
   update(now: number): void {
     if (this.startedAt === null) return;
     const elapsed = now - this.startedAt;

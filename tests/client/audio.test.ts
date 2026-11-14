@@ -234,6 +234,19 @@ async function ready(options: Parameters<typeof setup>[0] = {}, env: Parameters<
 const sourcesWith = (ctx: FakeContext, duration: number): FakeSource[] => ctx.sources.filter((s) => s.buffer !== null && Math.abs(s.buffer.duration - duration) < 1e-6);
 
 describe('audio policy', () => {
+  it('cancels scheduled plea and fall recordings when reduced motion is enabled during a vote-out', async () => {
+    const rig = await ready();
+    rig.audio.hatch('male');
+    await flush();
+    expect(rig.audio.activeSounds).toBe(3);
+    rig.change({ reducedMotion: true });
+    expect(rig.audio.activeSounds).toBe(0);
+    expect(rig.ctx.sources.every(source => source.stopped)).toBe(true);
+    rig.audio.hatch('male');
+    await flush();
+    expect(rig.audio.activeSounds).toBe(2);
+  });
+
   it('derives the master gain and the music volume from the preferences', () => {
     expect(masterGain({ sound: true, volume: 0.65 })).toBeCloseTo(0.455, 9);
     expect(masterGain({ sound: false, volume: 0.65 })).toBe(0);

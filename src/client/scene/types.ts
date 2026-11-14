@@ -53,6 +53,8 @@ export interface SceneView {
   voiceForSeat(seat: number): 'male' | 'female';
   /** On-screen box of a character, for the guide's spotlight. */
   screenRectOf(seat: number): Rect | null;
+  /** Stops transient effects before a reconnect snapshot, keeping the seating in place. */
+  cancelEffects(): void;
   /** Removes every character (a reset). */
   clear(): void;
   /** Permanent teardown: releases listeners, labels, and every rendering resource. */

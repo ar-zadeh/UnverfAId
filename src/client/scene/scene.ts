@@ -163,7 +163,7 @@ export class GameScene implements SceneView {
   private selectable = new Set<number>();
   private hoverSeat: number | null = null;
   private keyboardSeat: number | null = null;
-  private pressed: { x: number; y: number; seat: number | null } | null = null;
+  private pressed: { x: number; y: number; lastX: number; lastY: number } | null = null;
   private dragging = false;
   private captionLine: CaptionLine | null = null;
   private captionKey = '';
@@ -318,6 +318,11 @@ export class GameScene implements SceneView {
     const goal = surveillanceGoal(count, aspect);
     this.framed = { count, aspect, goal };
     this.controls.maxDistance = Math.max(MAX_DISTANCE, goal.position.distanceTo(goal.target) * 1.15);
+    if (this.options.preferences().reducedMotion && this.autoCamera && this.selfFocusUntil === 0 && this.now() > this.userCameraUntil) {
+      this.camera.position.copy(goal.position);
+      this.controls.target.copy(goal.target);
+      this.controls.update();
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -490,6 +495,26 @@ export class GameScene implements SceneView {
     this.lighting.snapOnNextPhase();
     this.buildFloor([]);
     this.canvas.style.cursor = 'grab';
+  }
+
+  /** A lost connection cancels effects; the next snapshot establishes the current phase directly. */
+  cancelEffects(): void {
+    if (this.disposed) return;
+    for (const character of this.characters.values()) {
+      character.finishFall();
+      character.stopSpeaking();
+      character.setBadge('', 'default', 0, 0);
+      character.setTyping(false);
+    }
+    for (const hatch of this.hatches.values()) hatch.finish();
+    this.clearBubbles();
+    this.room.stopReels();
+    this.eliminationFocus = null;
+    this.selfFocusUntil = 0;
+    this.focusSeat = this.focusAfter = null;
+    this.cancelPress();
+    this.setHover(null);
+    this.lighting.snapOnNextPhase();
   }
 
   // -------------------------------------------------------------------------
@@ -675,7 +700,7 @@ export class GameScene implements SceneView {
 
   private onPointerDown(event: PointerEvent): void {
     if (event.button !== 0 && event.pointerType === 'mouse') return;
-    this.pressed = { x: event.clientX, y: event.clientY, seat: this.pickAt(event) };
+    this.pressed = { x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY };
     this.dragging = false;
     if (this.eyes.blend > 0 && this.eyes.blend === 1) {
       try {
@@ -693,7 +718,9 @@ export class GameScene implements SceneView {
       const dy = event.clientY - pressed.y;
       if (this.dragging || Math.hypot(dx, dy) > CLICK_SLOP_PX) {
         this.dragging = true;
-        this.eyes.drag(event.movementX || 0, event.movementY || 0);
+        this.eyes.drag(event.clientX - pressed.lastX, event.clientY - pressed.lastY);
+        pressed.lastX = event.clientX;
+        pressed.lastY = event.clientY;
         this.userCameraUntil = this.now() + USER_CAMERA_MS;
         this.setHover(null);
         return;
@@ -727,8 +754,9 @@ export class GameScene implements SceneView {
 
   private setHover(seat: number | null): void {
     if (seat === this.hoverSeat) return;
-    if (this.hoverSeat !== null) this.syncHighlight(this.hoverSeat);
+    const before = this.hoverSeat;
     this.hoverSeat = seat;
+    if (before !== null) this.syncHighlight(before);
     if (seat !== null) this.syncHighlight(seat);
     this.updateCursor();
   }
@@ -758,7 +786,7 @@ export class GameScene implements SceneView {
     if (seats.length > 0) {
       if (event.key === 'ArrowRight' || event.key === 'ArrowDown' || event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
         const forward = event.key === 'ArrowRight' || event.key === 'ArrowDown';
-        const index = this.keyboardSeat === null ? -1 : seats.indexOf(this.keyboardSeat);
+        const index = this.keyboardSeat === null ? (forward ? -1 : 0) : seats.indexOf(this.keyboardSeat);
         const next = seats[(index + (forward ? 1 : -1) + seats.length * 2) % seats.length] as number;
         this.setKeyboardSeat(next);
         event.preventDefault();
@@ -842,6 +870,11 @@ export class GameScene implements SceneView {
     if (reduced !== this.reduced) {
       this.reduced = reduced;
       for (const character of this.characters.values()) character.setReducedMotion(reduced);
+      this.controls.enableDamping = !reduced;
+      if (reduced) {
+        for (const hatch of this.hatches.values()) hatch.finish();
+        this.eliminationFocus = null;
+      }
     }
     for (const character of this.characters.values()) character.update(dt, now);
     for (const hatch of this.hatches.values()) hatch.update(now);

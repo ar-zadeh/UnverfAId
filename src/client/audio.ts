@@ -135,12 +135,14 @@ export class WebAudio implements GameAudio {
   private musicPending = false;
   private testRequest = 0;
   private disposed = false;
+  private reducedMotion: boolean;
   private readonly stopListening: () => void;
 
   constructor(
     private readonly prefs: AudioPrefs,
     private readonly env: AudioEnvironment,
   ) {
+    this.reducedMotion = prefs.get().reducedMotion;
     this.stopListening = prefs.onChange(() => this.preferencesChanged());
   }
 
@@ -200,7 +202,8 @@ export class WebAudio implements GameAudio {
     if (this.disposed) return;
     this.applyMaster();
     const prefs = this.prefs.get();
-    if (!prefs.sound || prefs.volume <= 0) this.stopFallSounds();
+    if (!prefs.sound || prefs.volume <= 0 || (prefs.reducedMotion && !this.reducedMotion)) this.stopFallSounds();
+    this.reducedMotion = prefs.reducedMotion;
     if (this.music !== null) this.music.volume = Math.min(1, Math.max(0, musicVolume(prefs)));
     this.updateMusic();
   }

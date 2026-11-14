@@ -165,6 +165,7 @@ export class PhaseLighting {
 
   update(dt: number, now: number, spotOn: Vector3 | null, reducedMotion: boolean): void {
     if (this.disposed) return;
+    if (reducedMotion) this.flickerFrom = null;
     const goal = this.goal;
     const live = this.live;
     const flickering = this.flickerFrom !== null;

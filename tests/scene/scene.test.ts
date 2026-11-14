@@ -2,11 +2,13 @@
 // 06-scene-and-audio: the 3D scene's behaviour through its public view interface, with a stub renderer
 // (no GPU). Covers seating, live-only eliminations, reconnect restore, reduced motion, cut-away lights,
 // keyboard picking, late and failed assets, reset, and disposal.
-import { Bone, BoxGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Skeleton, SkinnedMesh, Uint16BufferAttribute, type PerspectiveCamera, type Scene, type TextureLoader } from 'three';
+import { Bone, BoxGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Skeleton, SkinnedMesh, Uint16BufferAttribute, Vector3, type PerspectiveCamera, type Scene, type TextureLoader } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PublicPlayer } from '../../src/shared/protocol.js';
 import { GameScene, type SceneRendererLike } from '../../src/client/scene/scene.js';
 import { ELIMINATION_DURATION_MS } from '../../src/client/scene/timeline.js';
+import { surveillanceGoal } from '../../src/client/scene/cameraMath.js';
+import { aiTable, humanAt, mountHud } from '../helpers/hud.js';
 
 interface StubRenderer extends SceneRendererLike {
   renders: number;
@@ -128,6 +130,101 @@ function avatarSource(height = 1.8): Group {
 }
 
 describe('seating', () => {
+  it('frames a large table immediately when reduced motion is already on, without later drifting', () => {
+    const r = rig({ reduced: true });
+    r.scene.setPlayers(players(16), 0, [], 'ai');
+    r.scene.setPhase('day_discussion', 'ai', null);
+    r.scene.step();
+    const goal = surveillanceGoal(16, r.scene.camera.aspect);
+    expect(r.scene.camera.position.distanceTo(goal.position)).toBeLessThan(1e-6);
+    const initial = r.scene.camera.position.clone();
+    r.advance(1_000);
+    expect(r.scene.camera.position.distanceTo(initial)).toBeLessThan(1e-6);
+  });
+
+  it('clears a pointer highlight on leave and preserves it only while that seat has keyboard focus', () => {
+    const r = rig();
+    r.scene.setPlayers(players(4), 0, [], 'ai');
+    r.scene.setSelectable([0]);
+    r.advance(100);
+    const canvas = r.renderer.domElement;
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 800, 800);
+    r.scene.scene.updateMatrixWorld(true);
+    const character = r.scene.characters.get(0)!;
+    const point = character.group.localToWorld(new Vector3(0, 0.88, 0)).project(r.scene.view);
+    const move = () => canvas.dispatchEvent(new PointerEvent('pointermove', {
+      clientX: (point.x + 1) * 400, clientY: (1 - point.y) * 400, buttons: 0,
+    }));
+    const material = character.pickables()[0]!.material as MeshStandardMaterial;
+    move();
+    expect(material.emissiveIntensity).toBe(0.35);
+    canvas.dispatchEvent(new Event('pointerleave'));
+    expect(material.emissiveIntensity).toBe(0);
+    canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    move();
+    canvas.dispatchEvent(new Event('pointerleave'));
+    expect(material.emissiveIntensity).toBe(0.35);
+    canvas.dispatchEvent(new Event('blur'));
+    expect(material.emissiveIntensity).toBe(0);
+  });
+
+  it('looks around in first person using touch coordinates even when movementX and movementY are zero', () => {
+    const r = rig({ reduced: true });
+    r.scene.setPlayers(players(4), 0, [], 'ai');
+    r.scene.setFirstPerson(true);
+    r.scene.step();
+    expect(r.scene.eyes.blend).toBe(1);
+    const canvas = r.renderer.domElement;
+    const before = r.scene.eyes.yaw;
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', pointerId: 1, clientX: 100, clientY: 100, buttons: 1 }));
+    canvas.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'touch', pointerId: 1, clientX: 130, clientY: 110, buttons: 1, movementX: 0, movementY: 0 }));
+    expect(r.scene.eyes.yaw).toBeLessThan(before);
+    expect(r.scene.eyes.pitch).toBeLessThan(-6 * Math.PI / 180);
+  });
+
+  it('selects the last available seat when the first keyboard movement is backward', () => {
+    const r = rig();
+    r.scene.setPlayers(players(4), 0, [], 'ai');
+    r.scene.setSelectable([0, 1, 2]);
+    r.renderer.domElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    r.renderer.domElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(r.picks).toEqual([2]);
+  });
+
+  it('finishes an active plea, hatch, and camera shot immediately when reduced motion is enabled', () => {
+    const r = rig();
+    r.scene.setPlayers(players(4), 0, [], 'ai');
+    r.scene.setPlayers(players(4, [{ seat: 0, by: 'vote' }]), 0, [{ seat: 0, cause: 'vote' }], 'ai');
+    r.advance(500);
+    expect(r.scene.characters.get(0)?.isFallen).toBe(false);
+    expect(r.scene.hatches.get(0)?.animating).toBe(true);
+    r.prefs.reducedMotion = true;
+    r.scene.step();
+    expect(r.scene.characters.get(0)?.isFallen).toBe(true);
+    expect(r.scene.hatches.get(0)?.openness).toBe(1);
+    expect(r.scene.hatches.get(0)?.animating).toBe(false);
+    expect(r.scene.diagnostics().eliminationShot).toBeNull();
+  });
+
+  it('cancels an unfinished elimination across a connection loss and restores the snapshot without replaying it', () => {
+    const r = rig();
+    const h = mountHud({ deps: { createScene: () => r.scene } });
+    const table = aiTable('day_vote');
+    h.receive({ t: 'welcome', roomCode: 'QMTR', playerId: humanAt(table, 1), reconnectToken: 'test' });
+    h.state(table, humanAt(table, 1));
+    const result = { ...table, phase: 'day_result' as const, seats: table.seats.map(p => p.seat === 3 ? { ...p, alive: false, eliminatedBy: 'vote' as const } : p) };
+    h.state(result, humanAt(table, 1));
+    r.advance(500);
+    expect(r.scene.characters.get(3)?.isFallen).toBe(false);
+    h.net.setStatus('retrying');
+    h.net.setStatus('open');
+    h.state(result, humanAt(table, 1));
+    expect(r.scene.characters.get(3)?.isFallen).toBe(true);
+    expect(r.scene.hatches.get(3)?.animating).toBe(false);
+    expect(r.scene.diagnostics().eliminationShot).toBeNull();
+    h.app.locked();
+  });
+
   it('builds one character, hatch, terminal, and label per seat for every table size, and rebuilds only for a new deal', () => {
     for (const count of [4, 5, 8, 12, 16]) {
       const r = rig();

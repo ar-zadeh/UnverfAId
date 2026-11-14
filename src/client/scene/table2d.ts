@@ -34,6 +34,7 @@ export class TableView implements SceneView {
   private bubbleSeat: number | null = null;
   private dealKey = '';
   private first: boolean;
+  private readonly effectTimers = new Set<unknown>();
 
   constructor(
     private readonly host: HTMLElement,
@@ -244,7 +245,7 @@ export class TableView implements SceneView {
     element.className = `badge count ${style === 'default' ? '' : style}`.trim();
     element.textContent = text;
     badges.append(element);
-    this.options.timers.setTimeout(() => element.remove(), ms);
+    this.afterEffect(() => element.remove(), ms);
   }
 
   setHands(seats: readonly number[]): void {
@@ -285,7 +286,7 @@ export class TableView implements SceneView {
     const li = this.seats.get(this.yourSeat);
     if (li === undefined) return false;
     li.classList.add('found');
-    this.options.timers.setTimeout(() => li.classList.remove('found'), 1600);
+    this.afterEffect(() => li.classList.remove('found'), 1600);
     return true;
   }
 
@@ -313,7 +314,27 @@ export class TableView implements SceneView {
     return { left: box.left, top: box.top, width: box.width, height: box.height };
   }
 
+  private afterEffect(callback: () => void, ms: number): void {
+    const handle = this.options.timers.setTimeout(() => {
+      this.effectTimers.delete(handle);
+      callback();
+    }, ms);
+    this.effectTimers.add(handle);
+  }
+
+  cancelEffects(): void {
+    for (const handle of this.effectTimers) this.options.timers.clearTimeout(handle);
+    this.effectTimers.clear();
+    this.clearBubbles();
+    this.clearReactions();
+    for (const li of this.seats.values()) {
+      li.classList.remove('found');
+      li.querySelector('.seat-badges')?.replaceChildren();
+    }
+  }
+
   clear(): void {
+    this.cancelEffects();
     this.seatsList.replaceChildren();
     this.lines.replaceChildren();
     this.seats.clear();

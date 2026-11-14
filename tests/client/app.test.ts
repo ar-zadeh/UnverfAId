@@ -33,6 +33,19 @@ function inGame(h: HudHarness, table: TableSnapshot, seat = 1): void {
 }
 
 describe('screens and lobby messages', () => {
+  it('cancels badge and Find-me timers in the DOM fallback when the game view resets', () => {
+    const h = mountHud();
+    const table = aiTable('day_discussion');
+    inGame(h, table);
+    const view = h.app.sceneView()!;
+    const before = h.clock.pendingCount();
+    view.showBadge(1, '2 votes', 9_000);
+    expect(view.focusSelf(6_000)).toBe(true);
+    expect(h.clock.pendingCount()).toBe(before + 2);
+    h.app.resetGameView();
+    expect(h.clock.pendingCount()).toBe(0);
+  });
+
   it('focuses the game-over actions and traps Tab until the lobby replaces the overlay', () => {
     const h = mountHud();
     const table = aiTable('game_over');
@@ -106,7 +119,9 @@ describe('screens and lobby messages', () => {
     expect(spy.calls.filter((c) => c === 'electrocution')).toHaveLength(1);
     expect(h.$('#game').innerHTML).toBe(html);
     // Connection lost and back: the same state again is a restore.
+    const stops = spy.calls.filter(c => c === 'stop').length;
     h.net.setStatus('retrying');
+    expect(spy.calls.filter(c => c === 'stop')).toHaveLength(stops + 1);
     h.net.setStatus('open');
     const day = aiTable('day_status_vote', {}, { eliminated: [{ seat: 3, by: 'blackout' }, { seat: 4, by: 'vote' }] });
     h.state(day, humanAt(day, 1), HUD_START_MS);
