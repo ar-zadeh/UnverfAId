@@ -46,12 +46,14 @@ export class SocketHuman {
   private accused = new Set<string>();
   private voted = '';
   private statused = '';
+  private blackoutPick = '';
   private n = 0;
 
   private constructor(
     socket: GameSocket,
     readonly name: string,
     private readonly table: TableKnowledge,
+    readonly identity: E2eIdentity,
   ) {
     this.socket = socket;
   }
@@ -71,7 +73,7 @@ export class SocketHuman {
         reject(new Error(`socket refused: ${String(res.statusCode)}`));
       });
     });
-    const human = new SocketHuman(socket, identity.label, table);
+    const human = new SocketHuman(socket, identity.label, table, identity);
     ws.on('message', (data) => {
       const message = JSON.parse(String(data)) as ServerMessage;
       if (message.t === 'state') {
@@ -130,6 +132,14 @@ export class SocketHuman {
       if (this.voted !== key && pub.voteCandidateSeat !== priv.yourSeat) {
         this.voted = key;
         if (this.isAiSeat(pub.voteCandidateSeat)) this.send({ t: 'vote', targetSeat: pub.voteCandidateSeat });
+      }
+    }
+    if (pub.phase === 'blackout' && priv.role === 'infiltrator') {
+      const key = `${pub.dayNumber}|${pub.blackoutRound}`;
+      const target = living.find((player) => this.isAiSeat(player.seat));
+      if (target !== undefined && this.blackoutPick !== key) {
+        this.blackoutPick = key;
+        this.send({ t: 'blackout', targetSeat: target.seat });
       }
     }
   }

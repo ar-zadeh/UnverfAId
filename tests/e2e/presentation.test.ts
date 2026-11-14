@@ -77,8 +77,10 @@ describe.skipIf(!E2E_ENABLED)('presentation and accessibility in a real browser'
 
     // The identity card holds focus: Tab cycles inside it, Escape dismisses it.
     await page.waitFor('!document.getElementById("identity").hidden', { label: 'identity card' });
-    const inside = await tabOrder(player, 8);
-    for (const id of inside) expect(await page.eval<boolean>(`document.getElementById('identity').contains(document.activeElement)`), `focus left identity card at ${id}`).toBe(true);
+    for (let i = 0; i < 8; i += 1) {
+      await page.press('Tab');
+      expect(await page.eval<boolean>(`document.getElementById('identity').contains(document.activeElement)`), `focus left identity card on Tab ${i + 1}`).toBe(true);
+    }
     await page.press('Escape');
     await page.waitFor('document.getElementById("identity").hidden', { label: 'identity closed' });
     // HUD controls are reachable in order and named.
@@ -116,12 +118,12 @@ describe.skipIf(!E2E_ENABLED)('presentation and accessibility in a real browser'
       { width: 1920, height: 1080, dpr: 1, mobile: false },
     ];
     // On a phone the layout viewport grows to fit overflowing content, so the width must equal the device width.
-    let width = 360;
     const overflow = (): Promise<{ scroll: number; inner: number }> => page.eval('({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth })');
     for (const size of sizes) {
       await page.setViewport(size.width, size.height, size.dpr, size.mobile);
       await sleep(300);
       const landing = await overflow();
+      expect(landing.inner, `landing viewport at ${size.width}`).toBe(size.width);
       expect(landing.scroll, `landing at ${size.width}`).toBeLessThanOrEqual(landing.inner + 1);
     }
     await page.setViewport(360, 640, 2, true);
@@ -154,6 +156,7 @@ describe.skipIf(!E2E_ENABLED)('presentation and accessibility in a real browser'
       await page.setViewport(size.width, size.height, size.dpr, size.mobile);
       await sleep(500);
       const game = await overflow();
+      expect(game.inner, `game viewport at ${size.width}`).toBe(size.width);
       expect(game.scroll, `game at ${size.width}`).toBeLessThanOrEqual(game.inner + 1);
       const hud = await page.eval<{ gear: boolean; compose: boolean }>(`(() => {
         const inView = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.left >= -1 && r.right <= window.innerWidth + 1 && r.top >= -1 && r.bottom <= window.innerHeight + 1; };

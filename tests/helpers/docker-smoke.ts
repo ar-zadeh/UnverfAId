@@ -40,6 +40,7 @@ function request(method: string, path: string, headers: Record<string, string> =
       });
     });
     req.on('error', reject);
+    req.setTimeout(5_000, () => req.destroy(new Error(`HTTP request timed out: ${method} ${path}`)));
     req.end();
   });
 }
@@ -99,14 +100,16 @@ async function main(): Promise<void> {
       const ws = new WebSocket(`ws://${BASE.hostname.startsWith('[') ? BASE.hostname : BASE.hostname}:${BASE.port}/ws`, ticket === null ? ['aah-game'] : ['aah-game', `ticket.${ticket}`], {
         headers: { Origin: origin, ...(forwarded === undefined ? {} : { 'X-Forwarded-For': forwarded }) },
       });
+      const timer = setTimeout(() => { ws.terminate(); finish({ status: 0 }); }, 10_000);
+      const finish = (result: { status: number; ws?: WebSocket }): void => { clearTimeout(timer); resolve(result); };
       ws.once('open', () => {
-        resolve({ status: 101, ws });
+        finish({ status: 101, ws });
       });
       ws.once('unexpected-response', (_req, res) => {
         res.resume();
-        resolve({ status: res.statusCode ?? 0 });
+        finish({ status: res.statusCode ?? 0 });
       });
-      ws.once('error', () => undefined);
+      ws.once('error', () => finish({ status: 0 }));
     });
   const ticket = async (): Promise<string> => {
     const reply = await request('POST', '/api/auth/socket-ticket', authed({ 'Content-Length': '0' }));
@@ -179,11 +182,15 @@ async function main(): Promise<void> {
     if (held.ws !== undefined) {
       const seen = messages(held.ws);
       held.ws.send(JSON.stringify({ t: 'create', name: 'Hold' }));
-      await waitFor(() => seen.some((m) => m.t === 'welcome'), 'hold welcome');
+      if (!await waitFor(() => seen.some((m) => m.t === 'welcome'), 'hold welcome')) {
+        held.ws.terminate();
+        await clerk.close();
+        process.exit(1);
+      }
       held.ws.on('close', (code) => {
         fs.writeFileSync('/tmp/rv-close-code', String(code));
         process.stdout.write(`${JSON.stringify({ heldSocketClosedWith: code })}\n`);
-        process.exit(0);
+        process.exit(failed.length === 0 ? 0 : 1);
       });
       fs.writeFileSync('/tmp/rv-holding', '1');
       process.stdout.write('{"holding":true}\n');
@@ -194,4 +201,7 @@ async function main(): Promise<void> {
   process.exit(failed.length === 0 ? 0 : 1);
 }
 
-void main();
+void main().catch((error: unknown) => {
+  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+  process.exit(1);
+});

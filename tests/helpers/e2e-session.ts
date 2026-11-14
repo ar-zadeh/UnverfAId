@@ -5,8 +5,10 @@ import { Browser, findBrowser, Page, type RouteHandler } from './browser.js';
 import { haveOpenssl, startStack, type E2eIdentity, type E2eStack } from './e2e-stack.js';
 import { PlayerBot, type BotOptions, type TableKnowledge } from './player-bot.js';
 
-/** The browser suite is opt-in: AAH_E2E=1, a local Chrome or Edge, and openssl for the local TLS proxy. */
-export const E2E_ENABLED = process.env.AAH_E2E === '1' && findBrowser() !== null && haveOpenssl();
+/** Default runs opt out; an explicitly requested gate must fail if its tools are missing. */
+export const E2E_ENABLED = process.env.AAH_E2E === '1';
+if (E2E_ENABLED && findBrowser() === null) throw new Error('Browser gate requested: install Chrome or Edge, or set AAH_CHROME.');
+if (E2E_ENABLED && !haveOpenssl()) throw new Error('Browser gate requested: openssl is required for the local TLS proxy.');
 
 export interface OpenedPlayer {
   bot: PlayerBot;
@@ -38,8 +40,13 @@ export class Session {
 
   static async start(extraEnv: Record<string, string> = {}): Promise<Session> {
     const stack = await startStack(extraEnv);
-    const browser = await Browser.launch({ resolverRules: stack.resolverRules });
-    return new Session(stack, browser);
+    try {
+      const browser = await Browser.launch({ resolverRules: stack.resolverRules });
+      return new Session(stack, browser);
+    } catch (error) {
+      await stack.close();
+      throw error;
+    }
   }
 
   async player(label: string, table: TableKnowledge, options: PlayerOptions = {}): Promise<OpenedPlayer> {
@@ -68,12 +75,21 @@ export class Session {
   }
 
   async close(): Promise<void> {
-    const step = async (name: string, work: Promise<unknown>): Promise<void> => {
-      const timeout = new Promise<string>((resolve) => setTimeout(() => resolve('timeout'), 20_000));
-      if ((await Promise.race([work.then(() => 'ok').catch(() => 'error'), timeout])) === 'timeout') console.warn(`session close: ${name} did not finish in 20 s`);
-    };
-    await step('browser', this.browser.close());
-    await step('stack', this.stack.close());
+    const errors: unknown[] = [];
+    for (const [name, close] of [['browser', () => this.browser.close()], ['stack', () => this.stack.close()]] as const) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          close(),
+          new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error(`${name} cleanup timed out after 20 s`)), 20_000); }),
+        ]);
+      } catch (error) {
+        errors.push(error);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    if (errors.length > 0) throw new AggregateError(errors, 'Browser release session cleanup failed');
   }
 }
 

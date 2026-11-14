@@ -29,7 +29,7 @@ describe.skipIf(!E2E_ENABLED)('browser games against the real server', () => {
     expect(text).toMatch(/win/i);
     expect(code).toMatch(/^[A-Z]{4}$/);
     expect([...pat.bot.phases]).toEqual(expect.arrayContaining(['Roles', 'Day 1 · ice breaker', 'Day 1 · accusations', 'Game over']));
-    const audit = auditAll([pat]);
+    const audit = auditAll(session.players);
     expect(audit.states).toBeGreaterThan(20);
     expect(audit.gameOvers).toBe(1);
     expect(pat.page.pageErrors).toEqual([]);
@@ -67,11 +67,6 @@ describe.skipIf(!E2E_ENABLED)('browser games against the real server', () => {
     const background: Promise<void>[] = [];
     await playAll(active, 540_000, async () => {
       const phase = await phaseOf(beeSeat.bot);
-      if (phase === 'Day 1 · accusations' && !done.has('dbg')) {
-        done.add('dbg');
-        const snapshot = await beeSeat.bot.snap();
-        console.log('DBG day1 accusations', [...known.humanCodenames], snapshot.btns.map((b) => `${b.t}:${b.p}:${b.dis}`).join(' | '));
-      }
       if (phase === 'Day 1 · ice breaker' && iceStart === 0) iceStart = Date.now();
       const into = iceStart === 0 ? -1 : Date.now() - iceStart;
       if (into >= 2_000 && !done.has('reload')) {
@@ -141,7 +136,7 @@ describe.skipIf(!E2E_ENABLED)('browser games against the real server', () => {
       expect(lastLobby).toBeGreaterThan(lastOver);
     }
 
-    const audit = auditAll([host, beeSeat, cy]);
+    const audit = auditAll(session.players);
     expect(audit.gameOvers).toBe(3);
     expect(audit.states).toBeGreaterThan(100);
     // The status report vote passed with every hand raised and spent one of the two reports.

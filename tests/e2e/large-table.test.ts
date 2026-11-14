@@ -45,6 +45,7 @@ describe.skipIf(!E2E_ENABLED)('16-seat tables against the real server', () => {
     const bots = [host.bot, bee.bot, cy.bot];
     await playAll(() => bots, 1_000_000);
     for (const bot of bots) expect(bot.gameOver ?? '').toMatch(/win/i);
+    await Promise.all(sockets.map((human) => human.socket.waitFor(() => human.socket.of('game_over').length === 1, 'scripted player game over', 10_000)));
 
     const frames = host.page.serverMessages();
     const sizes = frames.filter((f) => f.t === 'state').map((f) => (f.pub as { players: unknown[] }).players.length);
@@ -53,49 +54,39 @@ describe.skipIf(!E2E_ENABLED)('16-seat tables against the real server', () => {
     const over = frames.find((f) => f.t === 'game_over') as { players: { role: string }[] } | undefined;
     expect(over?.players).toHaveLength(16);
 
-    const audit = auditAll([host, bee, cy]);
-    expect(audit.gameOvers).toBe(3);
+    const audit = auditAll(session.players, sockets);
+    expect(audit.gameOvers).toBe(15);
     for (const human of sockets) human.close();
     for (const player of [host, bee, cy]) expect(player.page.pageErrors).toEqual([]);
   }, 1_300_000);
 
-  it('mode humans: sixteen seats (one browser, three scripted humans, twelve AI) through Day 1 and a blackout, then End game', async () => {
-    const known = table(4);
+  it('mode humans: sixteen seats (one browser, six scripted humans, nine AI) play to a winner', async () => {
+    const known = table(7);
     const host = await session.player('Hana', known);
     const code = await host.bot.createTable();
+    await host.bot.configure({
+      side: 'humans', humans: 7, ai: 9, numbers: FAST_RULES,
+      checks: { challenges: false, startWithDay: false, enableGuardian: false, enableExaminer: false, icebreaker: false },
+    });
+    await sleep(800);
     const sockets: SocketHuman[] = [];
-    for (let i = 1; i <= 3; i += 1) {
+    for (let i = 1; i <= 6; i += 1) {
       const human = await SocketHuman.connect(session.stack, session.stack.addUser(`hum${i}`), known);
       await human.join(code);
       sockets.push(human);
     }
-    await host.bot.configure({ side: 'humans', humans: 4, ai: 12, numbers: FAST_RULES, checks: { challenges: false } });
-    await sleep(800);
     await host.bot.start();
     await host.bot.waitScreen('game');
 
-    const started = Date.now();
-    let blackoutSeen = false;
-    while (Date.now() - started < 900_000) {
-      await host.bot.act().catch(() => null);
-      const snap = await host.bot.snap();
-      if (snap.phase.startsWith('Blackout')) blackoutSeen = true;
-      if (blackoutSeen && snap.phase === 'Lights on') break;
-      if (snap.gameover) break;
-      await sleep(150);
-    }
-    expect(blackoutSeen, `phases: ${[...host.bot.phases].join(' | ')}`).toBe(true);
+    await playAll(() => [host.bot], 900_000);
+    expect(host.bot.gameOver ?? '').toMatch(/win/i);
+    await Promise.all(sockets.map((human) => human.socket.waitFor(() => human.socket.of('game_over').length === 1, 'scripted player game over', 10_000)));
+    expect([...host.bot.phases].some((phase) => phase.startsWith('Blackout'))).toBe(true);
     await screenshot(host.page, 'table16-mode-humans');
-    expect(host.bot.log.some((line) => /blackout order/.test(line)), host.bot.log.join(' / ')).toBe(true);
-
-    while ((await host.bot.snap()).identity) await host.bot.act();
-    await host.page.click('#game-settings');
-    await host.page.waitFor('document.querySelector("#settings-dialog[open]")', { label: 'settings' });
-    await host.page.click('#end-game');
-    await host.page.click('#confirm-end-game');
-    await host.bot.waitScreen('lobby');
-    const audit = auditAll([host]);
-    expect(audit.gameOvers).toBe(0);
+    const final = host.page.serverMessages().find((frame) => frame.t === 'game_over') as { players: unknown[] } | undefined;
+    expect(final?.players).toHaveLength(16);
+    const audit = auditAll(session.players, sockets);
+    expect(audit.gameOvers).toBe(7);
     expect(audit.states).toBeGreaterThan(50);
     for (const human of sockets) human.close();
     expect(host.page.pageErrors).toEqual([]);

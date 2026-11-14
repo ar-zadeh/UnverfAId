@@ -1,23 +1,31 @@
 # Release verification (08)
 
-Local verification of the integrated game on 2026-11-14. Everything below ran on this machine against local
-fakes: dummy keys, a fake Clerk, a fake model provider, a self-signed local TLS front, and no live service,
-email, or deploy. "Passed" means the command named here exited 0 on the final code. Section 3 lists what
-has **not** been verified.
+Local verification of the integrated game on November 14, 2026. Game checks use
+dummy keys, a fake Clerk, a fake model provider, and a self-signed local TLS
+front. No live account service, email, paid provider, or deployment is verified.
+The results distinguish the original 08 evidence from the follow-up audit.
+Section 3 lists the remaining external checks.
 
 ## 1. What passed, and how to repeat it
 
 | Gate | Command | Result |
 | --- | --- | --- |
 | Typecheck | `npm run typecheck` | exit 0 (shared, client, server) |
-| Default suite | `npm test` | 172 files passed, 4 skipped (the browser suite); 4636 tests passed, 14 skipped (11 browser, 3 Windows-only signal tests); exit 0 |
+| Default suite, follow-up audit | `node node_modules/vitest/vitest.mjs run --maxWorkers=4` | 174 files passed, 4 skipped (browser suite); 4649 tests passed, 14 skipped (11 browser, 3 POSIX signal tests unavailable on Windows); exit 0 |
 | Build | `npm run build` | exit 0 |
-| Browser suite | `$env:AAH_E2E='1'; npx vitest run tests/e2e --no-file-parallelism` | 11 tests passed (games 2, 16-seat 2, presentation 5, recovery 2). Needs Chrome or Edge and `openssl`. Chrome 157, headless, software GL (SwiftShader) |
+| Browser suite, follow-up audit | See the scoped command below; rerun only `tests/e2e/large-table.test.ts` after a fixture repair | 11 scenarios passed: 9 in games/presentation/recovery, then 2 in the corrected 16-seat file. Both 16-seat modes reached a winner. Chrome 157, headless, software GL (SwiftShader) |
 | Live-provider path, real server process | in `npm test` (`tests/process/release-live-provider.test.ts`) | 3 tests passed |
-| Docker package | `docker build --build-arg VITE_CLERK_PUBLISHABLE_KEY=<public key> -t aah-release-verify:1 .` then `scripts/verify-image.sh` (Linux or WSL) | build exit 0; 0 failed checks (image 336 MB: node_modules 25 MB, dist 81 MB, src 0.7 MB) |
-| No outside network | clean copy of the repo (no `.env`) built into a Node 24 image, then `docker run --network none <image> npx vitest run` | only `lo` present, `example.com` and `1.1.1.1` unreachable; 172 files passed, 4639 tests passed, 11 skipped (browser suite), exit 0. This run also executed the Linux-only SIGTERM/SIGINT shutdown tests |
+| Docker package, original 08 evidence | `docker build --build-arg VITE_CLERK_PUBLISHABLE_KEY=<public key> -t aah-release-verify:1 .` then `scripts/verify-image.sh` (Linux or WSL) | build exit 0; 0 failed checks (image 336 MB: node_modules 25 MB, dist 81 MB, src 0.7 MB). Image inputs are unchanged by the follow-up audit; see the smoke-harness limitation below |
+| No outside network, original 08 evidence | clean copy of the repo (no `.env`) built into a Node 24 image, then `docker run --network none <image> npx vitest run` | only `lo` present, `example.com` and `1.1.1.1` unreachable; 172 files passed, 4639 tests passed, 11 skipped (browser suite), exit 0. Includes the Linux SIGTERM/SIGINT checks; the 13 new follow-up regression tests were not in that run |
 
 The browser suite is opt-in (`AAH_E2E=1`) so `npm test` stays fast and does not need a browser.
+An explicit browser run fails when Chrome/Edge or `openssl` is missing. In
+PowerShell, scope the opt-in variable to one child command so later default
+test runs do not inherit it:
+
+```powershell
+cmd /d /c "set AAH_E2E=1&& node node_modules/vitest/vitest.mjs run tests/e2e --no-file-parallelism"
+```
 
 ### Browser scenarios (real controls, real production server process, mock AI, fake Clerk)
 
@@ -28,14 +36,21 @@ The browser suite is opt-in (`AAH_E2E=1`) so `npm test` stays fast and does not 
   over, **Play again** back to the lobby with the settings kept, a second game, and the host's **End game**
   (everyone in the lobby, no `game_over` frame, no role shown).
 - **16 seats, mode `ai`**: 3 browsers + 12 scripted socket humans + 1 AI, complete game, 16 players in every frame.
-- **16 seats, mode `humans`**: 1 browser + 3 scripted humans + 12 AI, played through Day 1 and a blackout
-  (the human Mastermind erased someone), then End game. **Not played to a winner** (see section 3).
+- **16 seats, mode `humans`**: the original 1-browser/3-scripted-human/12-AI
+  scenario reached the first blackout and ended through End game. Its
+  replacement uses 1 browser, 6 scripted humans, and 9 AI, with an opening
+  blackout and powers disabled. It reached a winner and disclosed all 16
+  players; all 7 human recipients passed the secrecy audit. The 16-seat mode
+  `ai` run likewise finished, with all 15 human recipients audited.
 - **Server restart** (process killed, then started again): both players were told, returned to the menu with a
   reason, and opened a new table without reloading. **Access revoked** by the owner while seated: that page
   locks behind "Access declined" and the other table is unaffected.
-- **Secrecy**: every browser's received frames were audited in all games: no `revealedRole` before game over, no
-  Infiltrator-only or Examiner-only fields for other roles, no other player's reconnect token. The same audit
-  counts the frames it read, and game-over frames (positive control) do contain the roles.
+- **Secrecy**: the follow-up checks strict wire shapes, premature roles/winner/
+  final-player data, private role and phase gates, ordered final disclosure,
+  and foreign reconnect tokens. Every browser page participates, including
+  displaced and closed tabs. The 16-seat fixtures also audit scripted humans.
+  Deliberately leaked frames fail the regression controls; authorized frames
+  pass. The role/phase matrix remains in the contract tests.
 - **Screening failure**: with the provider returning 500 for screening, the human's message is blocked (`text`
   null, `blocked` true), the text appears in no frame, and the table still moves from the ice breaker to
   accusations. The same table with working screening reveals the text (positive control).
@@ -55,7 +70,7 @@ The browser suite is opt-in (`AAH_E2E=1`) so `npm test` stays fast and does not 
   (muting or zero volume disables Test sound).
 - **Missing media**: with every model, texture and sound answering 404, the game still plays through the first
   day without a page error.
-- **Docker** (`scripts/verify-image.sh`: 23 script checks plus 27 + 26 in-container smoke checks over IPv4 and IPv6): runs as `node`; no `.env`, tests, `build/`, `.git`, `.kiro`,
+- **Docker, original 08 run** (previous smoke harness: 23 script checks plus 27 + 26 in-container checks over IPv4 and IPv6): runs as `node`; no `.env`, tests, `build/`, `.git`, `.kiro`,
   recordings, maps or keys in the image (a planted `.env` is found, so the search is not vacuous); 16 character
   models, textures, licences and credits served; unknown media/API paths are JSON 404, not the shell; health
   and readiness 200; Docker health turns healthy with `BIND_HOST` unset (IPv4) **and** `BIND_HOST=::`; the health
@@ -73,6 +88,38 @@ The browser suite is opt-in (`AAH_E2E=1`) so `npm test` stays fast and does not 
    because its text is hidden on narrow screens.
 2. **`tests/process/vitest-filters.test.ts`** failed under Linux because a child vitest coloured its report;
    the test now strips colour codes. Found by the no-network Linux run.
+
+### Follow-up repairs and evidence
+
+The follow-up changes release tooling and tests. It changes no game rules,
+runtime image inputs, dependencies, or protected assets.
+
+- Explicit browser opt-in fails on missing tools instead of reporting skipped
+  tests as a successful release gate. Cleanup failures propagate, and cleanup
+  timeouts are cleared after successful shutdown.
+- The secrecy audit validates strict schemas, final-disclosure ordering, and
+  private role/phase gates. It checks all participating pages and scripted
+  recipients. Thirteen regression tests cover deliberate leaks and missing
+  browser prerequisites.
+- Keyboard focus is checked after each Tab press. Viewport checks compare the
+  browser's layout width to the requested device width at every tested size.
+- Docker smoke runs use unique container names, record created container IDs,
+  remove only those IDs, and publish a randomly allocated loopback port.
+  Setup failures exit nonzero; HTTP and socket probes have deadlines, and a
+  held socket must receive a welcome before it counts as seated. Bash syntax
+  and missing-daemon/image failure probes pass with a fake Docker executable;
+  those probes create or delete no real containers.
+- The first default-suite run overlapped software-rendered browser games and
+  hit the existing 180-second DOM integration timeout. After the browser run
+  ended, the unchanged suite passed in 120.43 seconds, including that test.
+- The 16-seat rerun passed both games in 508.58 seconds. It configures the room
+  before joining extra players and counts only human socket recipients when
+  checking final events. Other browser scenarios passed before this focused
+  fixture rerun; this is not a claim of one clean combined browser run.
+- Fresh Docker verification is pending: a network-disabled build lacked
+  cached npm packages, then the shared daemon became unavailable. No daemon
+  or existing container was restarted or removed. The original image and
+  offline-run evidence above are retained as prior evidence, not fresh runs.
 
 ### Observations that are not defects
 
@@ -103,7 +150,7 @@ The browser suite is opt-in (`AAH_E2E=1`) so `npm test` stays fast and does not 
 | **TLS reverse proxy** | A Node TLS front (self-signed, loopback) stood in for nginx/Caddy. | Deploy behind the real proxy using `DEPLOYMENT.md`. Check `curl -I https://<host>/ready`, a WSS upgrade from a browser, an idle socket surviving more than 30 s, `X-Forwarded-For` accounting with `TRUSTED_PROXIES` set to the proxy's address as the container sees it, and `docker stop -t 15`. |
 | **Target devices** | Phones were emulated (viewport, DPR, mobile flag), not real. | On a real iPhone/Safari and Android/Chrome: touch every control, check the keyboard does not hide the message box, audio unlocks on first tap, and 16-seat frame rate is acceptable on the weakest device you support. |
 | **Hosting platform** | Only local Docker was used. | Run the image on the selected host with a single replica, confirm the platform's health probe uses `/ready`, restart it, and confirm players return to the menu. Keep one replica (D-08). |
-| **Mode `humans`, 16 seats, to a winner** | Played to the first blackout only; eight or more further days would be needed to reach parity, which is long in real time. | `$env:AAH_E2E='1'; npx vitest run tests/e2e/large-table.test.ts` after replacing the End game step with `playAll` and a long timeout, or play it by hand. |
+| **Revised Docker smoke harness** | Failure paths and syntax pass; a fresh image/harness run was blocked by an unavailable shared daemon. Runtime image inputs are unchanged. | When Docker is available, rebuild with dummy settings and run `scripts/verify-image.sh`. Do not restart shared services or remove unrelated resources. |
 | **Audible audio and recordings** | Tests check gating, controls and no errors, not what is heard. Recording licences are listed in `voice-credits.txt` and served, but not legally reviewed here. | Listen to menu music, elimination cues and the plea/scream sequence on a real device, and review the credits file. |
 
 Commands for the Docker checks from PowerShell on this machine:

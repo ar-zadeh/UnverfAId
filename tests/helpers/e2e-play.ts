@@ -6,6 +6,7 @@ import { expect } from 'vitest';
 import type { Page } from './browser.js';
 import type { OpenedPlayer } from './e2e-session.js';
 import type { PlayerBot } from './player-bot.js';
+import type { SocketHuman } from './socket-human.js';
 import { auditFrames, tokensIn } from './secrecy.js';
 
 export const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -33,14 +34,19 @@ export async function playAll(bots: () => PlayerBot[], timeoutMs: number, onTick
   }
 }
 
-export function auditAll(players: OpenedPlayer[]): { states: number; gameOvers: number } {
-  const tokens = players.map((p) => tokensIn(p.page.serverMessages()));
+export function auditAll(players: OpenedPlayer[], sockets: readonly SocketHuman[] = []): { states: number; gameOvers: number } {
+  const sources = [
+    ...players.map((player) => ({ owner: player.identity.userId, name: player.bot.name, frames: player.page.serverMessages() })),
+    ...sockets.map((human) => ({ owner: human.identity.userId, name: human.name, frames: human.socket.raw.map((raw) => JSON.parse(raw) as Record<string, unknown>) })),
+  ];
+  const tokens = sources.map((source) => tokensIn(source.frames));
   let states = 0;
   let gameOvers = 0;
-  players.forEach((player, index) => {
-    const foreign = tokens.filter((_, other) => other !== index).flat().filter((token) => !tokens[index]?.includes(token));
-    const audit = auditFrames(player.page.serverMessages(), foreign);
-    expect(audit.violations, `${player.bot.name} secrecy`).toEqual([]);
+  sources.forEach((source) => {
+    // Tabs of the same account may legitimately receive the same reclaim token.
+    const foreign = tokens.filter((_, other) => sources[other]?.owner !== source.owner).flat();
+    const audit = auditFrames(source.frames, foreign);
+    expect(audit.violations, `${source.name} secrecy`).toEqual([]);
     states += audit.states;
     gameOvers += audit.gameOvers;
   });
