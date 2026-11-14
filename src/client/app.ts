@@ -24,7 +24,7 @@ import { Mechanics, durationText } from './mechanics.js';
 import { MainMenu } from './menu.js';
 import type { NetHandlers, NetStatus } from './net.js';
 import type { SafeStorage, Timers } from './platform.js';
-import { PreferenceStore } from './preferences.js';
+import { PreferenceStore, type Preferences } from './preferences.js';
 import { accusationLines, litSeat } from './scene/lighting.js';
 import { TableView } from './scene/table2d.js';
 import type { SceneView } from './scene/types.js';
@@ -59,6 +59,10 @@ export interface SceneOptions {
   onPick(seat: number): void;
   timers: Timers;
   firstPerson: boolean;
+  /** Live preferences, read every frame by the 3D scene. */
+  preferences(): Readonly<Pick<Preferences, 'crt' | 'reducedMotion'>>;
+  /** The GPU context was lost for good: the App swaps in the flat table and restores the view. */
+  onFailure?(): void;
 }
 
 export interface AppDeps {
@@ -273,15 +277,16 @@ export class App {
       onPick: (seat) => this.onPick(seat),
       timers: this.deps.timers,
       firstPerson: this.prefs.get().firstPerson,
+      preferences: () => this.prefs.get(),
+      onFailure: () => this.recoverScene(),
     };
     const sceneHost = byId(doc, 'scene');
     this.scene = this.deps.createScene?.(sceneHost, sceneOptions) ?? new TableView(sceneHost, sceneOptions);
-    const scene = this.scene;
     const guide = new TourGuide(
       doc,
       this.coach,
       () => (this.pub !== null && this.priv !== null ? { pub: this.pub, priv: this.priv } : null),
-      (seat) => scene.screenRectOf(seat),
+      (seat) => this.scene?.screenRectOf(seat) ?? null,
     );
     this.hud = new Hud(
       doc,
@@ -302,14 +307,14 @@ export class App {
         onGrant: (seat) => this.send({ t: 'grant', seat }),
         onAgain: () => this.send({ t: 'again' }),
         onMainMenu: () => this.returnToMainMenu(),
-        onAutoCamera: (on) => scene.setAutoCamera(on),
-        firstPerson: scene.firstPerson,
+        onAutoCamera: (on) => this.scene?.setAutoCamera(on),
+        firstPerson: this.scene.firstPerson,
         onFirstPerson: (on, persist) => {
-          scene.setFirstPerson(on);
+          this.scene?.setFirstPerson(on);
           if (persist) this.prefs.save({ firstPerson: on });
         },
         onFindMe: () => {
-          if (!scene.focusSelf(6_000)) this.hud?.toast('You are not seated at this table.', 'warn');
+          if (this.scene?.focusSelf(6_000) !== true) this.hud?.toast('You are not seated at this table.', 'warn');
         },
         onHelp: () => this.tutorial.open(),
         onSettings: () => this.menu.openSettings(),
@@ -320,6 +325,59 @@ export class App {
       },
       guide,
     );
+  }
+
+  /**
+   * The GPU context was lost for good. The flat table takes the 3D view's place and the current snapshot
+   * is restored on it without replaying any effect, so the game stays playable.
+   */
+  private recoverScene(): void {
+    const old = this.scene;
+    if (old === null) return;
+    old.dispose();
+    const host = byId(this.doc, 'scene');
+    host.replaceChildren();
+    this.scene = new TableView(host, {
+      onPick: (seat) => this.onPick(seat),
+      timers: this.deps.timers,
+      firstPerson: this.prefs.get().firstPerson,
+    });
+    this.hud?.toast('The 3D view stopped. Showing the flat table instead.', 'warn');
+    this.restoreScene();
+  }
+
+  /** Re-applies the latest snapshot to a fresh view. Never replays an elimination. */
+  private restoreScene(): void {
+    const scene = this.scene;
+    const pub = this.pub;
+    const priv = this.priv;
+    if (scene === null || pub === null || priv === null || pub.phase === 'lobby') return;
+    const side = pub.config.infiltratorSide;
+    scene.setPlayers(pub.players, priv.yourSeat, [], side);
+    scene.setPhase(pub.phase, side, litSeat(pub.phase, pub.currentSpeakerSeat, pub.suspects));
+    scene.setSelectable(seatsSelectable(pub, priv));
+    scene.setFirstPerson(this.prefs.get().firstPerson);
+    const speaking = pub.phase === 'day_discussion' || pub.phase === 'day_trial';
+    scene.setTyping(speaking ? pub.currentSpeakerSeat : null);
+    if (pub.lastReveal !== null) this.showReveal(pub.lastReveal);
+    this.handsKey = '';
+    this.disclosureKey = '';
+    this.renderRings();
+    this.renderHands();
+    this.renderDisclosures();
+    this.renderFinalResults();
+  }
+
+  /** The page is going away: release the scene, the audio graph, and every listener they hold. */
+  dispose(): void {
+    this.scene?.dispose();
+    this.scene = null;
+    this.audio.dispose();
+  }
+
+  /** Test and browser-check seam: the live table view. */
+  sceneView(): SceneView | null {
+    return this.scene;
   }
 
   private isCovered(): boolean {

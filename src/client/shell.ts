@@ -4,6 +4,7 @@
 // until the account is approved (section 3.1). Constraint attributes come from CONFIG_LIMITS.
 
 import { CONFIG_LIMITS, DEFAULT_CONFIG } from '../shared/protocol.js';
+import { baseUrl } from './env.js';
 
 export const SHELL_ROOT_ID = 'app';
 
@@ -119,6 +120,9 @@ const SETTINGS_HTML =
   '<span class="volume"><input type="range" id="settings-volume" min="0" max="100" step="1" value="65"><output id="settings-volume-value" for="settings-volume">65%</output>' +
   '<button type="button" id="settings-test" class="small">Test sound</button></span></div>' +
   '<p id="settings-test-status" class="muted" role="status"></p>' +
+  `<p class="setting-credits"><a id="settings-credits" href="${baseUrl()}voice-credits.txt" target="_blank" rel="noopener">Audio credits</a> · ` +
+  `<a href="${baseUrl()}models/realistic/LICENSE.txt" target="_blank" rel="noopener">Character model licence</a> · ` +
+  `<a href="${baseUrl()}textures/bunker/LICENSE.txt" target="_blank" rel="noopener">Texture sources</a></p>` +
   '<div class="setting-row"><label for="settings-reveal"><b>Keep the menu lit</b><span>Show every option without searching.</span></label><input type="checkbox" id="settings-reveal"></div>' +
   '<div class="setting-row"><label for="settings-motion"><b>Reduce motion</b><span>Still atmosphere and instant eliminations.</span></label><input type="checkbox" id="settings-motion"></div>' +
   '<div class="setting-row"><label for="settings-crt"><b>CRT screen</b><span>Scanlines, chunky pixels and a soft glow. Turn off for a sharper picture.</span></label><input type="checkbox" id="settings-crt"></div>' +

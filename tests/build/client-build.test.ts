@@ -1,8 +1,11 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../../src/server/app.js';
 import { SECRET_VARIABLE_NAMES, makeSentinel } from '../helpers/env.js';
+import { inject } from '../helpers/inject.js';
 import { spawnCommand, type SpawnResult } from '../helpers/process.js';
 import { useProjectFixtures, type ProjectFixture } from '../helpers/project-fixture.js';
 import { useTmpDir } from '../helpers/tmp.js';
@@ -20,21 +23,6 @@ const CONTRAST_NAME = 'VITE_CLERK_PUBLISHABLE_KEY';
 
 /** Helper function names from tests/helpers/ that must never reach the client bundle (FND-SEC-06). */
 const TEST_HELPER_NAMES = ['makeSentinel', 'cleanChildEnv', 'useTmpDir', 'useProjectFixtures'];
-
-/** Name fragments that must not appear in any output file name (FND-SHELL-05, FND-ASSET-05). */
-const FORBIDDEN_NAME_FRAGMENTS = [
-  'mark',
-  'menu-room',
-  'table',
-  '.svg',
-  '.png',
-  '.jpg',
-  '.glb',
-  '.mp3',
-  '.wav',
-  'voice-credits',
-  'license',
-];
 
 const makeTmp = useTmpDir();
 const newFixture = useProjectFixtures();
@@ -224,7 +212,7 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
   );
 
   it(
-    'FND-SHELL-05, FND-ASSET-05, FND-SEC-06: the output holds only index.html, one CSS file and the main.ts JavaScript graph',
+    'FND-SHELL-05, FND-ASSET-05, FND-SEC-06: a clean checkout without restored assets builds index.html, one CSS file and the main.ts JavaScript graph',
     async () => {
       const fixture = newFixture();
       const outDir = path.join(makeTmp(), 'out');
@@ -248,30 +236,22 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
       expect(jsFiles.length).toBeGreaterThan(0);
       expect(cssFiles).toHaveLength(1);
 
-      for (const file of files) {
-        const lower = file.toLowerCase();
-        for (const fragment of FORBIDDEN_NAME_FRAGMENTS) {
-          expect(lower.includes(fragment), `${file} contains ${fragment}`).toBe(false);
-        }
-      }
-
-      // Every URL that index.html references resolves to an output file, and the referenced
-      // scripts and styles are exactly the emitted .js and .css files.
+      // Every URL that index.html references resolves to an output file and the referenced scripts and
+      // styles are exactly the emitted .js and .css files. The favicon is the one supplied asset the
+      // page names: without the restored assets it stays unresolved and the browser shows no icon.
       const html = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
       expect(html).toContain('<div id="app">');
-      const references = [...html.matchAll(/\b(?:src|href)\s*=\s*(["'])(.*?)\1/g)].map(
-        (match) => match[2] ?? '',
-      );
-      const resolved = references.map((ref) => {
-        expect(/^[a-z]+:/i.test(ref) || ref.startsWith('//'), `external reference ${ref}`).toBe(false);
-        const clean = ref.split(/[?#]/)[0] ?? '';
-        const relative = clean.replace(/^\.?\//, '');
-        expect(files, `unresolved reference ${ref}`).toContain(relative);
-        return relative;
-      });
-      const referencedAssets = resolved
-        .filter((file) => file.endsWith('.js') || file.endsWith('.css'))
-        .sort();
+      const references = [...html.matchAll(/\b(?:src|href)\s*=\s*(["'])(.*?)\1/g)].map((match) => match[2] ?? '');
+      const resolved = references
+        .filter((ref) => !ref.endsWith('/mark.svg'))
+        .map((ref) => {
+          expect(/^[a-z]+:/i.test(ref) || ref.startsWith('//'), `external reference ${ref}`).toBe(false);
+          const clean = ref.split(/[?#]/)[0] ?? '';
+          const relative = clean.replace(/^\.?\//, '');
+          expect(files, `unresolved reference ${ref}`).toContain(relative);
+          return relative;
+        });
+      const referencedAssets = resolved.filter((file) => file.endsWith('.js') || file.endsWith('.css')).sort();
       expect(referencedAssets).toEqual([...jsFiles, ...cssFiles].sort());
 
       // The bundle is the main.ts graph (contrast: the heading text is present), and it carries no test code.
@@ -286,6 +266,77 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
     TEST_TIMEOUT_MS,
   );
 
+  it(
+    'Q-16, Q-17: a build with the restored assets packages exactly the runtime manifest, served with the credits, and nothing else',
+    async () => {
+      const fixture = newFixture({ assets: true });
+      const outDir = path.join(makeTmp(), 'out');
+      const result = await runBuild(fixture, outDir);
+      expect(result.timedOut, describeResult(result)).toBe(false);
+      expect(result.code, describeResult(result)).toBe(0);
+      const files = listFiles(outDir);
+
+      // Every supplied public file is served byte for byte, and its listed hash matches.
+      const sums = fs.readFileSync(path.join(BUILD_DIR, 'assets', 'SHA256SUMS.txt'), 'utf8').split('\n');
+      const publicEntries = sums.map((line) => /^([0-9a-f]{64}) [ *](runtime\/public\/.+?)\r?$/.exec(line)).filter((m): m is RegExpExecArray => m !== null);
+      expect(publicEntries.length).toBe(16 + 9 + 3);
+      for (const entry of publicEntries) {
+        const relative = (entry[2] as string).replace('runtime/public/', '');
+        expect(files, relative).toContain(relative);
+        const digest = createHash('sha256').update(fs.readFileSync(path.join(outDir, relative))).digest('hex');
+        expect(digest, relative).toBe(entry[1]);
+      }
+      expect(files.filter((f) => f.endsWith('.glb'))).toHaveLength(16);
+      expect(files).toContain('voice-credits.txt');
+      expect(files).toContain('models/realistic/LICENSE.txt');
+      expect(files).toContain('textures/bunker/LICENSE.txt');
+
+      // The recordings the code plays are bundled once each; the alternates and sources are not shipped.
+      const audio = files.filter((f) => /\.(mp3|wav)$/.test(f));
+      expect(audio.map((f) => f.replace(/-[\w-]{8}\.(mp3|wav)$/, '.$1')).sort()).toEqual(
+        [
+          'assets/freesound_community-girl_scream-6465.mp3',
+          'assets/freesound_community-male-voice-screaming-loudly-6147.mp3',
+          'assets/hatch-opening.wav',
+          'assets/menu-horror-thriller.mp3',
+          'assets/night-electrocution.mp3',
+          'assets/night-gunshot.mp3',
+          'assets/plead-female.mp3',
+          'assets/plead-male.mp3',
+        ].sort(),
+      );
+      for (const file of files) {
+        const lower = file.toLowerCase();
+        for (const fragment of ['fall-scream-', 'tanweraman', 'menu-room.svg', 'table.svg', '-source.txt', '.blend', '.py', 'reference/', 'pipeline/', '.map']) {
+          expect(lower.includes(fragment), `${file} contains ${fragment}`).toBe(false);
+        }
+      }
+      expect(files.some((f) => /^assets\/mark-.+\.svg$/.test(f))).toBe(true);
+      expect(files.some((f) => /^assets\/menu-room-.+\.png$/.test(f))).toBe(true);
+
+      // The page's icon resolves, and the production server serves a model, a texture, and the credits.
+      const html = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
+      const icon = /rel="icon"[^>]*href="(?:\.\/|\/)(assets\/mark-[^"]+\.svg)"/.exec(html);
+      expect(icon?.[1], html).toBeDefined();
+      const app = createApp({ mode: 'production', clientDir: outDir, isStopping: () => false });
+      for (const [url, type] of [
+        ['/models/realistic/male-characters/Business_Male_01.glb?v=2', /gltf-binary|octet-stream/],
+        ['/textures/bunker/concrete_wall_006_diff.jpg', /image\/jpeg/],
+        ['/voice-credits.txt', /text\/plain/],
+        [`/${icon?.[1] ?? ''}`, /image\/svg/],
+      ] as const) {
+        const response = await inject(app, { method: 'GET', url });
+        expect(response.statusCode, url).toBe(200);
+        expect(String(response.headers['content-type']), url).toMatch(type);
+      }
+      expect((await inject(app, { method: 'GET', url: '/models/realistic/male-characters/Missing.glb' })).statusCode).toBe(404);
+
+      // Production budget: the realistic cast is about 75 MB; the whole package stays well under 120 MB.
+      const total = files.reduce((sum, f) => sum + fs.statSync(path.join(outDir, f)).size, 0);
+      expect(total).toBeLessThan(120 * 1024 * 1024);
+    },
+    TEST_TIMEOUT_MS,
+  );
   it(
     'FND-SCRIPT-05: the guard for this file leaves build/ and dist/client unchanged',
     () => {

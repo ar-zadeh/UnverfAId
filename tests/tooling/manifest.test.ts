@@ -9,11 +9,12 @@ type JsonObject = Record<string, unknown>;
 
 const PROJECT_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
-const RUNTIME_DEPENDENCIES = ['dotenv', 'express', 'ws', 'zod'];
+const RUNTIME_DEPENDENCIES = ['dotenv', 'express', 'three', 'ws', 'zod'];
 
 const DEV_DEPENDENCIES = [
   '@types/express',
   '@types/node',
+  '@types/three',
   '@types/ws',
   'concurrently',
   'fast-check',
@@ -47,9 +48,6 @@ const FORBIDDEN_PACKAGES = [
   '@langchain/*',
   'ollama',
   'replicate',
-  // FND-OD-06: Three.js is planned but not installed. @types/three is its typings.
-  'three',
-  '@types/three',
 ];
 
 const DEPENDENCY_FIELDS = [
@@ -229,15 +227,15 @@ describe('FND-DEPS-01: module type and Node engine range', () => {
   });
 });
 
-describe('FND-DEPS-02: runtime dependencies are exactly four packages', () => {
-  it('lists exactly express, ws, zod, and dotenv in dependencies, none in devDependencies', () => {
+describe('FND-DEPS-02: runtime dependencies are exactly five packages (Three.js joined in 06-scene-and-audio)', () => {
+  it('lists exactly express, ws, zod, dotenv, and three in dependencies, none in devDependencies', () => {
     expect(runtimeProblems(manifest)).toEqual([]);
   });
 
   it('flags an extra runtime package, a missing one, and a runtime package moved into devDependencies (contrast)', () => {
     const extra = structuredClone(manifest);
     (extra.dependencies as JsonObject).lodash = '^4.17.21';
-    expect(runtimeProblems(extra)).toContain('dependencies is [dotenv, express, lodash, ws, zod], expected [dotenv, express, ws, zod]');
+    expect(runtimeProblems(extra)).toContain('dependencies is [dotenv, express, lodash, three, ws, zod], expected [dotenv, express, three, ws, zod]');
 
     const missing = structuredClone(manifest);
     delete (missing.dependencies as JsonObject).dotenv;
@@ -251,7 +249,7 @@ describe('FND-DEPS-02: runtime dependencies are exactly four packages', () => {
 });
 
 describe('FND-DEPS-03: development dependencies', () => {
-  it('lists all eleven development packages in devDependencies and none in dependencies', () => {
+  it('lists all twelve development packages in devDependencies and none in dependencies', () => {
     expect(devProblems(manifest)).toEqual([]);
   });
 
@@ -267,8 +265,18 @@ describe('FND-DEPS-03: development dependencies', () => {
 });
 
 describe('FND-DEPS-07 and FND-OD-06: forbidden packages', () => {
-  it('has no Clerk, Resend, Redis, LLM provider, or Three.js package in any dependency field', () => {
+  it('has no Clerk, Resend, Redis, or LLM provider package in any dependency field', () => {
     expect(forbiddenProblems(manifest)).toEqual([]);
+  });
+
+  it('pins Three.js and its types to the r185 API family (resolved in 06-scene-and-audio)', () => {
+    const packages = (lock.packages ?? {}) as Record<string, JsonObject | undefined>;
+    const runtime = fieldMap(manifest, 'dependencies');
+    const dev = fieldMap(manifest, 'devDependencies');
+    expect(runtime.three).toMatch(/^\^0\.185\./);
+    expect(dev['@types/three']).toMatch(/^\^0\.185\./);
+    expect(String(packages['node_modules/three']?.version)).toMatch(/^0\.185\./);
+    expect(String(packages['node_modules/@types/three']?.version)).toMatch(/^0\.185\./);
   });
 
   it('flags forbidden names in every dependency field (contrast)', () => {
@@ -279,8 +287,6 @@ describe('FND-DEPS-07 and FND-OD-06: forbidden packages', () => {
       ['peerDependencies', 'openai'],
       ['dependencies', '@ai-sdk/openai'],
       ['devDependencies', '@anthropic-ai/sdk'],
-      ['dependencies', 'three'],
-      ['devDependencies', '@types/three'],
     ];
     for (const [field, name] of planted) {
       const copy = structuredClone(manifest);

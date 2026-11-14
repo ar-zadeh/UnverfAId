@@ -290,8 +290,12 @@ export function restoreAssets({ sourceRoot, destRoot }) {
   }
 
   // 2. Copy: only the files listed under the two runtime folders are read.
-  for (const relPath of selected.keys()) {
+  // A destination file that already matches its listed hash is left alone, so a repeat run is cheap.
+  for (const [relPath, digest] of selected) {
     const target = toOsPath(dest, mapDestination(relPath));
+    if (sha256OrNull(target) === digest) {
+      continue;
+    }
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.copyFileSync(toOsPath(src, relPath), target);
   }
@@ -318,12 +322,16 @@ export function restoreAssets({ sourceRoot, destRoot }) {
 
 /**
  * @param {string[]} argv Arguments after the script name.
- * @returns {{ sourceRoot: string, destRoot: string }}
+ * @returns {{ sourceRoot: string, destRoot: string, ifNeeded: boolean }}
  */
 function parseArgs(argv) {
-  const options = { sourceRoot: DEFAULT_SOURCE_ROOT, destRoot: DEFAULT_DEST_ROOT };
+  const options = { sourceRoot: DEFAULT_SOURCE_ROOT, destRoot: DEFAULT_DEST_ROOT, ifNeeded: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] ?? '';
+    if (arg === '--if-needed') {
+      options.ifNeeded = true;
+      continue;
+    }
     const eq = arg.indexOf('=');
     const name = eq === -1 ? arg : arg.slice(0, eq);
     if (name !== '--source-root' && name !== '--dest-root') {
@@ -356,14 +364,22 @@ export function main(argv) {
     options = parseArgs(argv);
   } catch (error) {
     console.error(`Asset restore: ${error instanceof Error ? error.message : String(error)}`);
-    console.error('Usage: node scripts/restore-assets.mjs [--source-root <dir>] [--dest-root <dir>]');
+    console.error('Usage: node scripts/restore-assets.mjs [--if-needed] [--source-root <dir>] [--dest-root <dir>]');
     process.exitCode = 2;
+    return;
+  }
+
+  // --if-needed is for build scripts: without the asset source folder (a deployment that ships only the
+  // built output) there is nothing to restore, and the build uses whatever is already in place.
+  if (options.ifNeeded && !isRegularFile(path.join(path.resolve(options.sourceRoot), SUMS_FILE_NAME))) {
+    console.warn(`Asset restore skipped: ${options.sourceRoot} has no ${SUMS_FILE_NAME}. Building with the assets already in place.`);
+    process.exitCode = 0;
     return;
   }
 
   let report;
   try {
-    report = restoreAssets(options);
+    report = restoreAssets({ sourceRoot: options.sourceRoot, destRoot: options.destRoot });
   } catch (error) {
     console.error(`Asset restore failed: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;

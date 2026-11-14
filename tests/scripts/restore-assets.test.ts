@@ -183,6 +183,34 @@ describe('restore-assets', () => {
     expect(second.stdout.trim()).toBe(`Verified ${RUNTIME_COUNT} runtime asset files.`);
   });
 
+  it('06: --if-needed restores a clean checkout, leaves matching files alone, repairs a changed one, and skips quietly when the source folder is absent', async () => {
+    const tree = makeTree();
+    const run = (args: string[]): Promise<SpawnResult> => spawnCommand(process.execPath, [SCRIPT, '--if-needed', ...args]);
+    const first = await run(['--source-root', tree.src, '--dest-root', tree.dest]);
+    expect(first.code, first.stderr).toBe(0);
+    expect(first.stdout).toMatch(/Verified \d+ runtime asset files/);
+    const credits = path.join(tree.dest, 'public', 'voice-credits.txt');
+    const original = fs.readFileSync(credits);
+    const past = new Date('2020-01-01T00:00:00Z');
+    fs.utimesSync(credits, past, past);
+    const second = await run(['--source-root', tree.src, '--dest-root', tree.dest]);
+    expect(second.code, second.stderr).toBe(0);
+    expect(fs.statSync(credits).mtime.getTime()).toBe(past.getTime());
+    fs.writeFileSync(credits, 'changed');
+    const third = await run(['--source-root', tree.src, '--dest-root', tree.dest]);
+    expect(third.code, third.stderr).toBe(0);
+    expect(fs.readFileSync(credits).equals(original)).toBe(true);
+
+    // A deployment that ships only the built output has no asset source: nothing to do, and no failure.
+    const emptyRoot = path.join(newTmpDir(), 'nothing-here');
+    const skipped = await run(['--source-root', emptyRoot, '--dest-root', path.join(emptyRoot, 'out')]);
+    expect(skipped.code).toBe(0);
+    expect(skipped.stderr).toMatch(/skipped/i);
+    expect(fs.existsSync(path.join(emptyRoot, 'out'))).toBe(false);
+    // Without the flag the same situation still fails loudly.
+    const strict = await spawnCommand(process.execPath, [SCRIPT, '--source-root', emptyRoot, '--dest-root', path.join(emptyRoot, 'out')]);
+    expect(strict.code).not.toBe(0);
+  });
   it('FND-ASSET-07: the CLI exits non-zero, names a missing SHA256SUMS.txt, and copies nothing', async () => {
     const tree = makeTree();
     fs.rmSync(path.join(tree.src, 'SHA256SUMS.txt'));

@@ -8,6 +8,18 @@ import { PREFERENCES_KEY, defaultPreferences, parsePreferences } from '../../src
 import { MemoryStorage, mountHud } from '../helpers/hud.js';
 
 describe('preferences', () => {
+  it('06: Settings links the audio credits, the character model licence, and the texture sources', () => {
+    const h = mountHud();
+    const dialog = h.$('#settings-credits').closest('dialog, section, div') as HTMLElement;
+    const hrefs = [...dialog.querySelectorAll<HTMLAnchorElement>('.setting-credits a')].map((a) => a.getAttribute('href'));
+    expect(hrefs).toEqual(['/voice-credits.txt', '/models/realistic/LICENSE.txt', '/textures/bunker/LICENSE.txt']);
+    for (const link of dialog.querySelectorAll<HTMLAnchorElement>('.setting-credits a')) {
+      expect(link.target).toBe('_blank');
+      expect(link.rel).toContain('noopener');
+      expect((link.textContent ?? '').trim().length).toBeGreaterThan(5);
+    }
+  });
+
   it('validates each field on read and falls back per field; unparsable JSON gives the defaults', () => {
     expect(parsePreferences('{not json', true)).toEqual(defaultPreferences(true));
     expect(parsePreferences('[1,2]', false)).toEqual(defaultPreferences(false));

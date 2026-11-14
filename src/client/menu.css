@@ -1,5 +1,5 @@
-/* Landing room, dialogs, account strip (build/07 sections 14, 14.5). The landing picture arrives with
-   06-scene-and-audio's asset pipeline; until then the room is drawn with gradients only. */
+/* Landing room, dialogs, account strip (build/07 sections 14, 14.5). The supplied picture sits under the
+   gradients, which remain the whole room when the file is missing. */
 
 nav.account-controls {
   position: fixed; top: 20px; right: 7%; z-index: 60; display: flex; gap: 8px; align-items: center; font-size: 0.85em;
@@ -13,7 +13,7 @@ body:has(#game:not([hidden])) nav.account-controls { display: none; }
 }
 #landing[hidden] { display: none; }
 .room-art, .room-dust, .room-darkness, .room-beam, .room-vignette { position: absolute; inset: 0; pointer-events: none; }
-.room-art { background: radial-gradient(ellipse at 30% 65%, #24352b 0%, transparent 45%), radial-gradient(ellipse at 75% 35%, #2a2a3a 0%, transparent 40%), linear-gradient(#141a19, #0b0f0e); }
+.room-art { background: url('./assets/menu-room.png') center 60% / cover no-repeat, radial-gradient(ellipse at 30% 65%, #24352b 0%, transparent 45%), radial-gradient(ellipse at 75% 35%, #2a2a3a 0%, transparent 40%), linear-gradient(#141a19, #0b0f0e); }
 .room-dust {
   z-index: 1; opacity: 0.38; animation: room-drift 30s linear infinite alternate;
   background-image: radial-gradient(1px 1px at 20px 30px, #ded5b9, transparent), radial-gradient(1.5px 1.5px at 140px 90px, #ded5b9, transparent);

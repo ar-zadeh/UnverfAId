@@ -179,6 +179,7 @@ export function roomClient(room: RoomHarness, label: string, doc: Document, reco
               setLandingActive: () => undefined,
               setVisible: () => undefined,
               testSound: () => Promise.resolve('unavailable' as const),
+              dispose: () => undefined,
             }),
           }),
     },

@@ -21,6 +21,7 @@ function audioSpy(): { audio: GameAudio; calls: string[] } {
       setLandingActive: () => undefined,
       setVisible: () => undefined,
       testSound: () => Promise.resolve('unavailable'),
+      dispose: () => undefined,
     },
   };
 }

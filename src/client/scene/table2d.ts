@@ -324,6 +324,12 @@ export class TableView implements SceneView {
     this.caption.hidden = true;
   }
 
+  dispose(): void {
+    this.clear();
+    this.root.remove();
+    this.caption.remove();
+  }
+
   /** Test and guide helper: the seat element. */
   seatElement(seat: number): HTMLElement | null {
     return this.seats.get(seat) ?? null;

@@ -3,10 +3,12 @@
 // timers, and the animation-frame loop. `#app` stays hidden and inert until the gate approves.
 
 import { App } from './app.js';
+import { WebAudio, browserAudioEnvironment } from './audio.js';
 import { AccessGate } from './auth.js';
 import { ClerkIdentity } from './identity-clerk.js';
 import { createMembershipStore, NetClient, type SocketLike } from './net.js';
 import { SafeStorage, browserTimers } from './platform.js';
+import { createGameScene } from './scene/create.js';
 import { mountShell } from './shell.js';
 
 mountShell(document);
@@ -37,6 +39,8 @@ const app = new App({
   timers,
   storage,
   osReducedMotion: win.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
+  createScene: (host, options) => createGameScene(host, options),
+  createAudio: (prefs) => new WebAudio(prefs, browserAudioEnvironment(win)),
   createNet: (handlers) =>
     new NetClient(
       {
@@ -77,6 +81,14 @@ void gate.start();
 win.addEventListener('pointerdown', () => app.audio.unlock(), { passive: true });
 win.addEventListener('keydown', () => app.audio.unlock());
 document.addEventListener('visibilitychange', () => app.audio.setVisible(document.visibilityState === 'visible'));
+
+// Browser checks can read the scene's own counters with ?debug=scene. Nothing secret lives there.
+if (new URLSearchParams(win.location.search).get('debug') === 'scene') {
+  Object.defineProperty(win, '__aah', { value: { app, scene: () => app.sceneView() }, configurable: true });
+}
+
+// Leaving the page releases the 3D context, the audio graph, and their listeners.
+win.addEventListener('pagehide', () => app.dispose(), { once: true });
 
 const loop = (): void => {
   app.frame();

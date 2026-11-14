@@ -12,10 +12,11 @@ import {
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-/** Throws unless the config disables Vite's public directory. Omitted, 'public', or true all fail. */
-function assertPublicDirDisabled(config: UserConfig): void {
-  if (config.publicDir !== false) {
-    throw new Error(`publicDir must be false, got ${String(config.publicDir)}`);
+/** Throws unless the config serves the restored runtime assets from src/client/public. */
+function assertPublicDirServed(config: UserConfig): void {
+  const expected = path.join(PROJECT_ROOT, 'src', 'client', 'public');
+  if (typeof config.publicDir !== 'string' || path.resolve(config.publicDir) !== expected) {
+    throw new Error(`publicDir must be ${expected}, got ${String(config.publicDir)}`);
   }
 }
 
@@ -27,35 +28,25 @@ function proxyOf(config: UserConfig, key: string): ProxyOptions {
   return entry;
 }
 
-describe('public directory (FND-SHELL-05, FND-ASSET-05, FND-SCRIPT-05)', () => {
-  it('FND-SHELL-05, FND-ASSET-05, FND-SCRIPT-05: disables publicDir in the serve config', () => {
+describe('public directory (06-scene-and-audio, FND-ASSET-05)', () => {
+  it('serves src/client/public in the serve config', () => {
     const config = createViteConfig('serve', { PORT: '4321' }, undefined);
-
-    expect(config.publicDir).toBe(false);
-    expect(() => assertPublicDirDisabled(config)).not.toThrow();
+    expect(() => assertPublicDirServed(config)).not.toThrow();
   });
 
-  it('FND-SHELL-05, FND-ASSET-05, FND-SCRIPT-05: disables publicDir in the build config', () => {
+  it('copies src/client/public into the build output', () => {
     const config = createViteConfig('build', {}, undefined);
-
-    expect(config.publicDir).toBe(false);
-    expect(() => assertPublicDirDisabled(config)).not.toThrow();
+    expect(() => assertPublicDirServed(config)).not.toThrow();
   });
 
-  it('FND-SHELL-05, FND-ASSET-05: the checker rejects a config that omits publicDir', () => {
+  it('the checker rejects a config that omits publicDir, disables it, or points elsewhere (contrast)', () => {
     const withoutPublicDir: UserConfig = { ...createViteConfig('build', {}, undefined) };
     delete withoutPublicDir.publicDir;
-
-    expect(() => assertPublicDirDisabled(withoutPublicDir)).toThrow('publicDir must be false');
-  });
-
-  it('FND-SHELL-05, FND-ASSET-05: the checker rejects a config that sets publicDir to "public"', () => {
-    const config: UserConfig = { ...createViteConfig('build', {}, undefined), publicDir: 'public' };
-
-    expect(() => assertPublicDirDisabled(config)).toThrow('publicDir must be false');
+    expect(() => assertPublicDirServed(withoutPublicDir)).toThrow('publicDir must be');
+    expect(() => assertPublicDirServed({ ...withoutPublicDir, publicDir: false })).toThrow('publicDir must be');
+    expect(() => assertPublicDirServed({ ...withoutPublicDir, publicDir: 'public' })).toThrow('publicDir must be');
   });
 });
-
 describe('createViteConfig serve', () => {
   it('FND-DEV-06, FND-SCRIPT-13: serves on fixed port 5173 with strictPort on localhost', () => {
     const config = createViteConfig('serve', { PORT: '4321' }, undefined);

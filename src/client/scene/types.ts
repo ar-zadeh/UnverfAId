@@ -55,4 +55,6 @@ export interface SceneView {
   screenRectOf(seat: number): Rect | null;
   /** Removes every character (a reset). */
   clear(): void;
+  /** Permanent teardown: releases listeners, labels, and every rendering resource. */
+  dispose(): void;
 }

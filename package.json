@@ -14,25 +14,29 @@
     "start": "node --import tsx src/server/index.ts --mode=production",
     "typecheck": "concurrently --group --success all --names shared,client,server \"tsc -p tsconfig.json --noEmit\" \"tsc -p tsconfig.client.json --noEmit\" \"tsc -p tsconfig.server.json --noEmit\"",
     "test": "vitest run",
-    "assets:restore": "node scripts/restore-assets.mjs"
+    "assets:restore": "node scripts/restore-assets.mjs",
+    "predev": "node scripts/restore-assets.mjs --if-needed",
+    "prebuild": "node scripts/restore-assets.mjs --if-needed"
   },
   "dependencies": {
+    "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "three": "^0.185.1",
     "ws": "^8.22.2",
-    "zod": "^4.6.7",
-    "dotenv": "^18.0.10"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.2",
+    "@types/three": "^0.185.4",
+    "@types/ws": "^8.18.2",
+    "concurrently": "^10.0.7",
+    "fast-check": "^4.10.2",
+    "happy-dom": "^21.0.4",
+    "light-my-request": "^6.8.0",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
-    "vitest": "^5.1.0",
-    "tsx": "^4.23.15",
-    "concurrently": "^10.0.7",
-    "@types/node": "^24.19.2",
-    "@types/express": "^5.0.6",
-    "@types/ws": "^8.18.2",
-    "fast-check": "^4.10.2",
-    "light-my-request": "^6.8.0",
-    "happy-dom": "^21.0.4"
+    "vitest": "^5.1.0"
   }
 }

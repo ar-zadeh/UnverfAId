@@ -349,3 +349,19 @@ li.tut-bad { color: #ffb3c0; }
 @keyframes bubble-in { from { opacity: 0; translate: 0 6px; scale: 0.95; } }
 @keyframes bob { 50% { translate: 0 4px; } }
 @keyframes coach-pulse { 50% { border-color: #fff3c4; } }
+
+/* 3D table view: the canvas takes the keyboard, and the DOM labels over it stay sharp under the CRT effect. */
+#scene canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.scene-labels { font-family: var(--sans, inherit); }
+.scene-labels .tag { color: #fff; font-size: 13px; background: #101c21eb; box-shadow: 0 1px 6px #0009; }
+.scene-labels .tag.me { color: var(--accent); text-shadow: 0 0 8px #e6bd7880; }
+.scene-labels .tag.typing { background: var(--accent); color: #1a1400; }
+.scene-labels .tag.dead { opacity: 0.6; text-decoration: line-through; }
+.scene-labels .bubble { position: relative; margin-bottom: 8px; font-size: 14px; text-align: left; white-space: normal; box-shadow: 0 2px 10px #0008; }
+.scene-labels .bubble::after { content: ''; position: absolute; left: 50%; bottom: -6px; width: 10px; height: 10px; background: inherit; border: inherit; border-top: 0; border-left: 0; transform: translateX(-50%) rotate(45deg); }
+.scene-labels .bubble.typing { padding: 6px 12px; }
+.scene-labels .bubble.typing .typing-dots { display: inline-flex; gap: 3px; align-items: center; }
+.scene-labels .badge { box-shadow: 0 1px 6px #0009; }
+.setting-credits { margin: 12px 0 0; font-size: 0.85em; color: var(--muted); }
+.setting-credits a { color: var(--accent); }

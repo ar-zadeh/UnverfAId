@@ -15,6 +15,7 @@ const ROOT_ID = 'app';
 // Attributes that make the browser request a resource.
 const RESOURCE_ATTRIBUTES = ['src', 'href', 'data', 'poster', 'srcset'] as const;
 const STYLESHEET_PATTERN = /(^|\/)styles\.css$/;
+const ICON_HREF = './assets/mark.svg';
 const MAIN_MODULE_PATTERN = /(^|\/)main\.ts$/;
 
 /**
@@ -55,12 +56,14 @@ function shellProblems(html: string): string[] {
     problems.push('expected exactly one #app element');
   }
 
-  if (doc.querySelectorAll('link[rel~="icon"]').length !== 0) {
-    problems.push('favicon link present');
+  // 06-scene-and-audio: the one supplied favicon (mark.svg) is the only other link.
+  const icons = doc.querySelectorAll('link[rel~="icon"]');
+  if (icons.length !== 1 || icons[0]?.getAttribute('href') !== ICON_HREF) {
+    problems.push('expected exactly one favicon link to the supplied mark.svg');
   }
 
-  if (doc.querySelectorAll('link').length !== 1) {
-    problems.push('expected exactly one link element');
+  if (doc.querySelectorAll('link').length !== 2) {
+    problems.push('expected exactly two link elements: the stylesheet and the favicon');
   }
 
   if (doc.querySelectorAll('script').length !== 1) {
@@ -79,6 +82,7 @@ function shellProblems(html: string): string[] {
   const allowedResources = [
     `href=${stylesheetHref}`,
     `src=${moduleSrc}`,
+    `href=${ICON_HREF}`,
   ];
   for (const value of resourceValues) {
     if (!allowedResources.includes(value)) {
@@ -148,25 +152,26 @@ describe('index.html shell document', () => {
     expect(doc.querySelectorAll('#' + ROOT_ID)).toHaveLength(1);
   });
 
-  it('FND-SHELL-05: the document requests only styles.css and main.ts', () => {
+  it('FND-SHELL-05: the document requests only styles.css, main.ts, and the supplied favicon', () => {
     const doc = new DOMParser().parseFromString(VALID_SHELL_HTML, 'text/html');
     const resources = Array.from(doc.querySelectorAll('*')).flatMap((element) =>
       RESOURCE_ATTRIBUTES.filter((name) => element.hasAttribute(name)).map(
         (name) => element.getAttribute(name) ?? '',
       ),
     );
-    expect(resources).toHaveLength(2);
+    expect(resources).toHaveLength(3);
+    expect(resources).toContain(ICON_HREF);
     expect(resources.some((value) => STYLESHEET_PATTERN.test(value))).toBe(true);
     expect(resources.some((value) => MAIN_MODULE_PATTERN.test(value))).toBe(true);
   });
 
-  it('FND-ASSET-05: no favicon link or restored asset reference appears in the document', () => {
+  it('FND-ASSET-05: the only restored asset the document names is the supplied favicon', () => {
     const doc = new DOMParser().parseFromString(VALID_SHELL_HTML, 'text/html');
-    expect(doc.querySelectorAll('link[rel~="icon"]')).toHaveLength(0);
+    expect(doc.querySelectorAll('link[rel~="icon"]')).toHaveLength(1);
     const references = Array.from(doc.querySelectorAll('*')).flatMap((element) =>
       RESOURCE_ATTRIBUTES.map((name) => element.getAttribute(name) ?? '').filter(Boolean),
     );
-    for (const reference of references) {
+    for (const reference of references.filter((r) => r !== ICON_HREF)) {
       expect(reference).not.toMatch(/assets\/|public\/|\.svg$|\.png$|\.mp3$/);
     }
   });
@@ -206,12 +211,16 @@ describe('index.html shell document', () => {
         ),
       },
       {
-        name: 'FND-ASSET-05: a favicon link is added',
+        name: 'FND-ASSET-05: a second favicon link is added',
         html: variantOf(
           VALID_SHELL_HTML,
           '<link rel="stylesheet" href="./styles.css">',
-          '<link rel="stylesheet" href="./styles.css">\n    <link rel="icon" href="./mark.svg">',
+          '<link rel="stylesheet" href="./styles.css">\n    <link rel="icon" href="./other.svg">',
         ),
+      },
+      {
+        name: 'FND-ASSET-05: the favicon points somewhere else',
+        html: variantOf(VALID_SHELL_HTML, 'href="./assets/mark.svg"', 'href="./elsewhere.svg"'),
       },
       {
         name: 'FND-ASSET-05: an inline style loads a restored background image',

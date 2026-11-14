@@ -18,6 +18,13 @@ const COPIED_FILES = [
   'vite.config.ts',
 ] as const;
 const COPIED_DIRS = ['src'] as const;
+/** Restored by `npm run assets:restore`; fixtures leave them out unless asked, like a clean checkout. */
+const RESTORED_ASSET_DIRS = ['src/client/public', 'src/client/assets'] as const;
+
+function isInside(candidate: string, directory: string): boolean {
+  const relative = path.relative(directory, candidate);
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
 
 const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 // Plain characters only, so the written line parses the same way in dotenv and in a reader.
@@ -26,6 +33,11 @@ const ENV_VALUE_PATTERN = /^[A-Za-z0-9_.:@/+=,-]*$/;
 export interface ProjectFixtureOptions {
   /** Synthetic `.env` entries with dummy values. Null or absent writes no `.env`. */
   env?: Record<string, string> | null;
+  /**
+   * Copies the restored runtime assets (`src/client/public` and `src/client/assets`, about 80 MB) too.
+   * Absent or false gives a clean checkout without them, which must still build.
+   */
+  assets?: boolean;
 }
 
 export interface ProjectFixture {
@@ -104,6 +116,7 @@ export function createProjectFixture(options: ProjectFixtureOptions = {}): Proje
         dereference: true,
         errorOnExist: true,
         force: false,
+        filter: (source) => options.assets === true || !RESTORED_ASSET_DIRS.some((asset) => isInside(source, path.join(PROJECT_ROOT, asset))),
       });
     }
     if (options.env !== undefined && options.env !== null) {

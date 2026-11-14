@@ -45,14 +45,16 @@ export function createViteConfig(
     root: CLIENT_ROOT,
     envDir: PROJECT_ROOT,
     envPrefix: 'VITE_',
-    // Public assets are disabled in the foundation so the build and dev server stay shell-only,
-    // whether or not `npm run assets:restore` has run. 06-scene-and-audio must enable public
-    // assets (for example `publicDir: 'public'` or an explicit asset pipeline) when it loads them.
-    publicDir: false,
+    // The supplied models, textures, and credits are served from src/client/public (restored by
+    // `npm run assets:restore`, which `dev` and `build` run first when build/assets is present). A missing
+    // folder is not an error: the scene falls back to procedural figures and flat surfaces.
+    publicDir: path.resolve(CLIENT_ROOT, 'public'),
     build: {
       outDir: CLIENT_OUT_DIR,
       emptyOutDir: true,
       sourcemap: false,
+      // Three.js is most of the one client chunk; the 3D table is the game, so splitting would only delay it.
+      chunkSizeWarningLimit: 1500,
     },
   };
 
