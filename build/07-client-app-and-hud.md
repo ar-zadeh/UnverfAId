@@ -214,12 +214,13 @@ The HUD handlers and what each sends:
 | `aah.preferences` | preferences.ts | Section 12 |
 | Optional tutorial progress key | tutorial.ts | Add only when a progress feature consumes it (§9.4) |
 | `aah.coach.<tourId>`, `aah.coach.off` | coach.ts | Section 8 |
+| `aah.recording` | gameRecorder.ts | Id of the saved game being recorded, so a reload continues it (section 16) |
 
 ## 4. Landing and the entry dialog
 
 ### 4.1 Main menu options
 
-The four landing buttons (text verbatim, each with a mono number on the left and a "↗" arrow on the right):
+The five landing buttons (text verbatim, each with a mono number on the left and a "↗" arrow on the right):
 
 | Id | Number | Title | Subtitle | Action |
 | --- | --- | --- | --- | --- |
@@ -227,6 +228,7 @@ The four landing buttons (text verbatim, each with a mono number on the left and
 | `#menu-join` | 02 | Join a game | Find your people | `menu.openEntry('join')` |
 | `#menu-settings` | 03 | Settings | Make yourself comfortable | `menu.openSettings()` |
 | `#landing-help` | 04 | How to play | Learn who to trust | `tutorial.open()` |
+| `#menu-saved` | 05 | Saved games | Watch it all again | `menu.openSaved()` (section 16.1) |
 
 Any button click inside `#landing` plays `audio.click()`. The tutorial is **not** opened automatically on first visit (see section 9.4).
 
@@ -1507,3 +1509,52 @@ choices that must be confirmed before release.
 Record the browser scenarios exercised and any untested combinations in the
 spec's validation evidence. Completion requires behavior evidence; a literal
 source-string or markup-order assertion does not establish player usability.
+
+## 16. Saved games and replays (gameRecorder.ts, savedGames.ts, replay.ts, replayUi.ts)
+
+Every game a player takes part in is saved in their browser and can be watched again as an onlooker. The full brief, including the recorder and the shared file format, is [build/16](16-saved-games-and-replay.md); this section holds the interface. It is client only: nothing on the wire changes.
+
+### 16.1 Main menu: Saved games
+
+The fifth option, `#menu-saved` (05, "Saved games", "Watch it all again"), opens `#saved-dialog`, a menu dialog about 620 px wide:
+
+- close button `×` (`aria-label="Close saved games"`); a backdrop click also closes it;
+- eyebrow "The tape kept rolling", title "Saved games.", text "Every game you play is saved on this device. A replay shows the table as anyone watching saw it: nobody's role and nobody's side until the final reveal.";
+- the list, newest first. Each row shows the local date and time ("Tue, Nov 17, 1:58 PM"), `{n} players · AI in disguise · {d} day(s) · m:ss` (or "Humans in disguise"; the length is `endedAt − startedAt`), and the outcome in gold: "The machines won" or "The humans won", "Finished" without a winner, or "Ended early" in muted italics. Buttons **Replay** (primary), **Download** and **Delete**; the first Delete click changes its label to "Delete for good?" and the second deletes and refreshes the list;
+- the empty note "No saved games yet. Play one and it appears here.";
+- a file input labelled "Open a downloaded game…" (`.json,application/json`), cleared after each pick;
+- an error line (`role="alert"`) for the file messages of build/16 section 5, "That saved game is gone." or "That saved game could not be opened.".
+
+Without IndexedDB there is no recorder: the option's subtitle and the dialog's note read "This browser cannot keep saved games." A downloaded file still opens.
+
+### 16.2 The replay view
+
+Starting a replay closes the dialog and the tutorial, resets the game view and shows the game screen with `replay-mode`. Every recorded snapshot goes through `applyState` with the onlooker private state (no seat, no role, `canAct: false`); every other recorded message goes through the normal message path. Each message is deep-copied first, so a seek shows it exactly as recorded.
+
+During a replay:
+- game actions are no-ops and nothing is sent; live socket messages are recorded but not shown;
+- the clock never syncs from snapshots: every countdown reads the replay clock, the original server time at the current position;
+- no coach, tour or challenge guide appears; auto camera is on and ticked;
+- the action panel, the compose box, the red own-turn vignette, the table code button, the help button and the first-person toggle are hidden;
+- the role chip reads "Replay". Its sheet has the head "Replay" and one block, **Watching**: "Every seat claims to be human. Who is in disguise stays hidden until the final reveal." ("an AI" with humans in disguise). The revealed roles show only once the game is over;
+- the game-over card offers **Watch again** (primary) and **Main menu**;
+- Main menu and Exit replay reload the page and never clear a saved live seat.
+
+### 16.3 The replay engine
+
+`ReplayEngine` has no DOM and feeds a sink (`reset()`, `dispatch(msg, catchingUp)`). App ticks it every animation frame.
+
+- `now` starts at the first event's `at`; `position = now − start`, `duration = end − start`.
+- Playing advances by real time × speed, at most 250 ms of real time per frame, and dispatches every event whose `at` has been reached.
+- A wait longer than 12 s with no deadline of the latest snapshot ahead (`turnEndsAt`, `phaseEndsAt`, `challenge.endsAt`) jumps to 1.5 s before the next event.
+- After the last event it stops and holds the last moment.
+- Seek to t (clamped): reset the view, show the last snapshot at or before t (or the first), then the later events up to t, skipping any more than 7 s older than t except `game_over`. During a seek no elimination is replayed.
+- Restart seeks to the start and plays. Speeds: 0.5, 1, 1.5, 2, 4.
+
+### 16.4 The replay bar and the clean view
+
+`#replay-bar` (`role="group"`, `aria-label="Replay controls"`) sits centred at the bottom of the game screen, about 760 px wide, outside `#hud` so the game-over card never makes it inert. In a row: the play button (▶ paused, ❚❚ playing, ↺ at the end; `aria-label` and title "Play", "Pause", "Watch again", the title with "(space)"), the time `m:ss / m:ss` in tabular figures, a seek slider 0–1000 that shows the target time while dragged and seeks on release, the speed select (0.5×–4×), the muted hint "H: hide controls", and **Exit replay**.
+
+Keys are ignored while focus is in an input, select, textarea or `<dialog>`. Space plays and pauses (not when a button has focus); ← and → seek 10 s; H toggles the clean view, `replay-clean`, which hides the bar, the role card, the toasts and everything in the top bar except the mark, the phase and the timer. The table, the bubbles, the speaker banner and the Narrator banner stay.
+
+While playing, 2.5 s after the pointer last moved (and not while it is over the bar) the bar fades and the cursor hides over the game screen (`replay-idle`); moving the pointer brings both back. The key and pointer listeners are removed when the replay ends.

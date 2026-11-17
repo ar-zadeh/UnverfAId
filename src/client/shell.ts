@@ -13,7 +13,7 @@ import { baseUrl } from './env.js';
 export const SHELL_ROOT_ID = 'app';
 
 /** Screens and overlays built inside the Shell_Root, in document order. */
-export const SHELL_ROOT_PARTS = Object.freeze(['landing', 'entry-dialog', 'settings-dialog', 'lobby', 'game', 'tutorial'] as const);
+export const SHELL_ROOT_PARTS = Object.freeze(['landing', 'entry-dialog', 'settings-dialog', 'saved-dialog', 'lobby', 'game', 'tutorial'] as const);
 /** Elements inserted immediately before the Shell_Root, in order (identified by id or class). */
 export const SHELL_SIBLINGS = Object.freeze(['account-controls', 'access-gate', 'access-review'] as const);
 
@@ -99,6 +99,7 @@ const LANDING_HTML =
   option('menu-join', '02', 'Join a game', 'Find your people') +
   option('menu-settings', '03', 'Settings', 'Make yourself comfortable') +
   option('landing-help', '04', 'How to play', 'Learn who to trust') +
+  option('menu-saved', '05', 'Saved games', 'Watch it all again') +
   '</nav>' +
   '<div class="room-darkness" aria-hidden="true"></div><div class="room-beam" aria-hidden="true"></div>' +
   '<div class="room-vignette" aria-hidden="true"></div><div class="flashlight-cursor" aria-hidden="true"><span></span></div>' +
@@ -144,6 +145,29 @@ const SETTINGS_HTML =
   `<p class="dialog-footnote"><a id="settings-credits" href="${baseUrl()}voice-credits.txt" target="_blank" rel="noopener">Voice credits</a> · ` +
   `<a href="${baseUrl()}models/realistic/LICENSE.txt" target="_blank" rel="noopener">Character model licence</a> · ` +
   `<a href="${baseUrl()}textures/bunker/LICENSE.txt" target="_blank" rel="noopener">Texture sources</a></p>`;
+
+// Saved games (build/16 section 6). The list, the empty note and the error line are filled by replayUi.ts.
+const SAVED_HTML =
+  '<button type="button" id="saved-close" class="dialog-close" aria-label="Close saved games">×</button>' +
+  '<p class="eyebrow">The tape kept rolling</p><h2 id="saved-title">Saved games.</h2>' +
+  "<p id=\"saved-description\" class=\"muted\">Every game you play is saved on this device. A replay shows the table as anyone watching saw it: nobody's role and nobody's side until the final reveal.</p>" +
+  '<ul id="saved-list" class="saved-list" aria-label="Saved games"></ul>' +
+  '<p id="saved-empty" class="muted saved-empty" hidden>No saved games yet. Play one and it appears here.</p>' +
+  '<label class="saved-open"><input type="file" id="saved-file" class="visually-hidden" accept=".json,application/json">' +
+  '<span>Open a downloaded game…</span></label>' +
+  '<p id="saved-error" class="error" role="alert" hidden></p>';
+
+// The replay controls (build/16 section 9), outside #hud so the game-over card never makes them inert.
+const REPLAY_BAR_HTML =
+  '<div id="replay-bar" class="panel" role="group" aria-label="Replay controls" hidden>' +
+  '<button type="button" id="replay-play" class="primary" aria-label="Play" title="Play (space)">▶</button>' +
+  '<span id="replay-time" class="replay-time">0:00 / 0:00</span>' +
+  '<input type="range" id="replay-seek" min="0" max="1000" step="1" value="0" aria-label="Position in the game">' +
+  '<select id="replay-speed" aria-label="Replay speed">' +
+  ['0.5', '1', '1.5', '2', '4'].map((s) => `<option value="${s}"${s === '1' ? ' selected' : ''}>${s}×</option>`).join('') +
+  '</select>' +
+  '<span class="replay-hint muted">H: hide controls</span>' +
+  '<button type="button" id="replay-exit" class="small">Exit replay</button></div>';
 
 const LOBBY_HTML =
   '<div class="card wide">' +
@@ -229,9 +253,10 @@ const APP_HTML =
   `<section id="landing" class="screen" aria-label="Main menu">${LANDING_HTML}</section>` +
   `<dialog id="entry-dialog" class="room-dialog" aria-labelledby="entry-title" aria-describedby="entry-description">${ENTRY_HTML}</dialog>` +
   `<dialog id="settings-dialog" class="room-dialog" aria-labelledby="settings-title">${SETTINGS_HTML}</dialog>` +
+  `<dialog id="saved-dialog" class="room-dialog saved-dialog" aria-labelledby="saved-title" aria-describedby="saved-description">${SAVED_HTML}</dialog>` +
   `<section id="lobby" class="screen" aria-label="Lobby" hidden>${LOBBY_HTML}</section>` +
   '<section id="game" class="screen" aria-label="Game" hidden><div id="scene"></div><div id="turn-vignette" aria-hidden="true"></div>' +
-  `<div id="hud">${HUD_HTML}</div><div id="crt-overlay" aria-hidden="true"></div></section>` +
+  `<div id="hud">${HUD_HTML}</div>${REPLAY_BAR_HTML}<div id="crt-overlay" aria-hidden="true"></div></section>` +
   '<div id="tutorial" hidden></div>';
 
 /**

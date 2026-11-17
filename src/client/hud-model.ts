@@ -555,6 +555,20 @@ function roleChipWrap(label: string, sheet: string, sign?: RoleChipSign): string
   return `${chip}<div class="role-details"><div class="role-sheet">${sheet}</div></div>`;
 }
 
+/**
+ * The role chip and sheet during a replay (build/16 section 7): one Watching block that names nobody's side. The
+ * revealed roles show only once the game is over, as they do for anyone.
+ */
+export function replayRoleHtml(pub: PublicState): string {
+  const claim = pub.config.infiltratorSide === 'humans' ? 'an AI' : 'human';
+  return roleChipWrap(
+    'Replay',
+    '<div class="rs-head"><span class="you-name">Replay</span></div>' +
+      sheetBlock('Watching', `<p>Every seat claims to be ${claim}. Who is in disguise stays hidden until the final reveal.</p>`) +
+      revealedRolesBlock(pub),
+  );
+}
+
 /** `practice` drops the status-report block: the practice table never holds that vote. */
 export function roleCardHtml(pub: PublicState, priv: PrivateState, practice = false): string {
   const reports = practice ? '' : statusReportBlock(pub);
@@ -1006,7 +1020,8 @@ export function actionHtml(
 // Game over (7.11)
 // ---------------------------------------------------------------------------
 
-export function gameOverHtml(pub: PublicState, winner: Team, players: readonly FinalReveal[], isHost: boolean): string {
+/** `replay` offers Watch again instead of Play again or the host message (build/16 section 7). */
+export function gameOverHtml(pub: PublicState, winner: Team, players: readonly FinalReveal[], isHost: boolean, replay = false): string {
   const side = pub.config.infiltratorSide;
   const headline = winningKind(winner, side) === 'machines' ? 'The machines win.' : 'The humans win.';
   const sub =
@@ -1026,9 +1041,11 @@ export function gameOverHtml(pub: PublicState, winner: Team, players: readonly F
       );
     })
     .join('');
-  const again = isHost
-    ? '<button type="button" id="again" class="primary">Play again</button>'
-    : '<span class="muted">Waiting for the host to start another round.</span>';
+  const again = replay
+    ? '<button type="button" id="watch-again" class="primary">Watch again</button>'
+    : isHost
+      ? '<button type="button" id="again" class="primary">Play again</button>'
+      : '<span class="muted">Waiting for the host to start another round.</span>';
   return (
     `<div class="card wide gameover-card" role="dialog" aria-modal="true" aria-labelledby="gameover-title"><h2 id="gameover-title">${headline}</h2><p class="muted">${sub}</p>` +
     `<table class="reveal-table"><thead><tr><th scope="col">Player</th><th scope="col">Role</th><th scope="col">Who</th><th scope="col"><span class="visually-hidden">Status</span></th></tr></thead><tbody>${rows}</tbody></table>` +

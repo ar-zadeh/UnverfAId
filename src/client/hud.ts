@@ -27,6 +27,7 @@ import {
   isSeated,
   phaseLabel,
   reactionsAtTable,
+  replayRoleHtml,
   roleCardHtml,
   signalText,
   turnBanner,
@@ -78,6 +79,8 @@ export interface HudHandlers {
   isCovered(): boolean;
   /** True while the guided practice game is open and paused (build/12). */
   practicePaused?(): boolean;
+  /** Watch again on the replay's game-over card (build/16 section 7). */
+  onWatchAgain?(): void;
 }
 
 /** The guide hooks the HUD calls (section 8.2). */
@@ -104,6 +107,8 @@ export class Hud {
   private roleTimer: unknown = null;
   private modalOpener: HTMLElement | null = null;
   private practice = false;
+  /** A saved game played back as an onlooker (build/16 section 7). */
+  private replay = false;
   private savedAutoSend = false;
   private atTablePref: boolean;
   private lastTableMode = false;
@@ -200,6 +205,7 @@ export class Hud {
     byId(doc, 'gameover').addEventListener('click', (event) => {
       const target = event.target as Element;
       if (target.closest('#again') !== null) handlers.onAgain();
+      else if (target.closest('#watch-again') !== null) handlers.onWatchAgain?.();
       else if (target.closest('#gameover-main-menu') !== null) handlers.onMainMenu();
     });
 
@@ -286,6 +292,27 @@ export class Hud {
       autoSend.checked = false;
     } else {
       autoSend.checked = this.savedAutoSend;
+    }
+  }
+
+  get replayMode(): boolean {
+    return this.replay;
+  }
+
+  /**
+   * A replay takes over the game screen (build/16 section 7): no coach or tour, the role card waits as the
+   * Replay chip, and the game-over card offers Watch again.
+   */
+  setReplayMode(on: boolean): void {
+    if (on === this.replay) return;
+    this.replay = on;
+    this.guide.stop();
+    this.lastRoleHtml = '';
+    this.resetRoleChip();
+    if (on) {
+      // No countdown: the chip stays until the viewer opens it.
+      this.roleArmed = true;
+      this.setRoleCollapsed(true);
     }
   }
 
@@ -403,6 +430,8 @@ export class Hud {
       if (this.practice) {
         // Practice teaches each phase itself: no identity card, no coach, no stale announcement.
         byId(this.doc, 'narration').hidden = true;
+      } else if (this.replay) {
+        // An onlooker is never dealt a card, and a replay runs no coach or tour.
       } else if (pub.phase === 'intro') {
         this.resetRoleChip();
         this.identityDismissed = false;
@@ -417,7 +446,7 @@ export class Hud {
     const challengeKey = challenge?.stage === 'call' ? `${pub.dayNumber}|${challenge.holderSeat}|${challenge.endsAt}` : '';
     if (challengeKey !== this.lastChallengeKey) {
       this.lastChallengeKey = challengeKey;
-      if (challengeKey !== '' && !this.practice) this.guide.challengeCall(pub, priv);
+      if (challengeKey !== '' && !this.practice && !this.replay) this.guide.challengeCall(pub, priv);
     }
     if (!this.identityVisible) this.armRoleChip();
     this.tick();
@@ -425,7 +454,7 @@ export class Hud {
 
   /** Starts the 15-second countdown to the role chip, once per game and never in practice. */
   private armRoleChip(): void {
-    if (this.roleArmed || this.practice || this.lastRoleHtml === '') return;
+    if (this.roleArmed || this.practice || this.replay || this.lastRoleHtml === '') return;
     this.roleArmed = true;
     this.scheduleRoleChip(ROLE_CARD_OPEN_MS);
   }
@@ -466,7 +495,7 @@ export class Hud {
 
   private renderRole(): void {
     if (this.pub === null || this.priv === null) return;
-    const html = roleCardHtml(this.pub, this.priv, this.practice);
+    const html = this.replay ? replayRoleHtml(this.pub) : roleCardHtml(this.pub, this.priv, this.practice);
     if (html === this.lastRoleHtml) return;
     this.lastRoleHtml = html;
     const card = byId(this.doc, 'role-card');
@@ -785,7 +814,7 @@ export class Hud {
     const opening = overlay.hidden;
     if (opening) this.rememberModalFocus();
     const focusId = overlay.contains(this.doc.activeElement) ? this.doc.activeElement?.id : null;
-    const html = gameOverHtml(this.pub, winner, players, isHost);
+    const html = gameOverHtml(this.pub, winner, players, isHost, this.replay);
     if (overlay.innerHTML !== html) overlay.innerHTML = html;
     overlay.hidden = false;
     this.syncModal();
@@ -826,6 +855,8 @@ export class Hud {
 
   /** Forget everything for a reset (section 6.9). */
   clear(): void {
+    // A replay seeks by clearing the view: the role card keeps the viewer's choice of chip or sheet.
+    const keepCollapsed = this.replay ? byId(this.doc, 'role-card').classList.contains('collapsed') : null;
     this.pub = null;
     this.priv = null;
     this.aim = null;
@@ -837,6 +868,10 @@ export class Hud {
     // The identity card goes first: hiding a visible card collapses the chip, and the reset must win.
     this.hideIdentity(false);
     this.resetRoleChip();
+    if (keepCollapsed !== null) {
+      this.roleArmed = true;
+      this.setRoleCollapsed(keepCollapsed);
+    }
     this.guide.stop();
     this.hideGameOver();
     this.compose.clear();

@@ -1,0 +1,63 @@
+/* Saved games and replays (build/16 sections 6, 7 and 9): the Saved games dialog, the replay bar, what a replay
+   hides, the clean view for screen recording, and the idle fade. */
+
+/* ---- The Saved games dialog, a wider menu dialog ---- */
+.room-dialog.saved-dialog { width: min(620px, calc(100% - 32px)); }
+.saved-list { list-style: none; margin: 0 0 20px; padding: 0; border-top: 1px solid #a4aa8926; max-height: min(46vh, 430px); overflow-y: auto; }
+.saved-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 2px; border-bottom: 1px solid #a4aa8926; }
+.saved-info { display: grid; gap: 4px; min-width: 0; }
+.saved-when { font: 400 16px/1.3 Georgia, 'Times New Roman', serif; color: #e4dfce; }
+.saved-meta { font-size: 11px; color: #a3ad9c; letter-spacing: 0.3px; font-variant-numeric: tabular-nums; }
+.saved-outcome { font-size: 11px; color: var(--accent); letter-spacing: 0.4px; }
+.saved-outcome.early { color: #8c9584; font-style: italic; }
+.saved-actions { display: flex; flex: none; gap: 6px; }
+.saved-actions button { padding: 6px 11px; border-radius: 3px; font-size: 11px; }
+.room-dialog > .saved-empty { margin: 0 0 20px; padding: 16px 0; border-top: 1px solid #a4aa8926; font-size: 12px; }
+/* The dialog's `input { width: 100% }` would otherwise widen the hidden picker past the dialog's edge. */
+.room-dialog #saved-file { width: 1px; }
+.saved-open { position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; border: 1px dashed #958e6780; border-radius: 3px; color: var(--accent); font-size: 12px; cursor: pointer; }
+.saved-open:hover { border-color: var(--accent); background: #e6bd780d; }
+.saved-open:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+#saved-error { margin: 14px 0 0; font-size: 12px; }
+
+/* ---- The main menu holds a fifth option: start it higher and a little tighter so it clears the footer ---- */
+@media (min-height: 651px) and (min-width: 901px) {
+  .room-options { top: 27%; }
+  button.room-option { min-height: 78px; }
+}
+
+/* ---- The replay bar ---- */
+#replay-bar {
+  position: absolute;
+  z-index: 40;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  width: min(760px, calc(100vw - 24px));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  box-shadow: 0 8px 28px #0007;
+  transition: opacity 0.45s ease;
+}
+#replay-bar[hidden] { display: none; }
+#replay-play { flex: none; width: 42px; height: 36px; padding: 0; font-size: 15px; line-height: 1; }
+.replay-time { flex: none; min-width: 96px; font: 12px/1 var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#replay-seek { flex: 1; min-width: 80px; height: 24px; padding: 0; accent-color: var(--accent); cursor: pointer; }
+#replay-speed { flex: none; padding: 5px 8px; font-size: 12px; }
+.replay-hint { flex: none; font-size: 11px; white-space: nowrap; }
+#replay-exit { flex: none; }
+
+/* ---- What a replay hides: nobody acts, nobody types, and there is no seat of your own ---- */
+#game.replay-mode :is(#action, #compose, #turn-vignette, #copy-game-code, #help),
+#game.replay-mode #topbar .toggle:has(#first-person) { display: none !important; }
+#game.replay-mode #toasts { bottom: 86px; }
+
+/* ---- The clean view (H): the table, the bubbles, the speaker and the Narrator only ---- */
+#game.replay-clean :is(#replay-bar, #role-card, #toasts) { display: none !important; }
+#game.replay-clean #topbar > :not(.hud-mark, #phase, #timer, .spacer) { display: none !important; }
+
+/* ---- Idle while playing: the bar fades and the cursor hides ---- */
+#game.replay-idle #replay-bar { opacity: 0; pointer-events: none; }
+#game.replay-idle, #game.replay-idle * { cursor: none !important; }

@@ -15,6 +15,8 @@ export interface MenuHandlers {
   onSettingsClosed(): void;
   /** "Compare them side by side": opens the look picker over Settings (build/13 section 4.3). */
   onCompareThemes(): void;
+  /** The Saved games dialog opened (build/16 section 6): fill its list. */
+  onSavedGames?(): void;
 }
 
 export type EntryKind = 'create' | 'join';
@@ -22,7 +24,12 @@ export type EntryKind = 'create' | 'join';
 export interface MenuOptions {
   /** False on a device without a graphics card: the CRT row shows as off and cannot be turned on (D-12). */
   crtAvailable?: boolean;
+  /** False when this browser cannot keep saved games (no IndexedDB): the option says so (build/16 section 4). */
+  savedGames?: boolean;
 }
+
+/** The Saved games option's subtitle when this browser has no IndexedDB. */
+export const SAVED_UNAVAILABLE_TEXT = 'This browser cannot keep saved games.';
 
 /** The CRT row's note on a device without a graphics card. */
 export const CRT_UNAVAILABLE_TEXT = 'Off on this device: there is no graphics card, and the effect would slow the picture down.';
@@ -53,6 +60,7 @@ export class MainMenu {
   private readonly landing: HTMLElement;
   private readonly entry: HTMLDialogElement;
   private readonly settings: HTMLDialogElement;
+  private readonly saved: HTMLDialogElement;
   private openers = new Map<HTMLDialogElement, HTMLElement | null>();
   private frame: number | null = null;
   private pending: { x: number; y: number } | null = null;
@@ -70,11 +78,17 @@ export class MainMenu {
     this.landing = byId(doc, 'landing');
     this.entry = byId<HTMLDialogElement>(doc, 'entry-dialog');
     this.settings = byId<HTMLDialogElement>(doc, 'settings-dialog');
+    this.saved = byId<HTMLDialogElement>(doc, 'saved-dialog');
 
     byId(doc, 'menu-new').addEventListener('click', () => this.openEntry('create'));
     byId(doc, 'menu-join').addEventListener('click', () => this.openEntry('join'));
     byId(doc, 'menu-settings').addEventListener('click', () => this.openSettings());
     byId(doc, 'landing-help').addEventListener('click', () => handlers.onHelp());
+    byId(doc, 'menu-saved').addEventListener('click', () => this.openSaved());
+    if (options.savedGames === false) {
+      const note = byId(doc, 'menu-saved').querySelector('small');
+      if (note !== null) note.textContent = SAVED_UNAVAILABLE_TEXT;
+    }
     this.landing.addEventListener('click', (event) => {
       if ((event.target as Element).closest('button') !== null) audio.click();
     });
@@ -90,8 +104,9 @@ export class MainMenu {
     byId(doc, 'entry-close').addEventListener('click', () => closeDialog(this.entry));
     byId(doc, 'settings-close').addEventListener('click', () => closeDialog(this.settings));
     byId(doc, 'settings-done').addEventListener('click', () => closeDialog(this.settings));
+    byId(doc, 'saved-close').addEventListener('click', () => closeDialog(this.saved));
 
-    for (const dialog of [this.entry, this.settings]) {
+    for (const dialog of [this.entry, this.settings, this.saved]) {
       dialog.addEventListener('click', (event) => {
         if (event.target === dialog && this.outside(dialog, event as MouseEvent)) closeDialog(dialog);
       });
@@ -142,7 +157,7 @@ export class MainMenu {
     byId(doc, 'settings-test').addEventListener('click', () => void this.testSound());
 
     this.landing.addEventListener('pointermove', (event) => {
-      if (this.active && !this.entry.open && !this.settings.open) this.aim(event.clientX, event.clientY);
+      if (this.active && !this.entry.open && !this.settings.open && !this.saved.open) this.aim(event.clientX, event.clientY);
     });
     this.landing.addEventListener('focusin', (event) => {
       const option = (event.target as Element).closest<HTMLElement>('.room-option');
@@ -215,8 +230,20 @@ export class MainMenu {
     closeDialog(this.entry);
   }
 
+  /** Saved games (build/16 section 6). */
+  openSaved(): void {
+    this.remember(this.saved);
+    openDialog(this.saved);
+    byId(this.doc, 'saved-close').focus();
+    this.handlers.onSavedGames?.();
+  }
+
+  closeSaved(): void {
+    closeDialog(this.saved);
+  }
+
   isAnyDialogOpen(): boolean {
-    return this.entry.open || this.settings.open;
+    return this.entry.open || this.settings.open || this.saved.open;
   }
 
   /** Called by show(): leaving the landing closes both dialogs. */
@@ -226,6 +253,7 @@ export class MainMenu {
     this.audio.setLandingActive(active);
     if (!active) {
       closeDialog(this.entry);
+      closeDialog(this.saved);
       if (leaving) closeDialog(this.settings);
       if (this.frame !== null) {
         this.doc.defaultView?.cancelAnimationFrame?.(this.frame);

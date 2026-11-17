@@ -105,6 +105,8 @@ content and event ordering.
 
 `NarrationKind` is one of `info`, `death`, `vote`, `lights_on`, `blackout`, `win`, `phase`; the client uses it for styling and sounds. Which announcement uses which kind is listed in [06](06-narrator-screening-and-icebreaker.md).
 
+**Saved games.** Each browser keeps the public part of the stream it receives (`state` reduced to `pub`, and `reveal`, `gesture`, `narration`, `accusations`, `votes`, `game_over` as received) in the shared, versioned `aah-replay` file format of [build/16](16-saved-games-and-replay.md) section 5. `priv`, `notice`, `blackout_signal`, `welcome`, `lobby`, `error` and `pong` are never kept. Nothing on the wire changes: no message, field or recipient is added for it.
+
 ---
 
 ## 4. `PublicState` (same for everyone)

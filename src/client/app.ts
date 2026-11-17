@@ -3,6 +3,8 @@
 // authoritative: the App renders the latest snapshot and never computes outcomes. A snapshot is never
 // a replay: elimination effects fire only for live transitions, and every disconnect or reset clears
 // the dedupe state so a reconnect snapshot restores without replaying sounds, falls, or badges.
+// Saved games (build/16): every server message goes to the recorder first; a replay plays a saved game through
+// the same view as an onlooker, and live traffic is then recorded but not shown.
 
 import {
   roleLabel,
@@ -16,8 +18,9 @@ import {
 import { SilentAudio, type GameAudio } from './audio.js';
 import { ServerClock } from './clock.js';
 import { Coach } from './coach.js';
-import { byId, escapeHtml } from './dom.js';
+import { byId, escapeHtml, isHtmlElement } from './dom.js';
 import { newEliminations } from './eliminations.js';
+import { GameRecorder, type RecordedMessage, type SavedGame } from './gameRecorder.js';
 import type { GpuSupport } from './gpu.js';
 import { Hud } from './hud.js';
 import { codename, floorSeat, isSeated, seatsSelectable } from './hud-model.js';
@@ -26,6 +29,9 @@ import { MainMenu } from './menu.js';
 import { MEMBERSHIP_KEY, type NetHandlers, type NetStatus } from './net.js';
 import type { SafeStorage, Timers } from './platform.js';
 import { PreferenceStore, type Preferences } from './preferences.js';
+import { onlooker, ReplayEngine } from './replay.js';
+import { ReplayControls, SavedGamesView } from './replayUi.js';
+import type { GameStore } from './savedGames.js';
 import { SHELL_ROOT_ID } from './shell.js';
 import { accusationLines, litSeat } from './scene/lighting.js';
 import { TableView } from './scene/table2d.js';
@@ -87,6 +93,10 @@ export interface AppDeps {
   onAccessProblem(): void;
   /** What draws WebGL on this device (gpu.ts). Without a graphics card the CRT screen stays off (D-12). Default `hardware`. */
   gpu?: GpuSupport;
+  /** Where saved games are kept (IndexedDB). Null or absent: no recorder, and the menu says so (build/16 section 4). */
+  savedGames?: GameStore | null;
+  /** Saves a downloaded game. Defaults to a temporary download link. */
+  download?(name: string, text: string): void;
 }
 
 type Screen = 'landing' | 'lobby' | 'game';
@@ -95,18 +105,31 @@ type StateMessage = Extract<ServerMessage, { t: 'state' }>;
 type LobbyMessage = Extract<ServerMessage, { t: 'lobby' }>;
 type NarrationMessage = Extract<ServerMessage, { t: 'narration' }>;
 
-/** The server clock, except that the guided practice table runs on its own frozen clock (build/12). */
+/**
+ * The server clock, except that the guided practice table runs on its own frozen clock (build/12) and a replay
+ * on the recorded server time at its position (build/16 section 8).
+ */
 class GameClock extends ServerClock {
   constructor(
     localNow: () => number,
-    private readonly practiceNow: () => number | null,
+    private readonly overrideNow: () => number | null,
   ) {
     super(localNow);
   }
 
   override now(): number {
-    return this.practiceNow() ?? super.now();
+    return this.overrideNow() ?? super.now();
   }
+
+  /** The live estimate of the server clock, whatever the practice table or a replay shows. */
+  liveNow(): number {
+    return super.now();
+  }
+}
+
+interface Replay {
+  engine: ReplayEngine;
+  controls: ReplayControls | null;
 }
 
 export class App {
@@ -119,6 +142,9 @@ export class App {
   readonly coach: Coach;
   readonly themePicker: ThemePicker;
   readonly net: GameNet;
+  /** Null without IndexedDB (build/16 section 4). */
+  readonly recorder: GameRecorder | null;
+  readonly savedGames: SavedGamesView;
   /** False on a device without a graphics card: the CRT screen is off whatever the saved setting says. */
   readonly crtAvailable: boolean;
   private readonly doc: Document;
@@ -142,6 +168,7 @@ export class App {
   private savedState: StateMessage | null = null;
   private savedLobby: LobbyMessage | null = null;
   private savedNarration: NarrationMessage | null = null;
+  private replay: Replay | null = null;
 
   constructor(private readonly deps: AppDeps) {
     const doc = deps.doc;
@@ -150,10 +177,14 @@ export class App {
     this.crtAvailable = (deps.gpu ?? 'hardware') === 'hardware';
     bindUiTheme(doc, this.prefs);
     this.themePicker = new ThemePicker(byId(doc, SHELL_ROOT_ID), this.prefs);
-    this.clock = new GameClock(
+    const clock = new GameClock(
       () => deps.timers.now(),
-      () => (this.tutorial?.isOpen === true ? this.tutorial.now : null),
+      () => (this.tutorial?.isOpen === true ? this.tutorial.now : (this.replay?.engine.now ?? null)),
     );
+    this.clock = clock;
+    const store = deps.savedGames ?? null;
+    this.recorder = store === null ? null : new GameRecorder({ store, storage: deps.storage, timers: deps.timers, serverNow: () => clock.liveNow() });
+    this.savedGames = new SavedGamesView(doc, store, { onReplay: (game) => this.startReplay(game) }, deps.download === undefined ? {} : { download: deps.download });
     this.audio = deps.createAudio?.(this.prefs) ?? new SilentAudio(() => this.prefs.get());
     this.coach = new Coach(byId(doc, 'coach'), deps.storage);
     this.tutorial = new Tutorial(byId(doc, 'tutorial'), deps.storage, {
@@ -182,7 +213,8 @@ export class App {
       onHelp: () => this.tutorial.open(),
       onSettingsClosed: () => this.resetEndGame(),
       onCompareThemes: () => this.themePicker.open(),
-    }, { crtAvailable: this.crtAvailable });
+      onSavedGames: () => void this.savedGames.refresh(),
+    }, { crtAvailable: this.crtAvailable, savedGames: store !== null });
     this.lobby = new LobbyView(doc, deps.timers, {
       send: (message) => this.send(message),
       onHelp: () => this.tutorial.open(),
@@ -206,6 +238,9 @@ export class App {
     });
     byId(doc, 'confirm-end-game').addEventListener('click', () => this.confirmEndGame());
     byId(doc, 'settings-main-menu').addEventListener('click', () => this.returnToMainMenu());
+    // Test stubs may have no window, or one without listeners.
+    const view = doc.defaultView;
+    if (typeof view?.addEventListener === 'function') view.addEventListener('pagehide', () => this.recorder?.flush());
     this.show('landing');
   }
 
@@ -244,8 +279,9 @@ export class App {
     return this.net.send(message);
   }
 
-  /** A game action: to the practice table while it is open, otherwise to the server. */
+  /** A game action: to the practice table while it is open, otherwise to the server. Nothing during a replay. */
   private act(message: ClientMessage): boolean {
+    if (this.replay !== null) return false;
     if (this.tutorial.isOpen) {
       this.tutorial.act(message);
       return true;
@@ -254,6 +290,11 @@ export class App {
   }
 
   private statusChanged(status: NetStatus): void {
+    if (this.replay !== null) {
+      // The replay is not the live table: only the account gate hears about the connection.
+      if (status === 'auth-required' || status === 'not-approved') this.deps.onAccessProblem();
+      return;
+    }
     if (status === 'open' || status === 'connecting' || status === 'idle') {
       if (status === 'open') this.outageNoticed = false;
       return;
@@ -311,8 +352,13 @@ export class App {
     this.send({ t: 'join', roomCode, name: this.playerName() });
   }
 
-  /** Releases the seat, forgets it, and reloads into the main menu. */
+  /** Releases the seat, forgets it, and reloads into the main menu. A replay only reloads: a live seat stays saved. */
   returnToMainMenu(): void {
+    if (this.replay !== null) {
+      this.endReplay();
+      this.deps.reload();
+      return;
+    }
     this.net.leave();
     this.tutorial.close(false);
     this.deps.reload();
@@ -395,6 +441,7 @@ export class App {
         onChallenge: (raised) => this.act({ t: 'challenge', raised }),
         onGrant: (seat) => this.act({ t: 'grant', seat }),
         onAgain: () => this.act({ t: 'again' }),
+        onWatchAgain: () => this.replay?.engine.restart(),
         onMainMenu: () => this.returnToMainMenu(),
         onAutoCamera: (on) => this.scene?.setAutoCamera(on),
         firstPerson: this.scene.firstPerson,
@@ -406,7 +453,9 @@ export class App {
           if (this.scene?.focusSelf(6_000) !== true) this.hud?.toast('You are not seated at this table.', 'warn');
           this.tutorial.findSelf();
         },
-        onHelp: () => this.tutorial.open(),
+        onHelp: () => {
+          if (this.replay === null) this.tutorial.open();
+        },
         onSettings: () => this.menu.openSettings(),
         onCopyCode: () => {
           if (this.pub !== null) void this.copyTableCode(this.pub.roomCode, true);
@@ -500,6 +549,11 @@ export class App {
 
   /** Every animation frame: countdowns and the guide layout. */
   frame(): void {
+    const replay = this.replay;
+    if (replay !== null) {
+      replay.engine.tick(this.deps.timers.now());
+      replay.controls?.render();
+    }
     this.hud?.tick();
     this.coach.tick();
   }
@@ -508,7 +562,14 @@ export class App {
   // Messages (6.1)
   // ---------------------------------------------------------------------------
 
+  /** Every live server message: recorded first, then shown, unless a replay has the game screen. */
   handle(message: ServerMessage): void {
+    this.recorder?.record(message);
+    if (this.replay !== null) return;
+    this.route(message);
+  }
+
+  private route(message: ServerMessage): void {
     if (this.tutorial.isOpen && this.holdForPractice(message)) return;
     switch (message.t) {
       case 'welcome':
@@ -665,7 +726,8 @@ export class App {
     this.resetGameView();
     byId(this.doc, 'game').classList.remove('practice-mode');
     this.hud?.setPracticeMode(false);
-    if (lobby !== null) this.handle(lobby);
+    // Already recorded when it arrived.
+    if (lobby !== null) this.route(lobby);
     if (saved !== null && saved.pub.phase !== 'lobby') {
       this.applyState(saved.pub, saved.priv);
       if (narration !== null) this.hud?.setNarration(narration.text, narration.kind);
@@ -698,13 +760,15 @@ export class App {
     this.priv = priv;
     this.renderEndGameControls();
     const practice = this.tutorial.isOpen;
-    if (!practice) this.clock.sync(pub.serverNow);
+    const replaying = this.replay !== null;
+    // A replay never syncs the clock: its countdowns read the replay's own clock.
+    if (!practice && !replaying) this.clock.sync(pub.serverNow);
     if (pub.phase === 'lobby') return;
     this.show('game');
     const scene = this.scene;
     const hud = this.hud;
     if (scene === null || hud === null) return;
-    hud.setConnected(practice || this.net.getStatus() === 'open');
+    hud.setConnected(practice || replaying || this.net.getStatus() === 'open');
     const side = pub.config.infiltratorSide;
     scene.setPlayers(pub.players, priv.yourSeat, eliminations, side);
     for (const elimination of eliminations) {
@@ -897,7 +961,7 @@ export class App {
   // ---------------------------------------------------------------------------
 
   private canEndGame(): boolean {
-    return !this.tutorial.isOpen && this.host && this.pub !== null && this.pub.phase !== 'lobby' && this.pub.phase !== 'game_over';
+    return !this.tutorial.isOpen && this.replay === null && this.host && this.pub !== null && this.pub.phase !== 'lobby' && this.pub.phase !== 'game_over';
   }
 
   private renderEndGameControls(): void {
@@ -944,6 +1008,65 @@ export class App {
     this.menu.closeSettings();
     this.menu.closeEntry();
     this.lobby.cancelPending();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Replays (build/16 sections 7 and 8)
+  // ---------------------------------------------------------------------------
+
+  /** Plays a saved game through the normal game view, as an onlooker, from its first moment. */
+  startReplay(game: SavedGame): void {
+    this.menu.closeSaved();
+    this.tutorial.close(false);
+    this.endReplay();
+    this.resetGameView();
+    const engine = new ReplayEngine(game, {
+      reset: () => this.resetGameView(),
+      dispatch: (msg, catchingUp) => this.replayMessage(msg, catchingUp),
+    });
+    const replay: Replay = { engine, controls: null };
+    this.replay = replay;
+    byId(this.doc, 'game').classList.add('replay-mode');
+    this.show('game');
+    // The closed dialog hands focus back to its opener on the hidden menu, where Space would not reach the replay.
+    const active = this.doc.activeElement;
+    if (isHtmlElement(active) && !byId(this.doc, 'game').contains(active)) active.blur();
+    this.hud?.setReplayMode(true);
+    // Auto camera is on for every replay.
+    byId<HTMLInputElement>(this.doc, 'autocam').checked = true;
+    this.scene?.setAutoCamera(true);
+    replay.controls = new ReplayControls(this.doc, engine, this.deps.timers, { onExit: () => this.returnToMainMenu() });
+    engine.restart();
+    replay.controls.render();
+  }
+
+  /** Test and browser-check seam: the replay in progress. */
+  replayEngine(): ReplayEngine | null {
+    return this.replay?.engine ?? null;
+  }
+
+  /**
+   * One recorded message, deep-copied so a later seek shows it exactly as recorded. Snapshots go through applyState
+   * with the onlooker's private state; everything else through the normal message path. While a seek rebuilds the
+   * moment, no elimination is replayed.
+   */
+  private replayMessage(msg: RecordedMessage, catchingUp: boolean): void {
+    const message = structuredClone(msg);
+    if (message.t === 'state') {
+      if (catchingUp) this.effectsState = null;
+      this.applyState(message.pub, onlooker());
+    } else {
+      this.route(message);
+    }
+  }
+
+  private endReplay(): void {
+    const replay = this.replay;
+    if (replay === null) return;
+    replay.controls?.dispose();
+    this.replay = null;
+    this.hud?.setReplayMode(false);
+    byId(this.doc, 'game').classList.remove('replay-mode');
   }
 
   /** Test seam: the latest snapshot the App rendered. */

@@ -9,6 +9,7 @@ import { detectGpu } from './gpu.js';
 import { ClerkIdentity } from './identity-clerk.js';
 import { createMembershipStore, NetClient, type SocketLike } from './net.js';
 import { SafeStorage, browserTimers } from './platform.js';
+import { openSavedGames } from './savedGames.js';
 import { createGameScene } from './scene/create.js';
 import { mountShell } from './shell.js';
 
@@ -63,6 +64,8 @@ const app = new App({
   clipboard: (text) => win.navigator.clipboard.writeText(text),
   onAccessProblem: () => void gate?.refresh(true),
   gpu: detectGpu(document),
+  // Every game this browser takes part in is kept in IndexedDB (build/16). Without it there is no recorder.
+  savedGames: openSavedGames(() => win.indexedDB),
 });
 
 gate = new AccessGate({

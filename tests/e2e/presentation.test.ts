@@ -47,10 +47,10 @@ describe.skipIf(!E2E_ENABLED)('presentation and accessibility in a real browser'
     expect(await page.eval<boolean>('document.querySelector(".theme-picker").contains(document.activeElement)'), 'focus inside the look picker').toBe(true);
     await bot.dismissFirstVisit({ keyboard: true });
     expect(await page.eval<boolean>('!!document.querySelector("dialog[open]")'), 'first-visit dialogs closed by Escape').toBe(false);
-    // Landing: Tab walks the four menu options in order, each with a visible focus indicator.
+    // Landing: Tab walks the five menu options in order, each with a visible focus indicator.
     await page.focus('body');
     const order = await tabOrder(player, 14);
-    const menu = ['menu-new', 'menu-join', 'menu-settings', 'landing-help'];
+    const menu = ['menu-new', 'menu-join', 'menu-settings', 'landing-help', 'menu-saved'];
     expect(menu.every((id) => order.includes(id)), `tab order ${order.join(' > ')}`).toBe(true);
     expect(menu.map((id) => order.indexOf(id))).toEqual([...menu.map((id) => order.indexOf(id))].sort((a, b) => a - b));
     for (const id of menu) {
