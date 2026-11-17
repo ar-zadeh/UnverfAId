@@ -40,7 +40,7 @@ async function recordedGame(): Promise<{ driver: GameDriver; trace: Trace }> {
     ais: 2,
     seed: 17,
     brain: quietBrainFactory(),
-    config: { ...QUIET_CONFIG, startWithDay: true },
+    config: { ...QUIET_CONFIG, startWithDay: true, statusReports: true },
   });
   const trace = recordTrace(driver);
   await playScripted(driver, { scriptSeed: 4, until: (game) => game.game.phase === 'blackout' });

@@ -5,9 +5,9 @@
 // requirements (ENG-TURN-03, ENG-TURN-04, ENG-SCR-04) and from the timing brief (turnSeconds 30 s,
 // DRAFT_SETTLE_MS 1,200 ms, and the 2,000 ms cap of the AI budget margin).
 //
-// Timeline used by every discussion test. The intro holds 10,000 ms, the Day 1 status window 15,000 ms,
-// and the result hold 9,000 ms, so the first turn opens at 34,000 ms after the start. Each later turn
-// opens when the previous one reveals, 30,000 ms later.
+// Timeline used by every discussion test, which turns status reports on (they are off by default): the intro holds
+// 10,000 ms, the Day 1 status window 15,000 ms, and the result hold 9,000 ms, so the first turn opens at 34,000 ms
+// after the start. Each later turn opens when the previous one reveals, 30,000 ms later.
 //
 // Private machinery is reached by bracket access, the same way status-vote.test.ts does it. The
 // `killSeats` helper edits a seat record of the private table, and `spyQueue` wraps the private `queue`
@@ -23,6 +23,10 @@ import { createGame, DEFAULT_START_MS, type CreateGameOptions, type GameDriver }
 import { scriptedBrainFactory, type BrainCall, type ScriptedBrainFactory, type ScriptedBrainHandle, type ScriptedOutcome } from '../helpers/scripted-brain.js';
 import { createDriverRegistry, humanIdOf, humanIdsOf, humanSeatsOf, killAiSeats, killHumanSeats, killSeats, lastPubOf, livingCodenamesOf, noticesOf, nth, publicStatesOf, revealsOf, spyQueue, type QueueCall } from '../helpers/engine-fixtures.js';
 
+/** A driver with the status vote on, so the absolute times below include the morning vote (off by default). */
+function voteGame(options: CreateGameOptions): GameDriver {
+  return drivers.track(createGame({ ...options, config: { statusReports: true, ...options.config } }));
+}
 /** The turn length of `turnSeconds` 30. */
 const TURN_MS = 30_000;
 /** The first discussion turn opens this long after the start: intro + status window + result hold. */
@@ -71,7 +75,7 @@ async function discussion(
   options: CreateGameOptions,
   prepare: (driver: GameDriver) => void = () => {},
 ): Promise<GameDriver> {
-  const driver = drivers.track(createGame(options));
+  const driver = voteGame(options);
   prepare(driver);
   void driver.run();
   await driver.advanceToPhase('day_discussion');
@@ -188,7 +192,7 @@ describe('ENG-TURN-01 and ENG-TURN-02: a turn lasts its full length for everyone
   });
 
   it('ENG-TURN-02 control: a reveal sent before turnEndsAt is caught by the early-reveal check', async () => {
-    const driver = drivers.track(createGame({ mode: 'ai', humans: 4, ais: 2, seed: 21 }));
+    const driver = voteGame({ mode: 'ai', humans: 4, ais: 2, seed: 21 });
     killAiSeats(driver);
     const game = driver.game;
     // Harness: the first turn's wait resolves at once, which is the early publication this control must catch.
@@ -338,7 +342,7 @@ describe('ENG-TURN-03 and ENG-TURN-06: explicit sends, notices, and private ackn
 
 describe('ENG-TURN-04: the three rejection notices and their precedence', () => {
   it('ENG-TURN-04: a send during the status vote gets only the speaking-turn notice; the same seat is heard in its discussion turn', async () => {
-    const driver = drivers.track(createGame({ mode: 'ai', humans: 4, ais: 2, seed: 25 }));
+    const driver = voteGame({ mode: 'ai', humans: 4, ais: 2, seed: 25 });
     killAiSeats(driver);
     void driver.run();
     await driver.advanceToPhase('day_status_vote');
@@ -511,7 +515,8 @@ describe('ENG-TURN-05 and ENG-TURN-06: drafts, settling, and the buzzer', () => 
 
     await driver.clock.advanceTo(start + 2_000 + SETTLE_MS);
     expect(queued).toEqual([{ text: 'Draft one', source: 'draft', at: start + 3_200 }]);
-    expect(lastPriv(driver.host, speaker)).toMatchObject({ submitted: true, sentText: 'Draft one' });
+    // A settled draft sends nothing, not even a state to the speaker: "Sent" shows only after an explicit send (G queueDraft).
+    expect(lastPriv(driver.host, speaker)).toMatchObject({ submitted: false, sentText: null });
     expect(noticesOf(driver.host, speaker, 1)).toEqual([]);
     expect(receivedSince(driver.host, others, before)).toEqual([]);
   });
@@ -750,7 +755,7 @@ describe('ENG-TURN-07, ENG-AI-01, ENG-AI-02, ENG-TRANS-05: the AI speaker', () =
     const world: ClockRef = { clock: null };
     const scripted = scriptedBrainFactory({ behaviors: { speak: answerAfter(world, 29_000, 'Too slow'), statusVote: false } });
     let queued: QueueCall[] = [];
-    const driver = drivers.track(createGame({ mode: 'ai', humans: 4, ais: 2, seed: 39, brain: scripted.factory }));
+    const driver = voteGame({ mode: 'ai', humans: 4, ais: 2, seed: 39, brain: scripted.factory });
     world.clock = driver.clock;
     killHumanSeats(driver);
     queued = spyQueue(driver);
@@ -769,7 +774,7 @@ describe('ENG-TURN-07, ENG-AI-01, ENG-AI-02, ENG-TRANS-05: the AI speaker', () =
     const world: ClockRef = { clock: null };
     const scripted = scriptedBrainFactory({ behaviors: { speak: answerAfter(world, 27_000, 'On time'), statusVote: false } });
     let queued: QueueCall[] = [];
-    const driver = drivers.track(createGame({ mode: 'ai', humans: 4, ais: 2, seed: 39, brain: scripted.factory }));
+    const driver = voteGame({ mode: 'ai', humans: 4, ais: 2, seed: 39, brain: scripted.factory });
     world.clock = driver.clock;
     killHumanSeats(driver);
     queued = spyQueue(driver);
@@ -840,7 +845,7 @@ describe('ENG-TURN-07, ENG-AI-01, ENG-AI-02, ENG-TRANS-05: the AI speaker', () =
 
   it('ENG-AI-06 ENG-LIFE-07: with no Audience an AI turn starts no call, runs its full clock, and reveals passed; calls resume at the next turn', async () => {
     const scripted = scriptedBrainFactory({ behaviors: { speak: { text: 'Hello' }, statusVote: false } });
-    const driver = drivers.track(createGame({ mode: 'ai', humans: 4, ais: 2, seed: 42, brain: scripted.factory }));
+    const driver = voteGame({ mode: 'ai', humans: 4, ais: 2, seed: 42, brain: scripted.factory });
     killHumanSeats(driver);
     const members = humanIdsOf(driver.game);
     for (const memberId of members) {
@@ -893,7 +898,7 @@ describe('ENG-TURN-07, ENG-AI-01, ENG-AI-02, ENG-TRANS-05: the AI speaker', () =
 
   it('ENG-TURN-09 defence and icebreaker turns pass their own context fields to speak', async () => {
     const scripted = scriptedBrainFactory({ behaviors: { speak: { text: null }, statusVote: false } });
-    const driver = drivers.track(createGame({ mode: 'ai', humans: 4, ais: 2, seed: 44, brain: scripted.factory }));
+    const driver = voteGame({ mode: 'ai', humans: 4, ais: 2, seed: 44, brain: scripted.factory });
     const game = driver.game;
     // Harness: the discussion slot stops at the trial phase, so the test can call one turn of each kind.
     game['discussion'] = async (): Promise<void> => {
@@ -924,7 +929,7 @@ describe('ENG-TURN-07, ENG-AI-01, ENG-AI-02, ENG-TRANS-05: the AI speaker', () =
 
   it('ENG-TURN-09 challenge answers: the challenge context reaches speak, the turn lasts challengeSeconds, and the reveal names the holder', async () => {
     const scripted = scriptedBrainFactory({ behaviors: { speak: { text: null }, statusVote: false } });
-    const driver = drivers.track(createGame({ mode: 'ai', humans: 4, ais: 2, seed: 45, brain: scripted.factory }));
+    const driver = voteGame({ mode: 'ai', humans: 4, ais: 2, seed: 45, brain: scripted.factory });
     const game = driver.game;
     game['discussion'] = async (): Promise<void> => {
       game['enterPhase']('day_trial');

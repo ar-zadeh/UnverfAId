@@ -10,13 +10,16 @@ import { AccessService } from './access.js';
 import { ClerkIdentityProvider } from './identity-clerk.js';
 import { ResendNotifier } from './notifier-resend.js';
 import type { Mode } from './config.js';
-import { OriginPolicy } from './origin.js';
+import { isLoopbackHostname, OriginPolicy } from './origin.js';
 import { TicketStore } from './socket-tickets.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
 /** Optional local file. Environment variables take precedence over it. */
 export const ACCESS_CONFIG_FILE = 'game-access.config.json';
+
+/** The sender of the owner email when APPROVAL_EMAIL_FROM is not set (the provider's shared test sender). */
+export const DEFAULT_APPROVAL_EMAIL_FROM = 'AI Against Humanity <onboarding@resend.dev>';
 
 const FileSchema = z.strictObject({
   ownerEmail: z.string().optional(),
@@ -33,7 +36,8 @@ export interface AccountSettings {
   clerkJwtKey: string | undefined;
   clerkApiUrl: string | undefined;
   resendApiKey: string | undefined;
-  approvalEmailFrom: string | undefined;
+  /** APPROVAL_EMAIL_FROM, or the provider's shared sender when it is not set. */
+  approvalEmailFrom: string;
 }
 
 function blank(value: string | undefined): string | undefined {
@@ -66,7 +70,11 @@ function readAccessFile(root: string | undefined): { ownerEmail?: string; appUrl
   }
 }
 
-/** A valid http(s) URL without credentials. HTTPS is required in production. Returns null when refused. */
+/**
+ * A valid http(s) URL without credentials. HTTPS is required in production, except for a URL that
+ * names this machine (localhost, 127.0.0.1, [::1]): that is a local run of the built app. Returns
+ * null when refused.
+ */
 function parseAppUrl(value: string, mode: Mode): string | null {
   let url: URL;
   try {
@@ -80,7 +88,7 @@ function parseAppUrl(value: string, mode: Mode): string | null {
   if (url.username !== '' || url.password !== '') {
     return null;
   }
-  if (mode === 'production' && url.protocol !== 'https:') {
+  if (mode === 'production' && url.protocol !== 'https:' && !isLoopbackHostname(url.hostname)) {
     return null;
   }
   return url.href.replace(/\/+$/, '');
@@ -133,7 +141,7 @@ export function loadAccountSettings(env: Env, mode: Mode, projectRoot?: string):
     clerkJwtKey: blank(env.CLERK_JWT_KEY),
     clerkApiUrl,
     resendApiKey: blank(env.RESEND_API_KEY),
-    approvalEmailFrom: blank(env.APPROVAL_EMAIL_FROM),
+    approvalEmailFrom: blank(env.APPROVAL_EMAIL_FROM) ?? DEFAULT_APPROVAL_EMAIL_FROM,
   };
 }
 
@@ -168,8 +176,10 @@ export function buildAccounts(options: BuildAccountsOptions): AccountsWiring | u
   } catch {
     return undefined;
   }
+  // The owner email needs only the Resend key and the app URL (for the review link); the sender
+  // defaults to the provider's shared one.
   const notifier =
-    settings.resendApiKey !== undefined && settings.approvalEmailFrom !== undefined && settings.appUrl !== null
+    settings.resendApiKey !== undefined && settings.appUrl !== null
       ? new ResendNotifier({
           apiKey: settings.resendApiKey,
           from: settings.approvalEmailFrom,

@@ -210,7 +210,7 @@ describe('ENG-LIGHT-02 ENG-OVER-02: the win check and the hold', () => {
     void driver.run();
     await driver.advanceToPhase('lights_on');
     expect(driver.game.snapshot().winner).toBeNull();
-    await driver.advanceToPhase('day_status_vote');
+    await driver.advanceToPhase('day_discussion');
     expect(driver.game.snapshot().dayNumber).toBe(1);
   });
 });

@@ -40,6 +40,14 @@ afterEach(() => {
 });
 
 /**
+ * Status reports are a host setting that is off by default (build/03 section 5). Every game in this file exercises
+ * the vote, so it turns the setting on, and a test's own `config` is merged over it.
+ */
+function voteGame(options: CreateGameOptions): GameDriver {
+  return drivers.track(createGame({ ...options, config: { statusReports: true, ...options.config } }));
+}
+
+/**
  * Builds a driver, applies `prepare` before the Game starts, starts it, and steps to the status window of
  * Day 1. The window opens at the end of the intro, so the window is open when this returns.
  */
@@ -47,7 +55,7 @@ async function openVote(
   options: CreateGameOptions,
   prepare: (driver: GameDriver) => void = () => {},
 ): Promise<GameDriver> {
-  const driver = drivers.track(createGame(options));
+  const driver = voteGame(options);
   prepare(driver);
   void driver.run();
   await driver.advanceToPhase('day_status_vote');
@@ -649,7 +657,7 @@ describe('ENG-STAT-04 and ENG-AI-01: the AI asks', () => {
 describe('ENG-AI-06 and ENG-LIFE-07: the Audience gate', () => {
   it('ENG-AI-06 with no Audience no call starts, the window still runs its clock, and calls resume at the next day vote once an Audience returns', async () => {
     const scripted = scriptedBrainFactory({ behaviors: { statusVote: true } });
-    const driver = drivers.track(createGame({ ...SIX, brain: scripted.factory }));
+    const driver = voteGame({ ...SIX, brain: scripted.factory });
     for (const memberId of driver.host.members()) {
       driver.host.setConnected(memberId, false);
     }
@@ -877,7 +885,7 @@ describe('ENG-STAT-07 and ENG-TRANS-06: a rejected vote', () => {
 
 describe('ENG-STAT-09: no vote once no report remains', () => {
   it('ENG-STAT-09 with no report left, Day 1 opens no vote and the phases go straight to discussion', async () => {
-    const driver = drivers.track(createGame(SIX));
+    const driver = voteGame(SIX);
     driver.game['table'].statusReportsRemaining = 0;
     void driver.run();
     const seen = new Set<string>();
@@ -893,7 +901,7 @@ describe('ENG-STAT-09: no vote once no report remains', () => {
   });
 
   it('ENG-STAT-09 contrast: with one report left, the same table opens the vote', async () => {
-    const driver = drivers.track(createGame(SIX));
+    const driver = voteGame(SIX);
     driver.game['table'].statusReportsRemaining = 1;
     void driver.run();
     await driver.advanceToPhase('day_status_vote');
@@ -902,7 +910,7 @@ describe('ENG-STAT-09: no vote once no report remains', () => {
   });
 
   it('ENG-STAT-09 status_vote is ignored when no report is left, even if the vote phase is forced', async () => {
-    const driver = drivers.track(createGame(SIX));
+    const driver = voteGame(SIX);
     driver.game['table'].statusReportsRemaining = 0;
     void driver.run();
     await driver.advanceToPhase('day_discussion');
@@ -916,7 +924,7 @@ describe('ENG-STAT-09: no vote once no report remains', () => {
   });
 
   it('ENG-STAT-09 two approved reports spend both, and Day 3 opens no vote', async () => {
-    const driver = drivers.track(createGame(SIX));
+    const driver = voteGame(SIX);
     passDayPhases(driver);
     void driver.run();
     const seen: string[] = [];
@@ -952,6 +960,84 @@ describe('ENG-STAT-09: no vote once no report remains', () => {
     raise(driver, humanSeatsOf(driver.game));
     expect(driver.game.snapshot().statusVote).toBeNull();
     expect(stateCount(driver.host, 'h0')).toBe(before);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// build/03 section 5: status reports are a host setting that is off by default
+// ---------------------------------------------------------------------------------------------
+
+describe('the statusReports setting: off by default, nothing of the vote happens', () => {
+  /** Runs three days with the default config (no `statusReports`), and every AI would raise a hand if it were asked. */
+  async function threeDaysOff(options: CreateGameOptions): Promise<{ driver: GameDriver; seen: string[]; scripted: ScriptedBrainFactory }> {
+    const scripted = scriptedBrainFactory({ behaviors: { statusVote: true } });
+    const driver = drivers.track(createGame({ ...options, brain: scripted.factory }));
+    expect(driver.game.snapshot().config.statusReports).toBe(false);
+    passDayPhases(driver);
+    void driver.run();
+    const seen: string[] = [];
+    await stepUntil(
+      driver,
+      () => driver.game.phase === 'day_discussion' && driver.game.snapshot().dayNumber === 3,
+      () => {
+        const snap = driver.game.snapshot();
+        seen.push(`${snap.dayNumber}:${snap.phase}`);
+      },
+    );
+    return { driver, seen, scripted };
+  }
+
+  it('Day 1, Day 2 and Day 3 go from the lights straight to the discussion, with no vote phase or record', async () => {
+    const { driver, seen } = await threeDaysOff(SIX);
+    expect(seen.filter((entry) => entry.endsWith(':day_status_vote'))).toEqual([]);
+    expect(seen).toContain('1:day_discussion');
+    expect(seen).toContain('2:day_discussion');
+    expect(driver.game.snapshot().statusVote).toBeNull();
+    // The shared allowance is untouched: nothing was ever spent, and no report was ever published.
+    expect(driver.game.snapshot()).toMatchObject({ statusReportsRemaining: 2, latestStatusReport: null });
+  });
+
+  it('no AI is asked for a hand, and neither the Narrator nor the Transcript mentions a report', async () => {
+    const { driver, scripted } = await threeDaysOff(SIX);
+    await settle();
+    expect(statusCalls(scripted)).toEqual([]);
+    const { messages, entries } = everything(driver);
+    const narrations = messages.filter((message): message is Extract<ServerMessage, { t: 'narration' }> => message.t === 'narration');
+    expect(narrations.some((message) => /status report/i.test(message.text))).toBe(false);
+    expect(JSON.stringify(entries)).not.toMatch(/status ?report|statusVote|statusReport/i);
+    expect(countLeaks(messages, entries)).toEqual([]);
+  });
+
+  it('a status_vote message from a player is ignored in every phase, and nothing is pushed', async () => {
+    const { driver } = await threeDaysOff(SIX);
+    const before = stateCount(driver.host, 'h0');
+    raise(driver, humanSeatsOf(driver.game));
+    expect(driver.game.snapshot().statusVote).toBeNull();
+    expect(driver.game.snapshot().latestStatusReport).toBeNull();
+    expect(stateCount(driver.host, 'h0')).toBe(before);
+  });
+
+  it('every state and every private state a member received shows no vote, in both modes', async () => {
+    for (const options of [SIX, { mode: 'humans', humans: 2, ais: 4, seed: 5 } as CreateGameOptions]) {
+      const { driver } = await threeDaysOff(options);
+      for (const memberId of driver.host.members()) {
+        for (const state of driver.host.messagesTo(memberId, 'state')) {
+          expect(state.pub.phase).not.toBe('day_status_vote');
+          expect(state.pub.statusVote).toBeNull();
+          expect(state.pub.config.statusReports).toBe(false);
+          expect(state.priv.statusVoteRaised).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('contrast: the same table with the setting on opens the vote on Day 1 and asks each AI once', async () => {
+    const scripted = scriptedBrainFactory({ behaviors: { statusVote: true } });
+    const driver = await openVote({ ...SIX, brain: scripted.factory });
+    await settle();
+    expect(driver.game.snapshot().config.statusReports).toBe(true);
+    expect(driver.game.snapshot().statusVote).toMatchObject({ open: true, eligible: 6 });
+    expect(statusCalls(scripted)).toHaveLength(2);
   });
 });
 

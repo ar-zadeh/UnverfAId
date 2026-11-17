@@ -181,7 +181,7 @@ export class Coach {
     const box = this.resolve(step);
     if (box === null) {
       this.ring.hidden = true;
-      this.card.removeAttribute('data-arrow');
+      this.card.dataset.arrow = 'none';
       this.card.style.left = `${Math.round((vw - cw) / 2)}px`;
       this.card.style.top = `${Math.round(vh * 0.6 - ch / 2)}px`;
       return;
@@ -193,19 +193,32 @@ export class Coach {
     this.ring.style.height = `${box.height + 16}px`;
     const gap = 16;
     const edge = 12;
-    const places: { arrow: string; left: number; top: number; fits: boolean }[] = [
-      { arrow: 'top', left: box.left + box.width / 2 - cw / 2, top: box.top + box.height + 8 + gap, fits: box.top + box.height + 8 + gap + ch + edge <= vh },
-      { arrow: 'bottom', left: box.left + box.width / 2 - cw / 2, top: box.top - 8 - gap - ch, fits: box.top - 8 - gap - ch >= edge },
-      { arrow: 'left', left: box.left + box.width + 8 + gap, top: box.top + box.height / 2 - ch / 2, fits: box.left + box.width + 8 + gap + cw + edge <= vw },
-      { arrow: 'right', left: box.left - 8 - gap - cw, top: box.top + box.height / 2 - ch / 2, fits: box.left - 8 - gap - cw >= edge },
-    ];
-    const place = places.find((p) => p.fits) ?? places[0];
-    if (place === undefined) return;
-    const left = Math.min(Math.max(edge, place.left), Math.max(edge, vw - cw - edge));
-    const top = Math.min(Math.max(edge, place.top), Math.max(edge, vh - ch - edge));
+    // Where there is room: below, above, right, then left of the target, 16 px from its box.
+    let arrow: string;
+    let wantLeft: number;
+    let wantTop: number;
+    if (box.top + box.height + gap + ch < vh - edge) {
+      wantTop = box.top + box.height + gap;
+      wantLeft = box.left + box.width / 2 - cw / 2;
+      arrow = 'top';
+    } else if (box.top - gap - ch > edge) {
+      wantTop = box.top - gap - ch;
+      wantLeft = box.left + box.width / 2 - cw / 2;
+      arrow = 'bottom';
+    } else if (box.left + box.width + gap + cw < vw - edge) {
+      wantLeft = box.left + box.width + gap;
+      wantTop = box.top + box.height / 2 - ch / 2;
+      arrow = 'left';
+    } else {
+      wantLeft = box.left - gap - cw;
+      wantTop = box.top + box.height / 2 - ch / 2;
+      arrow = 'right';
+    }
+    const left = Math.max(edge, Math.min(vw - cw - edge, wantLeft));
+    const top = Math.max(edge, Math.min(vh - ch - edge, wantTop));
     this.card.style.left = `${Math.round(left)}px`;
     this.card.style.top = `${Math.round(top)}px`;
-    this.card.dataset.arrow = place.arrow;
+    this.card.dataset.arrow = arrow;
     const cx = box.left + box.width / 2 - left;
     const cy = box.top + box.height / 2 - top;
     this.card.style.setProperty('--ax', `${Math.round(Math.min(Math.max(18, cx), cw - 18))}px`);

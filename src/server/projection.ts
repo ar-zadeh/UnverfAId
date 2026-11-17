@@ -236,10 +236,15 @@ export function projectPublicState(snapshot: TableSnapshot, serverNow: number): 
 // 3. Private projection (build/04 section 5; CON-PRIV-01..09)
 // ---------------------------------------------------------------------------
 
-/** Own speaking turn that is open: the recipient is the speaker and the message window is live. */
-function ownOpenText(snapshot: TableSnapshot, seat: number): string | null {
+/**
+ * The speaker's own explicit send (G `sentText`). A settled draft, the AI's answer and the buzzer never change it,
+ * so the speaker's box reads "Sent" only after a real Send. It lasts through the buzzer and the reviewing wait until the
+ * turn record is cleared at the reveal, and only in the speaking phases (G `speaking && currentSpeakerSeat === seat`).
+ */
+function ownSentText(snapshot: TableSnapshot, seat: number): string | null {
   const turn = snapshot.turn;
-  return turn !== null && turn.open && turn.speakerSeat === seat ? turn.pendingText : null;
+  const speaking = snapshot.phase === 'day_discussion' || snapshot.phase === 'day_trial';
+  return speaking && turn !== null && turn.speakerSeat === seat ? (turn.sentText ?? null) : null;
 }
 
 /**
@@ -284,7 +289,7 @@ export function projectPrivateState(snapshot: TableSnapshot, humanId: string): P
       .filter((other) => other.alive && other.role === 'infiltrator' && other.seat !== seat)
       .map((other) => other.seat),
   );
-  const text = ownOpenText(snapshot, seat);
+  const text = ownSentText(snapshot, seat);
 
   const challengeRaisedNow =
     challenge !== null && (challenge.stage === 'call' || challenge.stage === 'grant') && challenge.raisedSeats.includes(seat);

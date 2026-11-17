@@ -407,6 +407,7 @@ async function runTurn(scenario: Scenario, arrivals: readonly Request[], wrap: H
   };
   const config: GameConfig = {
     ...DEFAULT_CONFIG,
+    statusReports: true,
     icebreaker: false,
     turnSeconds: scenario.turnSeconds,
     discussionRounds: 2,

@@ -18,6 +18,15 @@ const STYLESHEET_PATTERN = /(^|\/)styles\.css$/;
 const ICON_HREF = './assets/mark.svg';
 const MAIN_MODULE_PATTERN = /(^|\/)main\.ts$/;
 
+// The game typography (Cinzel and Pirata One, plus the Crimson and Phosphor faces of build/13 section 5.1)
+// comes from Google Fonts: two preconnect hints and one stylesheet. They are the only external references
+// the shell may make.
+const FONTS_HOST = 'https://fonts.googleapis.com';
+const FONTS_STATIC_HOST = 'https://fonts.gstatic.com';
+const FONTS_STYLESHEET_HREF =
+  'https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&family=Montserrat:wght@600;700;800&family=Pirata+One&family=Share+Tech+Mono&family=VT323&display=swap';
+const FONT_HREFS = [FONTS_HOST, FONTS_STATIC_HOST, FONTS_STYLESHEET_HREF];
+
 /**
  * Returns one message per way the document breaks FND-SHELL-01 and FND-SHELL-05 or FND-ASSET-05.
  * An empty array means the document passes.
@@ -40,10 +49,14 @@ function shellProblems(html: string): string[] {
     problems.push('expected exactly one title with the exact text');
   }
 
-  const stylesheets = doc.querySelectorAll('link[rel="stylesheet"]');
-  const stylesheetHref = stylesheets[0]?.getAttribute('href') ?? '';
-  if (stylesheets.length !== 1 || !STYLESHEET_PATTERN.test(stylesheetHref)) {
+  const stylesheets = Array.from(doc.querySelectorAll('link[rel="stylesheet"]'));
+  const localStylesheets = stylesheets.filter((link) => link.getAttribute('href') !== FONTS_STYLESHEET_HREF);
+  const stylesheetHref = localStylesheets[0]?.getAttribute('href') ?? '';
+  if (localStylesheets.length !== 1 || !STYLESHEET_PATTERN.test(stylesheetHref)) {
     problems.push('expected exactly one stylesheet link to styles.css');
+  }
+  if (stylesheets.length - localStylesheets.length !== 1) {
+    problems.push('expected exactly one Google Fonts stylesheet for the game typography');
   }
 
   const modules = doc.querySelectorAll('script[type="module"]');
@@ -62,8 +75,15 @@ function shellProblems(html: string): string[] {
     problems.push('expected exactly one favicon link to the supplied mark.svg');
   }
 
-  if (doc.querySelectorAll('link').length !== 2) {
-    problems.push('expected exactly two link elements: the stylesheet and the favicon');
+  const preconnects = Array.from(doc.querySelectorAll('link[rel="preconnect"]')).map((link) => link.getAttribute('href'));
+  if (preconnects.length !== 2 || !preconnects.includes(FONTS_HOST) || !preconnects.includes(FONTS_STATIC_HOST)) {
+    problems.push('expected preconnect hints for exactly the two Google Fonts hosts');
+  }
+
+  if (doc.querySelectorAll('link').length !== 5) {
+    problems.push(
+      'expected exactly five link elements: the favicon, the two font hints, the font stylesheet and styles.css',
+    );
   }
 
   if (doc.querySelectorAll('script').length !== 1) {
@@ -83,6 +103,7 @@ function shellProblems(html: string): string[] {
     `href=${stylesheetHref}`,
     `src=${moduleSrc}`,
     `href=${ICON_HREF}`,
+    ...FONT_HREFS.map((href) => `href=${href}`),
   ];
   for (const value of resourceValues) {
     if (!allowedResources.includes(value)) {
@@ -133,11 +154,12 @@ describe('index.html shell document', () => {
     expect(titles[0]?.textContent).toBe(EXPECTED_TITLE);
   });
 
-  it('FND-SHELL-01: exactly one stylesheet link points at styles.css', () => {
+  it('FND-SHELL-01: exactly one stylesheet link points at styles.css, next to the one Google Fonts stylesheet', () => {
     const doc = new DOMParser().parseFromString(VALID_SHELL_HTML, 'text/html');
-    const stylesheets = doc.querySelectorAll('link[rel="stylesheet"]');
-    expect(stylesheets).toHaveLength(1);
-    expect(stylesheets[0]?.getAttribute('href')).toMatch(STYLESHEET_PATTERN);
+    const hrefs = Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).map((link) => link.getAttribute('href') ?? '');
+    expect(hrefs).toHaveLength(2);
+    expect(hrefs.filter((href) => STYLESHEET_PATTERN.test(href))).toHaveLength(1);
+    expect(hrefs.filter((href) => href === FONTS_STYLESHEET_HREF)).toHaveLength(1);
   });
 
   it('FND-SHELL-01: exactly one module script references main.ts', () => {
@@ -152,15 +174,18 @@ describe('index.html shell document', () => {
     expect(doc.querySelectorAll('#' + ROOT_ID)).toHaveLength(1);
   });
 
-  it('FND-SHELL-05: the document requests only styles.css, main.ts, and the supplied favicon', () => {
+  it('FND-SHELL-05: the document requests only styles.css, main.ts, the supplied favicon, and the Google Fonts typography', () => {
     const doc = new DOMParser().parseFromString(VALID_SHELL_HTML, 'text/html');
     const resources = Array.from(doc.querySelectorAll('*')).flatMap((element) =>
       RESOURCE_ATTRIBUTES.filter((name) => element.hasAttribute(name)).map(
         (name) => element.getAttribute(name) ?? '',
       ),
     );
-    expect(resources).toHaveLength(3);
+    expect(resources).toHaveLength(3 + FONT_HREFS.length);
     expect(resources).toContain(ICON_HREF);
+    for (const href of FONT_HREFS) {
+      expect(resources).toContain(href);
+    }
     expect(resources.some((value) => STYLESHEET_PATTERN.test(value))).toBe(true);
     expect(resources.some((value) => MAIN_MODULE_PATTERN.test(value))).toBe(true);
   });
@@ -217,6 +242,22 @@ describe('index.html shell document', () => {
           '<link rel="stylesheet" href="./styles.css">',
           '<link rel="stylesheet" href="./styles.css">\n    <link rel="icon" href="./other.svg">',
         ),
+      },
+      {
+        name: 'FND-SHELL-05: a stylesheet from any other host is rejected',
+        html: variantOf(
+          VALID_SHELL_HTML,
+          '<link rel="stylesheet" href="./styles.css">',
+          '<link rel="stylesheet" href="./styles.css">\n    <link rel="stylesheet" href="https://example.com/other.css">',
+        ),
+      },
+      {
+        name: 'FND-SHELL-05: the Google Fonts stylesheet asking for another family is rejected',
+        html: variantOf(VALID_SHELL_HTML, 'family=Pirata+One', 'family=Other+Font'),
+      },
+      {
+        name: 'FND-SHELL-05: a missing Google Fonts preconnect hint is rejected',
+        html: variantOf(VALID_SHELL_HTML, '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>', ''),
       },
       {
         name: 'FND-ASSET-05: the favicon points somewhere else',

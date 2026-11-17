@@ -21,6 +21,12 @@ const BUILD_TIMEOUT_MS = 90_000;
 const UNLISTED_NAME = 'AAH_UNLISTED_SECRET';
 const CONTRAST_NAME = 'VITE_CLERK_PUBLISHABLE_KEY';
 
+/**
+ * The one external dependency of the shell: the game typography from Google Fonts (two preconnect hints and
+ * one stylesheet), exactly as in the reference page. Every other external reference is still rejected.
+ */
+const FONT_REFERENCE_PATTERN = /^https:\/\/fonts\.(?:googleapis|gstatic)\.com(?:\/|$)/;
+
 /** Helper function names from tests/helpers/ that must never reach the client bundle (FND-SEC-06). */
 const TEST_HELPER_NAMES = ['makeSentinel', 'cleanChildEnv', 'useTmpDir', 'useProjectFixtures'];
 
@@ -242,8 +248,12 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
       const html = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
       expect(html).toContain('<div id="app">');
       const references = [...html.matchAll(/\b(?:src|href)\s*=\s*(["'])(.*?)\1/g)].map((match) => match[2] ?? '');
+      expect(
+        references.filter((ref) => FONT_REFERENCE_PATTERN.test(ref)),
+        'the Google Fonts hints and stylesheet',
+      ).toHaveLength(3);
       const resolved = references
-        .filter((ref) => !ref.endsWith('/mark.svg'))
+        .filter((ref) => !ref.endsWith('/mark.svg') && !FONT_REFERENCE_PATTERN.test(ref))
         .map((ref) => {
           expect(/^[a-z]+:/i.test(ref) || ref.startsWith('//'), `external reference ${ref}`).toBe(false);
           const clean = ref.split(/[?#]/)[0] ?? '';
@@ -279,7 +289,8 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
       // Every supplied public file is served byte for byte, and its listed hash matches.
       const sums = fs.readFileSync(path.join(BUILD_DIR, 'assets', 'SHA256SUMS.txt'), 'utf8').split('\n');
       const publicEntries = sums.map((line) => /^([0-9a-f]{64}) [ *](runtime\/public\/.+?)\r?$/.exec(line)).filter((m): m is RegExpExecArray => m !== null);
-      expect(publicEntries.length).toBe(16 + 9 + 3);
+      // 16 models, 9 textures, 3 more public files, and the 8 role cards (build/14 section 1).
+      expect(publicEntries.length).toBe(16 + 9 + 3 + 8);
       for (const entry of publicEntries) {
         const relative = (entry[2] as string).replace('runtime/public/', '');
         expect(files, relative).toContain(relative);
@@ -287,12 +298,21 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
         expect(digest, relative).toBe(entry[1]);
       }
       expect(files.filter((f) => f.endsWith('.glb'))).toHaveLength(16);
+      const cards = ['hunter', 'guardian', 'infiltrator', 'mastermind'].flatMap((key) => [`cards/${key}.webp`, `cards/${key}-sign.webp`]);
+      expect(files.filter((f) => f.startsWith('cards/')).sort()).toEqual(cards.sort());
       expect(files).toContain('voice-credits.txt');
       expect(files).toContain('models/realistic/LICENSE.txt');
       expect(files).toContain('textures/bunker/LICENSE.txt');
 
       // The recordings the code plays are bundled once each; the alternates and sources are not shipped.
-      const audio = files.filter((f) => /\.(mp3|wav)$/.test(f));
+      // The practice tutorial's read-aloud clips (build/12 section 8) are bundled once each as well.
+      const voiceManifest = JSON.parse(
+        fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'client', 'assets', 'tutorial-voice', 'manifest.json'), 'utf8'),
+      ) as { clips: Record<string, { file: string }> };
+      const voiceFiles = new Set(Object.values(voiceManifest.clips).map((clip) => `assets/${clip.file}`));
+      const unhashed = files.filter((f) => /\.(mp3|wav)$/.test(f)).map((f) => f.replace(/-[\w-]{8}\.(mp3|wav)$/, '.$1'));
+      expect(unhashed.filter((f) => voiceFiles.has(f)).sort()).toEqual([...voiceFiles].sort());
+      const audio = files.filter((f) => /\.(mp3|wav)$/.test(f) && !voiceFiles.has(f.replace(/-[\w-]{8}\.(mp3|wav)$/, '.$1')));
       expect(audio.map((f) => f.replace(/-[\w-]{8}\.(mp3|wav)$/, '.$1')).sort()).toEqual(
         [
           'assets/freesound_community-girl_scream-6465.mp3',

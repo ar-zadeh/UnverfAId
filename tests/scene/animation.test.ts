@@ -209,12 +209,14 @@ describe('first person', () => {
 });
 
 describe('the CRT size', () => {
-  it('is 480 pixels on the short side whatever the screen, and never enlarges a smaller one', () => {
-    expect(SCAN_LINES).toBe(480);
-    expect(internalSize(1280, 720)).toEqual({ width: 853, height: 480 });
-    expect(internalSize(1920, 1080)).toEqual({ width: 853, height: 480 });
-    expect(internalSize(2560, 1440)).toEqual({ width: 853, height: 480 });
-    expect(internalSize(720, 1280)).toEqual({ width: 480, height: 853 });
+  it('is 720 pixels on the short side whatever the screen, and never enlarges a smaller one', () => {
+    expect(SCAN_LINES).toBe(720);
+    expect(internalSize(1280, 720)).toEqual({ width: 1280, height: 720 });
+    expect(internalSize(1280, 800)).toEqual({ width: 1152, height: 720 });
+    expect(internalSize(1366, 768)).toEqual({ width: 1281, height: 720 });
+    expect(internalSize(1920, 1080)).toEqual({ width: 1280, height: 720 });
+    expect(internalSize(2560, 1440)).toEqual({ width: 1280, height: 720 });
+    expect(internalSize(720, 1280)).toEqual({ width: 720, height: 1280 });
     expect(internalSize(390, 844)).toEqual({ width: 390, height: 844 });
     expect(internalSize(0, 0)).toEqual({ width: 1, height: 1 });
   });

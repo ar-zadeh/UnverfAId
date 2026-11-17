@@ -312,7 +312,7 @@ function leaksBeforeGameOver(host: RecordingHost): string[] {
         if (message.pub.winner !== null) {
           leaks.push(`${memberId}: winner`);
         }
-        if (message.pub.finalPlayers.length > 0) {
+        if ((message.pub.finalPlayers ?? []).length > 0) {
           leaks.push(`${memberId}: finalPlayers`);
         }
         if (message.pub.players.some((player) => player.revealedRole !== null)) {

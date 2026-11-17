@@ -5,7 +5,7 @@ import { PHASES, type InfiltratorSide } from '../../src/shared/protocol.js';
 import { FOG_MAX_COVER, GroundFog, installGroundFog, mistClearing, mistCover } from '../../src/client/scene/fog.js';
 import { LEVELS, TONES, lightingFor, tubeFlicker } from '../../src/client/scene/lightPresets.js';
 import { accusationLines, litSeat } from '../../src/client/scene/lighting.js';
-import { PhaseLighting } from '../../src/client/scene/phaseLighting.js';
+import { PhaseLighting, VOTE_TARGET_SPOT } from '../../src/client/scene/phaseLighting.js';
 
 function rig(): { lighting: PhaseLighting; tube: MeshStandardMaterial; glass: MeshStandardMaterial; scene: Scene } {
   const scene = new Scene();
@@ -89,6 +89,28 @@ describe('PhaseLighting', () => {
     settle(b.lighting, 3, 0);
     expect(a.lighting.lamp.intensity).toBeCloseTo(b.lighting.lamp.intensity, 9);
     expect(a.lighting.sun.intensity).toBeCloseTo(0.5, 2);
+  });
+
+  it('tints the spotlight red for the accused in the final vote, and drops the tint again (08 section 14.1)', () => {
+    const { lighting } = rig();
+    lighting.setPhase('day_vote', 'ai', 0, false);
+    const normal = lightingFor('day_vote', 'ai').spotColor.getHex();
+    expect(normal).not.toBe(VOTE_TARGET_SPOT);
+    lighting.setSpotTint(VOTE_TARGET_SPOT);
+    lighting.update(1 / 60, 16, new Vector3(0, 1, 0), true);
+    expect(lighting.spot.color.getHex()).toBe(VOTE_TARGET_SPOT);
+    expect(lighting.live.spotColor.getHex()).toBe(VOTE_TARGET_SPOT);
+    lighting.setSpotTint(null);
+    lighting.update(1 / 60, 32, new Vector3(0, 1, 0), true);
+    expect(lighting.spot.color.getHex()).toBe(normal);
+    // Without reduced motion the tint eases in faster than the phase colours (factor dt * 5).
+    lighting.setSpotTint(VOTE_TARGET_SPOT);
+    lighting.update(0.1, 132, new Vector3(0, 1, 0), false);
+    const halfway = lighting.live.spotColor.clone();
+    expect(halfway.getHex()).not.toBe(normal);
+    expect(halfway.getHex()).not.toBe(VOTE_TARGET_SPOT);
+    lighting.update(0.2, 332, new Vector3(0, 1, 0), false);
+    expect(lighting.spot.color.getHex()).toBe(VOTE_TARGET_SPOT);
   });
 
   it('snaps to the preset on the first phase after a reset or reconnect, with no flicker', () => {

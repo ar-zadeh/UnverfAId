@@ -93,7 +93,7 @@ async function endTurnOf(driver: GameDriver, speaker: number): Promise<void> {
   await stepUntil(driver, () => driver.game.snapshot().turn?.speakerSeat !== speaker);
 }
 
-/** Mode 'humans' with three human Infiltrators and five AI Hunter-side seats. Day first, with the quiet flags. */
+/** Mode 'humans' with three human Infiltrators and five AI Hunter-side seats. Day first, with the quiet flags and the status vote on (it is off by default). */
 function humansDay(brain: BrainFactory, seed = SEED, config: Partial<GameConfig> = {}): GameDriver {
   return createGame({
     mode: 'humans',
@@ -101,11 +101,11 @@ function humansDay(brain: BrainFactory, seed = SEED, config: Partial<GameConfig>
     ais: 5,
     seed,
     brain,
-    config: { ...QUIET_CONFIG, startWithDay: true, ...config },
+    config: { ...QUIET_CONFIG, startWithDay: true, statusReports: true, ...config },
   });
 }
 
-/** Mode 'ai' with five humans and three AI Infiltrators. Day first, with the quiet flags. */
+/** Mode 'ai' with five humans and three AI Infiltrators. Day first, with the quiet flags and the status vote on (it is off by default). */
 function aiDay(brain: BrainFactory, extraMembers: string[] = []): GameDriver {
   return createGame({
     mode: 'ai',
@@ -113,7 +113,7 @@ function aiDay(brain: BrainFactory, extraMembers: string[] = []): GameDriver {
     ais: 3,
     seed: SEED,
     brain,
-    config: { ...QUIET_CONFIG, startWithDay: true },
+    config: { ...QUIET_CONFIG, startWithDay: true, statusReports: true },
     extraMembers,
   });
 }

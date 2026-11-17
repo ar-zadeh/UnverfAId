@@ -178,7 +178,7 @@ function buildGame(scenario: Scenario, forged: boolean): { game: Game; clock: Fa
     ais: scenario.ais,
     seed: scenario.seed,
     brain: brainFactory,
-    config: { voteSeconds: scenario.voteSeconds },
+    config: { statusReports: true, voteSeconds: scenario.voteSeconds },
     extraMembers: [SPECTATOR],
     roomCode: ROOM_CODE,
     wrapHost: forged ? (host) => forgingHost(host, () => driver?.game) : undefined,

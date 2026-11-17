@@ -8,12 +8,12 @@ import { PREFERENCES_KEY, defaultPreferences, parsePreferences } from '../../src
 import { MemoryStorage, mountHud } from '../helpers/hud.js';
 
 describe('preferences', () => {
-  it('06: Settings links the audio credits, the character model licence, and the texture sources', () => {
+  it('06: Settings links the voice credits, the character model licence, and the texture sources', () => {
     const h = mountHud();
     const dialog = h.$('#settings-credits').closest('dialog, section, div') as HTMLElement;
-    const hrefs = [...dialog.querySelectorAll<HTMLAnchorElement>('.setting-credits a')].map((a) => a.getAttribute('href'));
+    const hrefs = [...dialog.querySelectorAll<HTMLAnchorElement>('.dialog-footnote a')].map((a) => a.getAttribute('href'));
     expect(hrefs).toEqual(['/voice-credits.txt', '/models/realistic/LICENSE.txt', '/textures/bunker/LICENSE.txt']);
-    for (const link of dialog.querySelectorAll<HTMLAnchorElement>('.setting-credits a')) {
+    for (const link of dialog.querySelectorAll<HTMLAnchorElement>('.dialog-footnote a')) {
       expect(link.target).toBe('_blank');
       expect(link.rel).toContain('noopener');
       expect((link.textContent ?? '').trim().length).toBeGreaterThan(5);
@@ -30,6 +30,27 @@ describe('preferences', () => {
       autoSend: true,
     });
     expect(parsePreferences(JSON.stringify({ volume: Number.NaN }), false).volume).toBe(0.65);
+    // The interface look (build/13 section 2): null by default, a valid id kept, anything else dropped.
+    expect(defaultPreferences(false).uiTheme).toBeNull();
+    expect(parsePreferences(JSON.stringify({ uiTheme: 'phosphor' }), false).uiTheme).toBe('phosphor');
+    expect(parsePreferences(JSON.stringify({ uiTheme: 'neon' }), false).uiTheme).toBeNull();
+  });
+
+  it('React at the table is on by default, reads a saved false, and the settings row follows it (build/15)', () => {
+    expect(defaultPreferences(false).atTable).toBe(true);
+    expect(parsePreferences(null, false).atTable).toBe(true);
+    expect(parsePreferences(JSON.stringify({ atTable: false }), false).atTable).toBe(false);
+    expect(parsePreferences(JSON.stringify({ atTable: 'no' }), false).atTable).toBe(true);
+    const storage = new MemoryStorage();
+    const h = mountHud({ storage });
+    const box = h.$('#settings-at-table') as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect(box.closest('.setting-row')?.textContent).toContain('React at the table');
+    box.checked = false;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(h.app.prefs.get().atTable).toBe(false);
+    expect(JSON.parse(storage.getItem(PREFERENCES_KEY) ?? '{}').atTable).toBe(false);
+    expect((mountHud({ storage }).$('#settings-at-table') as HTMLInputElement).checked).toBe(false);
   });
 
   it('settings apply live to the document and survive a storage that throws', () => {
@@ -62,11 +83,11 @@ describe('preferences', () => {
     expect((again.$('#settings-volume') as HTMLInputElement).value).toBe('30');
   });
 
-  it('Test sound gives visible feedback on the first click and is disabled while muted', async () => {
+  it('Test sound plays the gunshot without a loading message, reports a real failure, and is disabled while muted', async () => {
     const h = mountHud();
     h.click('#menu-settings');
     h.click('#settings-test');
-    expect(h.$('#settings-test-status').textContent).toBe('Loading sound…');
+    expect(h.$('#settings-test-status').textContent).toBe('');
     await Promise.resolve();
     await Promise.resolve();
     expect(h.$('#settings-test-status').textContent).toBe('Sound is unavailable on this device right now.');
@@ -103,13 +124,12 @@ describe('server clock', () => {
   });
 });
 
-describe('menu music policy (D-06)', () => {
-  it('plays only on the landing with sound on, volume above zero, and the tab visible', () => {
+describe('menu music policy (as in the reference game)', () => {
+  it('plays on every screen with sound on, volume above zero, and the tab visible', () => {
     const on = { sound: true, volume: 0.5 };
-    expect(menuMusicShouldPlay(on, true, true)).toBe(true);
-    expect(menuMusicShouldPlay(on, false, true)).toBe(false);
-    expect(menuMusicShouldPlay(on, true, false)).toBe(false);
-    expect(menuMusicShouldPlay({ sound: false, volume: 0.5 }, true, true)).toBe(false);
-    expect(menuMusicShouldPlay({ sound: true, volume: 0 }, true, true)).toBe(false);
+    expect(menuMusicShouldPlay(on, true)).toBe(true);
+    expect(menuMusicShouldPlay(on, false)).toBe(false);
+    expect(menuMusicShouldPlay({ sound: false, volume: 0.5 }, true)).toBe(false);
+    expect(menuMusicShouldPlay({ sound: true, volume: 0 }, true)).toBe(false);
   });
 });

@@ -1,16 +1,18 @@
 // One seat's character (build/08 section 6): a procedural figure built at once, replaced by the
-// detailed avatar when its GLB has loaded, plus four DOM overlays, a floor ring, and the "this is you"
+// detailed avatar when its GLB has loaded, plus five DOM overlays, a floor ring, and the "this is you"
 // marker. Picking, labels, rings, and eliminations work the same with either body. Appearance never
 // depends on kind, team, or hidden role: the avatar comes from the seat and codename, the colour marker
 // from the server's look, and everything else from public state.
 
 import {
+  AdditiveBlending,
   Box3,
   CapsuleGeometry,
   Color,
   ConeGeometry,
   CylinderGeometry,
   DoubleSide,
+  Float32BufferAttribute,
   Group,
   Material,
   Mesh,
@@ -26,6 +28,7 @@ import {
 } from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { escapeHtml } from '../dom.js';
 import { DEFAULT_AVATAR_HEIGHT, MAX_AVATAR_HEIGHT, MIN_AVATAR_HEIGHT, avatarUrl, type AvatarSpec, type Voice } from './avatars.js';
 import { AvatarRig } from './avatarRig.js';
 import type { AvatarLoader } from './characterAssets.js';
@@ -115,6 +118,56 @@ function damp(value: number, goal: number, rate: number, dt: number): number {
   return goal + (value - goal) * Math.exp(-rate * dt);
 }
 
+/** The plain light on a player voting the accused out (build/08 section 14.2). */
+export const VOTE_LIGHT_COLOR = 0xfff0dc;
+const VOTE_BEAM_OPACITY = 0.11;
+const VOTE_POOL_OPACITY = 0.45;
+const VOTE_GLOW = 0.22;
+const HIGHLIGHT_GLOW = 0.35;
+
+/** A drawn light, not a real one: additive, so its black vertices vanish and it costs no shading. */
+function voteLightMaterial(): MeshBasicMaterial {
+  return new MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0,
+    blending: AdditiveBlending,
+    depthWrite: false,
+    side: DoubleSide,
+    fog: false,
+    toneMapped: false,
+  });
+}
+
+/** Writes `color × weight(vertex)` into a geometry's colour attribute. */
+function paint(geometry: BufferGeometry, weight: (x: number, y: number, z: number) => number): void {
+  const position = geometry.getAttribute('position');
+  const light = new Color(VOTE_LIGHT_COLOR);
+  const colors: number[] = [];
+  for (let i = 0; i < position.count; i += 1) {
+    const w = weight(position.getX(i), position.getY(i), position.getZ(i));
+    colors.push(light.r * w, light.g * w, light.b * w);
+  }
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
+}
+
+const REACT_BUTTONS =
+  '<button type="button" data-react="thumbs_up" aria-pressed="false"><span aria-hidden="true">👍</span> Thumbs up</button>' +
+  '<button type="button" data-react="thumbs_down" aria-pressed="false"><span aria-hidden="true">👎</span> Thumbs down</button>';
+const CHALLENGE_BUTTON =
+  '<button type="button" class="bubble-challenge" data-challenge="up" aria-pressed="false" hidden><span aria-hidden="true">✋</span> Challenge</button>';
+
+/** The ✋ Challenge button's states (build/15 section 2.3). `null` hides it. */
+export function setChallengeButton(button: HTMLButtonElement, challenge: { raised: boolean } | null): void {
+  button.hidden = challenge === null;
+  if (challenge === null) return;
+  const raised = challenge.raised;
+  button.dataset.challenge = raised ? 'down' : 'up';
+  button.setAttribute('aria-pressed', String(raised));
+  button.title = raised ? 'Lower your hand' : 'Raise your hand to answer this message out of turn (C)';
+  button.innerHTML = raised ? '<span aria-hidden="true">✋</span> Hand up ✓' : '<span aria-hidden="true">✋</span> Challenge';
+}
+
 function overlay(doc: Document, className: string): CSS2DObject {
   const element = doc.createElement('div');
   element.className = className;
@@ -139,6 +192,13 @@ export class Character {
   private readonly bubble: CSS2DObject;
   private readonly typingBubble: CSS2DObject;
   private readonly badge: CSS2DObject;
+  // Table mode (build/15 section 2.1): the message text, the strip of buttons under it, the strip on the
+  // typing bubble, and the Give the floor pop-up.
+  private readonly bubbleText: HTMLElement;
+  private readonly bubbleActions: HTMLElement;
+  private readonly typingActions: HTMLElement;
+  private readonly grantPop: CSS2DObject;
+  private grantOffer: { chosen: boolean } | null = null;
   private readonly marker = new Group();
   private readonly markerMaterial = new MeshStandardMaterial({ color: 0xffd166, emissive: 0xffb300, emissiveIntensity: 1.2, roughness: 0.4 });
   private readonly haloMaterial = new MeshBasicMaterial({ color: 0xffd166, side: DoubleSide, transparent: true, opacity: 0.55, depthWrite: false });
@@ -156,6 +216,9 @@ export class Character {
   private readonly eyeMeshes: Mesh[] = [];
   private readonly figureMaterials: MeshStandardMaterial[] = [];
   private readonly figureMeshes: Mesh[] = [];
+  private readonly voteLight = new Group();
+  private readonly voteBeam: Mesh<ConeGeometry, MeshBasicMaterial>;
+  private readonly votePool: Mesh<RingGeometry, MeshBasicMaterial>;
   private readonly tracked: Tracked[] = [];
   private readonly ownedMaterials: Material[] = [];
   private model: Group | null = null;
@@ -190,6 +253,8 @@ export class Character {
   private speakingActive = false;
   private handGoal = 0;
   private handLift = 0;
+  private voteLit = false;
+  private voteLevel = 0;
   private reaction: 'up' | 'down' | null = null;
   private reactionAt = 0;
   private reactionGoal = 0;
@@ -294,6 +359,26 @@ export class Character {
     this.haloMesh.visible = false;
     g.add(this.marker, this.haloMesh);
 
+    // The final-vote light (build/08 section 14.2): a beam from above and a pool on the floor, hidden
+    // until this player votes the accused out. Neither is pickable nor a tracked material.
+    const beamGeometry = new ConeGeometry(0.85, 4.2, 32, 8, true);
+    paint(beamGeometry, (_x, y) => Math.pow(clamp01((2.1 - y) / 4.2), 1.6));
+    this.voteBeam = new Mesh(beamGeometry, voteLightMaterial());
+    this.voteBeam.position.y = 2.1;
+    const poolGeometry = new RingGeometry(0.0001, 1, 48, 8);
+    paint(poolGeometry, (x, y) => Math.pow(clamp01(1 - Math.hypot(x, y)), 1.3));
+    poolGeometry.rotateX(-Math.PI / 2);
+    this.votePool = new Mesh(poolGeometry, voteLightMaterial());
+    this.votePool.position.y = 0.012;
+    for (const part of [this.voteBeam, this.votePool]) {
+      part.castShadow = false;
+      part.receiveShadow = false;
+    }
+    this.voteLight.add(this.voteBeam, this.votePool);
+    this.voteLight.name = 'vote-light';
+    this.voteLight.visible = false;
+    g.add(this.voteLight);
+
     this.tag = overlay(this.doc, 'tag');
     this.tag.position.set(0, TAG_Y, 0);
     this.tag.center.set(0.5, 0.5);
@@ -303,11 +388,20 @@ export class Character {
     this.typingBubble = overlay(this.doc, 'bubble typing');
     this.typingBubble.position.set(0, BUBBLE_Y, 0);
     this.typingBubble.center.set(0.5, 1);
-    this.typingBubble.element.innerHTML = '<span class="typing-dots"><i></i><i></i><i></i></span>';
+    this.typingBubble.element.innerHTML =
+      `<span class="typing-dots"><i></i><i></i><i></i></span><div class="bubble-actions" hidden>${CHALLENGE_BUTTON}</div>`;
+    this.typingActions = this.typingBubble.element.querySelector('.bubble-actions') as HTMLElement;
+    this.bubble.element.innerHTML = `<div class="bubble-text"></div><div class="bubble-actions" hidden>${REACT_BUTTONS}${CHALLENGE_BUTTON}</div>`;
+    this.bubbleText = this.bubble.element.querySelector('.bubble-text') as HTMLElement;
+    this.bubbleActions = this.bubble.element.querySelector('.bubble-actions') as HTMLElement;
+    this.grantPop = overlay(this.doc, 'grant-pop');
+    this.grantPop.position.set(0, BUBBLE_Y, 0);
+    this.grantPop.center.set(0.5, 1);
+    this.grantPop.element.hidden = true;
     this.badge = overlay(this.doc, 'badge');
     this.badge.position.set(0.55, 1.75, 0);
     this.badge.center.set(0.5, 0.5);
-    g.add(this.tag, this.bubble, this.typingBubble, this.badge);
+    g.add(this.tag, this.bubble, this.typingBubble, this.grantPop, this.badge);
     this.tag.element.setAttribute('data-seat', String(this.seat));
     this.renderLabel();
     this.refreshOverlays();
@@ -529,6 +623,7 @@ export class Character {
       this.handGoal = this.handLift = 0;
       this.setRing(null);
       this.setBubble(null, 'say');
+      this.setGrantOffer(null);
       this.setBadge('', 'default', 0, 0);
       this.setTyping(false);
       this.reaction = null;
@@ -602,22 +697,76 @@ export class Character {
     if (kind !== null) this.ringMaterial.color.setHex(RING_COLORS[kind]);
   }
 
-  /** `html` is already escaped. `null` hides the bubble. */
+  /**
+   * `html` is already escaped. `null` hides the bubble. A new message starts with neither thumb chosen.
+   */
   setBubble(html: string | null, kind: BubbleKind): void {
     if (html === null || this.out) {
       this.hasBubble = false;
-      this.bubble.element.innerHTML = '';
+      this.bubbleText.innerHTML = '';
       this.refreshOverlays();
       return;
     }
     this.bubble.element.className = `bubble ${kind}`;
-    this.bubble.element.innerHTML = html;
+    this.bubble.element.classList.toggle('with-actions', !this.bubbleActions.hidden);
+    this.bubbleText.innerHTML = html;
+    for (const thumb of this.bubbleActions.querySelectorAll('button[data-react]')) thumb.setAttribute('aria-pressed', 'false');
     this.hasBubble = true;
     this.refreshOverlays();
   }
 
   get bubbleHtml(): string {
-    return this.hasBubble ? this.bubble.element.innerHTML : '';
+    return this.hasBubble ? this.bubbleText.innerHTML : '';
+  }
+
+  /** Table mode: the thumbs and the ✋ Challenge button under the message (build/15 section 2.1). */
+  setBubbleActions(thumbs: boolean, challenge: { raised: boolean } | null): void {
+    for (const thumb of this.bubbleActions.querySelectorAll<HTMLButtonElement>('button[data-react]')) thumb.hidden = !thumbs;
+    const button = this.bubbleActions.querySelector<HTMLButtonElement>('.bubble-challenge');
+    if (button !== null) setChallengeButton(button, challenge);
+    const on = thumbs || challenge !== null;
+    this.bubbleActions.hidden = !on;
+    this.bubble.element.classList.toggle('with-actions', on);
+  }
+
+  /** Table mode: the ✋ Challenge button on the typing bubble, for an early hand. */
+  setTypingActions(challenge: { raised: boolean } | null): void {
+    const button = this.typingActions.querySelector<HTMLButtonElement>('.bubble-challenge');
+    if (button !== null) setChallengeButton(button, challenge);
+    this.typingActions.hidden = challenge === null;
+    this.typingBubble.element.classList.toggle('with-actions', challenge !== null);
+  }
+
+  /** Table mode: the Give the floor pop-up over this raised hand, for the player who holds the floor. */
+  setGrantOffer(offer: { chosen: boolean } | null): void {
+    const value = offer === null || this.out ? null : offer;
+    const element = this.grantPop.element;
+    if (value === null) {
+      if (this.grantOffer !== null) element.replaceChildren();
+      this.grantOffer = null;
+      element.hidden = true;
+      element.classList.remove('chosen');
+      this.refreshOverlays();
+      return;
+    }
+    if (this.grantOffer?.chosen !== value.chosen || element.childElementCount === 0) {
+      const button = value.chosen
+        ? '<button type="button" data-grant="keep" aria-pressed="true" title="Take it back and keep the floor">✓ Floor given</button>'
+        : `<button type="button" data-grant="${this.seat}" aria-pressed="false">Give the floor</button>`;
+      element.innerHTML = `<span class="grant-pop-text"><span aria-hidden="true">✋</span> ${escapeHtml(this.codename)} wants to challenge you</span>${button}`;
+    }
+    this.grantOffer = { chosen: value.chosen };
+    element.classList.toggle('chosen', value.chosen);
+    element.hidden = false;
+    this.refreshOverlays();
+  }
+
+  get grantElement(): HTMLElement {
+    return this.grantPop.element;
+  }
+
+  get typingElement(): HTMLElement {
+    return this.typingBubble.element;
   }
 
   get bubbleClass(): BubbleKind {
@@ -692,6 +841,41 @@ export class Character {
     this.poseDirty = true;
   }
 
+  /** Final vote: a plain light while this player votes the accused out. `instant` snaps it (reduced motion). */
+  setVoteLit(on: boolean, instant = false): void {
+    this.voteLit = on;
+    if (instant) {
+      this.voteLevel = on && !this.out ? 1 : 0;
+      this.applyVoteLight();
+    }
+  }
+
+  get isVoteLit(): boolean {
+    return this.voteLit;
+  }
+
+  /** The vote light's level, 0 to 1. */
+  get voteLightLevel(): number {
+    return this.voteLevel;
+  }
+
+  private updateVoteLight(dt: number): void {
+    const goal = this.voteLit && !this.out ? 1 : 0;
+    if (this.voteLevel !== goal) {
+      this.voteLevel = damp(this.voteLevel, goal, 6, dt);
+      if (Math.abs(this.voteLevel - goal) < 0.002) this.voteLevel = goal;
+    }
+    this.applyVoteLight();
+  }
+
+  private applyVoteLight(): void {
+    const level = this.voteLevel;
+    // Your own beam would only fog your view while you look out of this character.
+    this.voteLight.visible = level > 0 && !this.eyesInside;
+    this.voteBeam.material.opacity = VOTE_BEAM_OPACITY * level;
+    this.votePool.material.opacity = VOTE_POOL_OPACITY * level;
+  }
+
   setSpeaking(ms: number, now: number): void {
     if (this.out || this.falling || ms <= 0) return;
     if (now >= this.speakingUntil) this.speakingStarted = now;
@@ -728,6 +912,7 @@ export class Character {
     this.tag.visible = visible;
     this.bubble.visible = visible && this.hasBubble;
     this.typingBubble.visible = visible && this.typing && !this.hasBubble;
+    this.grantPop.visible = visible && this.grantOffer !== null;
     this.badge.visible = visible && this.badgeText !== '';
   }
 
@@ -804,7 +989,9 @@ export class Character {
   // -------------------------------------------------------------------------
 
   update(dt: number, now: number): void {
-    if (this.disposed || this.fallen) return;
+    if (this.disposed) return;
+    this.updateVoteLight(dt);
+    if (this.fallen) return;
     if (this.falling) {
       this.animateFall(now);
       return;
@@ -937,13 +1124,13 @@ export class Character {
     this.applyHighlight();
   }
 
+  /** Body glow: white while hovered, otherwise the faint vote light (build/08 sections 6.8 and 14.2). */
   private applyHighlight(): void {
-    const intensity = this.highlighted ? 0.35 : 0;
+    const color = this.highlighted ? 0xffffff : VOTE_LIGHT_COLOR;
+    const intensity = this.highlighted ? HIGHLIGHT_GLOW : VOTE_GLOW * this.voteLevel;
     for (const { material } of this.tracked) {
-      if (material.emissiveIntensity !== intensity || (intensity > 0 && material.emissive.getHex() !== 0xffffff)) {
-        material.emissive.setHex(intensity > 0 ? 0xffffff : 0x000000);
-        material.emissiveIntensity = intensity;
-      }
+      if (material.emissiveIntensity !== intensity) material.emissiveIntensity = intensity;
+      if (material.emissive.getHex() !== color) material.emissive.setHex(color);
     }
   }
 
@@ -995,7 +1182,7 @@ export class Character {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const object of [this.tag, this.bubble, this.typingBubble, this.badge]) {
+    for (const object of [this.tag, this.bubble, this.typingBubble, this.grantPop, this.badge]) {
       object.element.remove();
       object.removeFromParent();
     }
@@ -1010,6 +1197,10 @@ export class Character {
     this.markerMaterial.dispose();
     this.haloMaterial.dispose();
     this.ringMaterial.dispose();
+    for (const part of [this.voteBeam, this.votePool]) {
+      part.geometry.dispose();
+      part.material.dispose();
+    }
     this.tracked.length = 0;
     this.group.removeFromParent();
     this.group.clear();

@@ -1,0 +1,204 @@
+/* Crimson: clean, simple and quiet. Dark glass panels, white type, and one red edge on what matters:
+   your role, who is speaking, your turn and the main button. The 3D room is untouched. */
+
+/* ---- Tokens and plain controls (kept at element weight so every specific state still wins) ---- */
+:root[data-ui-theme='crimson'] {
+  --bg: #0b0b0c;
+  --panel: rgba(17, 17, 19, 0.84);
+  --panel-border: rgba(255, 255, 255, 0.1);
+  --text: #f4f4f5;
+  --muted: #a1a1aa;
+  --accent: #ff4a50;
+  --danger: #ff5a5f;
+  --ok: #3ddc97;
+  --info: #a1a1aa;
+  --radius: 12px;
+  --cr-red: #e3262c;
+  --cr-red-hi: #ff4a50;
+  --cr-glass: rgba(16, 16, 18, 0.82);
+  --cr-line: rgba(255, 255, 255, 0.1);
+  --cr-line-hi: rgba(255, 255, 255, 0.22);
+  --cr-font: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --cr-display: 'Montserrat', 'Inter', 'Segoe UI', sans-serif;
+  font-family: var(--cr-font);
+}
+/* The main menu keeps its original look in every theme: the start page, its dialogs, the account buttons and the access screens. */
+:root[data-ui-theme='crimson'] :is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) {
+  --bg: #101b20;
+  --panel: rgba(22, 35, 40, 0.95);
+  --panel-border: rgba(189, 207, 196, 0.15);
+  --text: #eeeae1;
+  --muted: #a3b1b0;
+  --accent: #e6bd78;
+  --danger: #ff5a5f;
+  --ok: #4ade80;
+  --info: #60a5fa;
+  --radius: 16px;
+  font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  text-shadow: none;
+}
+:where(:root[data-ui-theme='crimson']) {
+  & :where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *))::selection { background: #e3262c66; color: #fff; }
+  & *:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { scrollbar-color: #3f3f46 #0b0b0c; }
+  & button:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: rgba(255, 255, 255, 0.06); border: 1px solid var(--cr-line); border-radius: 10px; color: var(--text); font-weight: 500; }
+  & button:hover:not(:disabled):where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: rgba(255, 255, 255, 0.12); border-color: var(--cr-line-hi); }
+  & button.primary:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: var(--cr-red); border-color: transparent; color: #fff; font-weight: 600; }
+  & button.primary:hover:not(:disabled):where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: var(--cr-red-hi); box-shadow: 0 6px 24px rgba(227, 38, 44, 0.35); }
+  & button.link:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)), & button.link:hover:not(:disabled):where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: none; border: 0; color: var(--text); text-decoration-color: rgba(255, 255, 255, 0.4); }
+  & button.round:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { color: var(--text); border-color: var(--cr-line); }
+  & :is(input, select, textarea):where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: rgba(0, 0, 0, 0.38); border: 1px solid var(--cr-line); border-radius: 10px; color: var(--text); }
+  & :is(input, select, textarea):focus:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { outline: 2px solid rgba(255, 74, 80, 0.55); outline-offset: 1px; }
+  & :is(button, summary, input, select, textarea):focus-visible:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { outline: 2px solid var(--cr-red-hi); outline-offset: 3px; }
+  & input:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *))::placeholder, & textarea:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *))::placeholder { color: #71717a; }
+  & input[type='checkbox']:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)), & input[type='range']:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { accent-color: var(--cr-red); }
+  & select option:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: #18181b; }
+}
+
+:root[data-ui-theme='crimson'] {
+  /* Every display face becomes one clean family. */
+  & :is(h1, h2, h3, .banner, .icebreaker-question, .practice-welcome h2, .practice-card h2, .practice-launch p, .theme-picker h2):where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { font-family: var(--cr-display); }
+  & :is(.code, #timer, #turn-clock, .practice-kicker, .practice-preview li, .practice-rate, .practice-counter, .practice-chapter span, .icebreaker-question span):where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { font-family: var(--cr-font); }
+  & .practice-preview li:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *))::after, & .practice-chapter[data-kind='done']:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *))::before { font-family: var(--cr-font); }
+  & .eyebrow:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { color: var(--cr-red-hi); }
+  & .section-label:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { color: var(--muted); }
+  & .code:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { color: var(--text); font-weight: 700; }
+  & .pill:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: rgba(255, 255, 255, 0.07); }
+  & .card:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: #121214f2; border-radius: 16px; box-shadow: 0 24px 80px #000a; }
+  & .panel:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: var(--cr-glass); border-radius: 12px; box-shadow: 0 10px 30px #0006; backdrop-filter: blur(14px); }
+  & .overlay:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: rgba(0, 0, 0, 0.62); }
+
+  /* Lobby */
+  & #lobby { background: radial-gradient(ellipse at 50% -20%, #e3262c1f, transparent 60%), #0b0b0c; }
+  & .table-invite { border-color: var(--cr-line); border-left: 3px solid var(--cr-red); background: rgba(255, 255, 255, 0.03); }
+  & .players li { background: rgba(255, 255, 255, 0.05); border-color: var(--cr-line); }
+  & .players li::before { background: var(--ok); }
+  & .config { background: rgba(0, 0, 0, 0.3); border-color: var(--cr-line); }
+  & :is(.advanced-config, .ai-model-mix) summary { color: #d4d4d8; }
+
+  /* ---- In game: nothing frames the room; the controls float on it ---- */
+  & #topbar { background: transparent; border-color: transparent; box-shadow: none; text-shadow: 0 1px 6px #000; }
+  & #phase { padding: 6px 14px; border: 1px solid var(--cr-line); border-left: 3px solid var(--cr-red); border-radius: 8px; background: var(--cr-glass); color: #fff; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; backdrop-filter: blur(10px); }
+  & #timer { color: #fff; font: 700 1.35rem var(--cr-display); }
+  & #timer.urgent { color: var(--cr-red-hi); }
+  & #topbar .toggle { color: #d4d4d8; }
+  & #topbar button { background: var(--cr-glass); backdrop-filter: blur(10px); }
+  & #topbar button:hover:not(:disabled) { background: rgba(40, 40, 44, 0.9); }
+  & .table-code-button > span { color: #a1a1aa; }
+
+  & #turn-banner { padding: 9px 20px; border: 1px solid var(--cr-line); border-left: 3px solid var(--cr-red); border-radius: 12px; background: var(--cr-glass); box-shadow: 0 10px 30px #0008; font-size: 1.15rem; font-weight: 700; backdrop-filter: blur(14px); }
+  & #turn-banner .typing-dots, & #turn-clock { color: var(--cr-red-hi); }
+  & #turn-clock { font-family: var(--cr-display); }
+  & #turn-banner[data-state='mine'] { border-color: var(--cr-red-hi); background: var(--cr-red); color: #fff; }
+  & #turn-banner[data-state='mine'] #turn-clock { color: #fff; }
+  & #turn-banner[data-state='challenge'] { border-left-color: #f59e0b; }
+  & #turn-wait { border-left-color: var(--cr-line-hi); color: #a1a1aa; }
+
+  & #role-card { border-left: 3px solid var(--cr-red); }
+  & #role-card .you-name { color: #fff; font-family: var(--cr-display); font-weight: 700; }
+  & #role-card .you-chip { background: var(--cr-red); color: #fff; font-weight: 700; }
+  & #role-card .role { font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; }
+  & #role-card .role.hunter { color: #86efac; }
+  & #role-card .role.infiltrator { color: #ff8a8e; }
+  & #role-card p { color: #c4c4cc; }
+  & #action .hint { color: #c4c4cc; }
+  & #action .hint b { color: #fff; }
+  & .vote-answer button.chosen:not([data-hand='up']), & #action .challenge-grant button.chosen:not([data-grant='keep']) { background: rgba(255, 255, 255, 0.14); border-color: #d4d4d8; }
+  & .order-button.suggest { background: rgba(255, 74, 80, 0.1); border-color: var(--cr-red-hi); color: #ffd4d6; }
+  & .order-button.suggest:hover:not(:disabled) { background: rgba(255, 74, 80, 0.2); }
+
+  & #compose { padding: 12px 14px; border-radius: 14px; }
+  & #compose textarea { background: rgba(0, 0, 0, 0.3); border-color: transparent; border-radius: 10px; }
+  & #compose.my-turn, & #compose.edited { border-color: var(--cr-red); box-shadow: 0 0 0 1px var(--cr-red), 0 0 34px rgba(227, 38, 44, 0.35), 0 10px 40px #0006; }
+  & #compose.sent { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok), 0 0 24px rgba(61, 220, 151, 0.25); }
+  & .icebreaker-question span { color: var(--cr-red-hi); }
+
+  & .banner { background: rgba(14, 14, 16, 0.92); border: 1px solid var(--cr-line); border-top: 2px solid var(--cr-red); border-radius: 12px; font: 600 1.15rem/1.45 var(--cr-display); box-shadow: 0 16px 50px #000a; }
+  & .banner.win { border-top-color: var(--ok); }
+  & .toast { background: var(--cr-glass); border-radius: 10px; backdrop-filter: blur(12px); }
+  & .toast.warn { border-left-color: #f59e0b; }
+  & .caption { background: rgba(14, 14, 16, 0.88); border-left: 3px solid var(--cr-red); border-radius: 10px; color: #f4f4f5; }
+  & .caption b { color: #fff; }
+  & .coach-card, & .coach-card::before { background: #151517; border-color: var(--cr-line-hi); }
+
+  /* ---- Labels in the room ---- */
+  & .tag { padding: 3px 10px; background: rgba(14, 14, 16, 0.84); border: 1px solid var(--cr-line); border-radius: 7px; color: #f4f4f5; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; box-shadow: 0 3px 12px #0006; }
+  & .tag.me { border-color: var(--cr-red-hi); color: #fff; box-shadow: 0 0 0 1px var(--cr-red), 0 0 16px rgba(227, 38, 44, 0.45); }
+  & .tag .you { background: var(--cr-red); color: #fff; font-weight: 700; }
+  & .tag.typing { background: var(--cr-red); border-color: var(--cr-red-hi); color: #fff; box-shadow: 0 0 0 3px rgba(227, 38, 44, 0.3), 0 0 22px rgba(227, 38, 44, 0.6); }
+  & .tag.typing .you { background: #fff; color: var(--cr-red); }
+  & .tag.typing .swatch { box-shadow: 0 0 0 1.5px #fff; }
+  & .bubble { padding: 9px 13px; background: rgba(16, 16, 18, 0.93); border: 1px solid var(--cr-line-hi); border-left: 3px solid var(--cr-red); border-radius: 10px; color: #f4f4f5; font-size: 14px; line-height: 1.45; box-shadow: 0 10px 30px #000a; }
+  & .bubble::after { border-top-color: rgba(16, 16, 18, 0.93); }
+  & .bubble.pass { background: rgba(16, 16, 18, 0.9); border-left-color: #71717a; color: #a1a1aa; }
+  & .bubble.pass::after { border-top-color: rgba(16, 16, 18, 0.9); }
+  & .bubble.blocked { background: #2a0f11; border-color: var(--cr-red-hi); color: #ffc9cb; }
+  & .bubble.blocked::after { border-top-color: #2a0f11; }
+  & .bubble.typing { background: var(--cr-red); border-color: var(--cr-red-hi); color: #fff; }
+  & .bubble.typing::after { border-top-color: var(--cr-red); }
+  & .bubble-tag { color: var(--cr-red-hi); }
+  & .badge { background: rgba(16, 16, 18, 0.92); border: 1px solid var(--cr-line-hi); color: #fff; }
+  & .badge.thumbs-up { background: #15803d; border-color: #4ade80; }
+  & .badge.thumbs-down { background: #b91c1c; border-color: #ff8a8e; }
+
+  /* ---- Guided practice ---- */
+  & .practice-guide { --gold: #ff4a50; --gold-hi: #ffffff; --gold-deep: #c81e24; --ink: #121214; }
+  & .practice-welcome { color: #e4e4e7; background: #111113; border-color: var(--cr-line-hi); border-radius: 16px; box-shadow: 0 32px 120px #000e, 0 0 0 1px #000a; }
+  & .practice-welcome-art::before { background: linear-gradient(180deg, #11111366 0%, #11111300 28%, #11111300 52%, #111113e8 92%, #111113 100%), linear-gradient(90deg, #111113b3 0%, #11111340 46%, #11111300 70%); }
+  & .practice-kicker { color: #a1a1aa; }
+  & .practice-welcome h2 { color: #fff; font-weight: 800; letter-spacing: -0.02em; }
+  & .practice-period { color: var(--cr-red-hi); }
+  & #practice-welcome-description { color: #c4c4cc; }
+  & .practice-preview li { border-color: var(--cr-line); background: rgba(255, 255, 255, 0.03); }
+  & .practice-preview li::after { color: #ff4a5099; }
+  & .practice-preview-icon { background: rgba(255, 74, 80, 0.1); box-shadow: inset 0 0 0 1px rgba(255, 74, 80, 0.35); }
+  & .practice-preview b, & .practice-expectation b { color: #fff; }
+  & .practice-preview-text { color: #a1a1aa; }
+  & .practice-welcome-inner > .practice-expectation { background: rgba(255, 255, 255, 0.04); }
+  & .practice-guide .practice-welcome-actions .primary { box-shadow: 0 12px 34px rgba(227, 38, 44, 0.3); }
+  & .practice-guide .practice-jump-list button { border-color: var(--cr-line-hi); background: rgba(255, 255, 255, 0.04); color: #e4e4e7; }
+  & .practice-guide .practice-jump-list button:hover { background: rgba(255, 74, 80, 0.12); border-color: var(--cr-red-hi); }
+  & .practice-guide .practice-welcome-actions [data-practice-restart] { border-color: rgba(255, 74, 80, 0.5); color: #ffd4d6; }
+  & .practice-guide .practice-welcome-actions [data-practice-restart]:hover { background: rgba(255, 74, 80, 0.1); color: #fff; }
+  & .practice-welcome-inner > .practice-welcome-live, & .practice-live { color: #ffd4d6; }
+  & .practice-live { background: rgba(255, 74, 80, 0.1); }
+  & .practice-spotlight::after { box-shadow: 0 0 24px 4px rgba(255, 255, 255, 0.22), inset 0 0 18px rgba(255, 255, 255, 0.08); }
+  & .practice-hotspot::before, & .practice-hotspot::after { border-color: var(--cr-red-hi); box-shadow: 0 0 14px rgba(255, 74, 80, 0.6); }
+  & .practice-card { color: #e4e4e7; background: rgba(18, 18, 20, 0.97); border-color: var(--cr-line-hi); border-radius: 14px; box-shadow: 0 24px 64px #000d, 0 0 0 1px #00000080; }
+  & .practice-card::after { background: linear-gradient(90deg, transparent, var(--cr-red-hi), transparent); }
+  & .practice-card::before { background: rgba(18, 18, 20, 0.97); border-color: var(--cr-line-hi); }
+  & .practice-guide .practice-voice { border-color: var(--cr-line-hi); background: rgba(255, 255, 255, 0.06); color: #fff; }
+  & .practice-guide .practice-voice:hover { background: rgba(255, 255, 255, 0.12); }
+  & .practice-guide :is(.practice-rate, .practice-x) { border-color: var(--cr-line-hi); color: #d4d4d8; }
+  & .practice-progress > span.current { box-shadow: 0 0 10px rgba(255, 74, 80, 0.45); }
+  & .practice-progress > span::after { background: linear-gradient(90deg, var(--cr-red), var(--cr-red-hi)); }
+  & .practice-chapter { color: #a1a1aa; }
+  & .practice-chapter span { background: rgba(255, 74, 80, 0.16); color: #ffd4d6; }
+  & .practice-card h2 { color: #fff; font-weight: 700; font-size: 1.3rem; letter-spacing: -0.02em; }
+  & .practice-body { color: #a1a1aa; }
+  & .practice-body > :first-child { color: #f4f4f5; }
+  & .practice-body b { color: #ff8a8e; }
+  & .practice-task { border-color: rgba(255, 74, 80, 0.55); background: linear-gradient(120deg, rgba(255, 74, 80, 0.16), rgba(255, 74, 80, 0.03) 75%); animation-name: crimson-call; }
+  & .practice-task-icon { background: var(--cr-red); color: #fff; box-shadow: 0 0 16px rgba(227, 38, 44, 0.5); }
+  & .practice-task-text { color: #fff; }
+  & .practice-clock[data-state='running'] { color: #fff; }
+  & .practice-guide .practice-nav [data-practice-next]:disabled { border-color: var(--cr-line-hi); color: #71717a; }
+  & .practice-card.can-continue [data-practice-next]:not(:disabled) { box-shadow: 0 10px 28px rgba(227, 38, 44, 0.3); }
+  & .practice-guide .practice-finish:not(.primary) { border-color: rgba(255, 74, 80, 0.5); color: #ffd4d6; }
+  & .practice-launch { border-color: var(--cr-line-hi); background: rgba(255, 255, 255, 0.03); }
+  & .practice-launch p { color: #fff; font-weight: 600; }
+
+  /* ---- React at the table and the role sheet (build/15) ---- */
+  & #scene .bubble-actions button { border-radius: 7px; }
+  & #scene .bubble-actions button[aria-pressed='true'] { border-color: var(--cr-red-hi); background: var(--cr-red); color: #fff; }
+  & #scene .grant-pop { border-radius: 10px; background: rgba(16, 16, 18, 0.95); }
+  & #scene .grant-pop button { border-radius: 8px; color: #fff; }
+  & #role-card .rs-block p, & #role-card .rs-block ul { color: #e4e4e7; }
+  & #role-card .rs-block h4 { color: var(--cr-red-hi); font-family: var(--cr-font); }
+  & #role-card .rs-kind.hunter { color: #86efac; }
+
+  /* ---- The look picker in this look ---- */
+  & .theme-picker { background: #111113; border-color: var(--cr-line-hi); }
+  & .theme-picker h2 { font-weight: 800; letter-spacing: -0.02em; }
+  & #practice-title { color: #fff; font-family: var(--cr-display); font-size: 1.3rem; font-weight: 700; letter-spacing: -0.02em; }
+}
+@keyframes crimson-call { 0%, 100% { box-shadow: 0 0 0 0 #e3262c00; } 50% { box-shadow: 0 0 0 4px #e3262c1f, 0 0 24px #e3262c40; } }

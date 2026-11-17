@@ -202,6 +202,7 @@ describe('CON-TYPE-01: ClientMessage and ServerMessage discriminants', () => {
         enableGuardian: true,
         enableExaminer: true,
         startWithDay: true,
+        statusReports: false,
         icebreaker: true,
         challenges: true,
         challengeSeconds: 30,

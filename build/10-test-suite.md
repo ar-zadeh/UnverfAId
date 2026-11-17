@@ -160,9 +160,18 @@ Cover both kinds of Infiltrator and the lone Mastermind:
 
 Status hands are separate from elimination votes and reactions:
 
-- Day 1 and later mornings vote before speaking while reports remain. Duration
-  is `min(voteSeconds, 15)` seconds. Require more than half living players,
-  for example four of six.
+- `statusReports` is off by default. Prove that a default table goes from the
+  intro (Day 1) and every later lights-on straight to discussion: no
+  `day_status_vote` phase or record, no AI `statusVote` call, no report or vote
+  narration or Transcript line, a stray `status_vote` ignored, and
+  `statusReportsRemaining` still at the allowance. Prove the host-only lobby
+  switch (default false, kept by unrelated edits, refused for a non-boolean),
+  that `config.statusReports` is public and accurate in every phase and mode, and
+  that the HUD role card, tours, AI prompt and lobby copy show reports only when
+  the setting is on. Run a reconnect with it on and off.
+- With the setting on, Day 1 and later mornings vote before speaking while
+  reports remain. Duration is `min(voteSeconds, 15)` seconds. Require more than
+  half living players, for example four of six.
 - Hands are immediately public, sorted, idempotent, and removable. Resolve only
   at deadline. Failure spends/reveals nothing; success spends one of two reports
   and records dated counts, including Guardian/Examiner as Hunters.
@@ -172,6 +181,8 @@ Status hands are separate from elimination votes and reactions:
   fake that bypasses integration. Context contains public living data, budget,
   day, and threshold, never hidden counts. Test false, malformed, late, abort.
 - Reconnect retains the original dated report rather than recounting later.
+- A test that needs the vote, or whose absolute times include it, turns the
+  setting on itself instead of relying on a default.
   Returned snapshots cannot mutate engine state.
 - Before game over, public player roles stay null and final-player reveals stay
   absent in events, logs, and reconnect snapshots. Private views contain only
@@ -433,9 +444,52 @@ layout/focus. Drive valid snapshots rather than exact generated HTML strings.
 - Elimination effects fire once only for live alive-to-out transitions with an
   authoritative cause: never initial/reconnect/duplicate/new room/new deal,
   missing cause, shield, or tied vote.
-- Tutorial/replay includes status votes, hidden roles, real controls, timing,
-  and terminology. Check responsive overflow, reduced motion, keyboard paths,
-  and meaningful loading/failure states.
+- Tutorial uses real controls, timing, hidden roles and terminology. Check
+  responsive overflow, reduced motion, keyboard paths, and meaningful
+  loading/failure states.
+
+### Guided practice tutorial (build/12)
+
+- **Practice table** (`tests/client/tutorial-game.test.ts`): starts on
+  `environment` with the minimal config (Guardian on; Examiner, challenges and
+  icebreaker off; 15 s turns), no status reports, you as seat 2 Hunter, and
+  `DEFAULT_CONFIG` unchanged. `environment` needs Find me and reading time is
+  unlimited. A bot turn runs exactly 15 s and pauses on the revealed message;
+  pausing and a hidden tab keep the remaining time. Thumbs up then thumbs down
+  are required in order and never become votes. Your turn stays paused, updates
+  are allowed and only the final text is revealed; the latest auto-send draft is
+  accepted with the real message limit. Accusations stay private until resumed,
+  support undo and use a majority of the other players. The bot defence pauses,
+  then your own defence is required. A pending hand can be lowered before it is
+  revealed. Every basic stage is taught before the optional roles. The Guardian
+  can confirm, cancel and change the shield before a save; the Infiltrator erases
+  only a confirmed Hunter and partners are hidden when the lights return.
+  Unrelated live-room actions are refused, and earlier snapshots stay unchanged.
+- **Interface** (`tests/client/guide.test.ts`): the invitation shows without a
+  table or redirected input, and opening it twice is harmless; the table starts
+  only after Start guided practice, and starting twice is harmless. Skip leaves
+  the screen alone, marks the tutorial seen once and restores focus;
+  `close(false)` marks nothing. `tutorialSeen()` handles a first visit, version
+  10 against 11, and storage that throws; a first visit after approval opens the
+  welcome. A full practice game plays through the real controls without sending
+  anything, and a live table behind practice comes back at its latest state.
+- **HUD** (`tests/client/guide.test.ts`): practice mode stops the coach and
+  restores auto-send; the status-report block appears only outside practice; the
+  clock reads "Paused" and then "15s"; practice narration has no timer, while
+  live narration hides after 8,000 ms.
+- **Placement** (`tests/client/tutorial-layout.test.ts`): the card moves from
+  beside the role card to above the message box, picks a clear side rather than
+  covering controls, shortens itself above mobile controls in an offset
+  viewport, points into a panel from outside it, slides beside a speaking
+  character rather than hide the turn banner, holds its spot through a near-tie
+  while a character sways, steps along the message box on a short screen, and is
+  centred only when there is no target.
+- **Voice** (`tests/client/tutorial-voice.test.ts`): `voiceLines()` covers every
+  step plus `environment_found` with no `<`, `>` or `&`; `spokenText` turns list
+  items into sentences; the manifest names every clip and every file exists; no
+  card's words differ from its recording, and the failure message says to run
+  `npm run voice:tutorial`. The client build bundles each clip once
+  (`tests/build/client-build.test.ts`).
 
 ## Scene, assets, animation, and audio
 
@@ -497,7 +551,7 @@ Verify rendered behavior as well as pure calculations:
 - Fog stays low, varies by phase, clears table center, and freezes drift under
   reduced motion. Assert appearance/math rather than shader identifier strings.
   Flicker is fewer than three flashes in any second with accessibility controls.
-- Accusation lines appear only after permitted reveal. CRT targets 480 on short
+- Accusation lines appear only after permitted reveal. CRT targets 720 on short
   side, keeps aspect, never enlarges small screens. Verify DPR 1 and 2 so the
   renderer does not double intended line count; HUD remains readable.
 

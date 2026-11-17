@@ -165,7 +165,7 @@ describe('05 review: question pool lifetime', () => {
       await settle();
       expect(net.requests).toHaveLength(1);
       expect(harness.runtime.stats().modelCalls).toBe(1);
-      harness.configure(host.conn, { infiltratorSide: 'humans', humanCount: 1, aiCount: 3, icebreaker: false, challenges: false });
+      harness.configure(host.conn, { infiltratorSide: 'humans', humanCount: 1, aiCount: 3, icebreaker: false, challenges: false, statusReports: true });
       await settle();
       expect(net.requests).toHaveLength(1);
       expect(harness.runtime.stats().modelCalls).toBe(1);

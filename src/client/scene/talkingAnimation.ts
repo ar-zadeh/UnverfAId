@@ -91,7 +91,7 @@ interface Shape {
   press: number;
 }
 
-const CLOSED: Shape = { mouth: 0, spread: 0, round: 0, press: 0.5 };
+const CLOSED: Shape = { mouth: 0, spread: 0, round: 0, press: 0 };
 
 function vowelAt(seed: number, i: number): readonly [number, number, number, number] {
   return VOWELS[Math.min(5, Math.floor(6 * hashRandom(seed, 13 * i + 17)))] as readonly [number, number, number, number];

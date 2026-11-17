@@ -22,6 +22,7 @@ const EXPECTED_DEFAULTS: Readonly<GameConfig> = {
   enableGuardian: true,
   enableExaminer: true,
   startWithDay: true,
+  statusReports: false,
   icebreaker: true,
   challenges: true,
   challengeSeconds: 30,
@@ -44,6 +45,7 @@ const EXPECTED_FIELD_NAMES = [
   'infiltratorSide',
   'maxMessageChars',
   'startWithDay',
+  'statusReports',
   'turnSeconds',
   'voteSeconds',
 ];
@@ -87,19 +89,19 @@ function assignUnchecked(target: object, key: string, value: unknown): void {
 }
 
 describe('CON-CFG-01: DEFAULT_CONFIG', () => {
-  it('CON-CFG-01: DEFAULT_CONFIG equals the 17 brief defaults from section 2.1', () => {
+  it('CON-CFG-01: DEFAULT_CONFIG equals the 18 brief defaults from section 2.1', () => {
     expect(DEFAULT_CONFIG).toEqual(EXPECTED_DEFAULTS);
   });
 
-  it('CON-CFG-01: DEFAULT_CONFIG has exactly 17 keys', () => {
-    expect(Object.keys(DEFAULT_CONFIG)).toHaveLength(17);
+  it('CON-CFG-01: DEFAULT_CONFIG has exactly 18 keys', () => {
+    expect(Object.keys(DEFAULT_CONFIG)).toHaveLength(18);
   });
 
-  it('CON-CFG-01: DEFAULT_CONFIG keys are exactly the 17 GameConfig field names', () => {
+  it('CON-CFG-01: DEFAULT_CONFIG keys are exactly the 18 GameConfig field names', () => {
     expect(Object.keys(DEFAULT_CONFIG).sort()).toEqual(EXPECTED_FIELD_NAMES);
   });
 
-  it('CON-CFG-01: GameConfig has the 17 literal field names and no others', () => {
+  it('CON-CFG-01: GameConfig has the 18 literal field names and no others', () => {
     expectTypeOf<keyof GameConfig>().toEqualTypeOf<
       | 'infiltratorSide'
       | 'humanCount'
@@ -114,6 +116,7 @@ describe('CON-CFG-01: DEFAULT_CONFIG', () => {
       | 'enableGuardian'
       | 'enableExaminer'
       | 'startWithDay'
+      | 'statusReports'
       | 'icebreaker'
       | 'challenges'
       | 'challengeSeconds'
@@ -126,12 +129,18 @@ describe('CON-CFG-01: DEFAULT_CONFIG', () => {
     expect(DEFAULT_CONFIG.infiltratorSide).not.toBe('humans');
   });
 
-  it('CON-CFG-01: the five boolean defaults are all true', () => {
+  it('CON-CFG-01: the five on-by-default booleans are true', () => {
     expect(DEFAULT_CONFIG.enableGuardian).toBe(true);
     expect(DEFAULT_CONFIG.enableExaminer).toBe(true);
     expect(DEFAULT_CONFIG.startWithDay).toBe(true);
     expect(DEFAULT_CONFIG.icebreaker).toBe(true);
     expect(DEFAULT_CONFIG.challenges).toBe(true);
+  });
+
+  it('CON-CFG-01: statusReports is the one boolean that defaults to off (contrast)', () => {
+    expect(DEFAULT_CONFIG.statusReports).toBe(false);
+    const booleans = Object.entries(DEFAULT_CONFIG).filter(([, value]) => typeof value === 'boolean');
+    expect(booleans.filter(([, value]) => value === false).map(([key]) => key)).toEqual(['statusReports']);
   });
 
   it('CON-CFG-01: aiModels defaults to an empty array (mock mode)', () => {

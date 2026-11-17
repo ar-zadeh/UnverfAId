@@ -61,8 +61,13 @@ describe('system prompt, AI in disguise, AI Infiltrator (05 section 8.2)', () =>
       expect(prompt, line).toContain(line);
     }
     expect(prompt).toContain(`- Personality: ${persona.vibe}. Typing style: ${persona.style}. Interpret this combination as one individual`);
-    expect(prompt).toContain(
-      'The table has only TWO reports for the whole game: a successful vote spends one and reveals the remaining Hunter and Infiltrator counts',
+    // Status reports are off by default, so the default prompt keeps the hidden-roles rule and names no report.
+    expect(prompt).toContain("- Eliminated players' roles stay hidden until the game ends.\n");
+    expect(prompt).not.toMatch(/status report/i);
+    // A table that turned them on is told how they work.
+    const withReports = buildSystemPrompt(identity, gameConfig({ turnSeconds: 30, maxMessageChars: 240, statusReports: true }), tableInfo());
+    expect(withReports).toContain(
+      "- Eliminated players' roles stay hidden until the game ends. At the beginning of each morning while reports remain, everyone still alive may raise a hand to request a status report. MORE THAN HALF of all living players must raise a hand. The table has only TWO reports for the whole game: a successful vote spends one and reveals the remaining Hunter and Infiltrator counts",
     );
   });
 

@@ -371,6 +371,33 @@ describe('rooms: lobby recovery and host rules', () => {
     h.configure(host.conn, { infiltratorSide: 'humans' });
     expect(host.conn.last('lobby')?.config).toEqual(before);
   });
+
+  it('status reports start off in the lobby, only the host turns them on, and other edits keep the choice', () => {
+    const h = createRoomHarness();
+    const host = h.createRoom('alice', 'Alice');
+    const bob = h.joinRoom('bob', host.code, 'Bob');
+    expect(host.conn.last('lobby')?.config.statusReports).toBe(false);
+    expect(bob.conn.last('lobby')?.config.statusReports).toBe(false);
+
+    h.configure(bob.conn, { statusReports: true });
+    expect(host.conn.last('lobby')?.config.statusReports).toBe(false);
+
+    h.configure(host.conn, { statusReports: true });
+    expect(host.conn.last('lobby')?.config.statusReports).toBe(true);
+    expect(bob.conn.last('lobby')?.config.statusReports).toBe(true);
+
+    h.configure(host.conn, { turnSeconds: 40 });
+    expect(host.conn.last('lobby')?.config.statusReports).toBe(true);
+    expect(host.conn.last('lobby')?.config.turnSeconds).toBe(40);
+
+    // A value that is not a boolean is refused by the wire schema and changes nothing.
+    h.send(host.conn, JSON.parse('{"t":"config","config":{"statusReports":"no"}}') as never);
+    expect(host.conn.last('error')?.message).toBe('Invalid message.');
+    expect(host.conn.last('lobby')?.config.statusReports).toBe(true);
+
+    h.configure(host.conn, { statusReports: false });
+    expect(host.conn.last('lobby')?.config.statusReports).toBe(false);
+  });
 });
 
 describe('rooms: start, end, and return to the lobby', () => {

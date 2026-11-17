@@ -34,6 +34,8 @@ export interface Snap {
   narration: string;
   action: string;
   btns: { t: string; d: Record<string, string>; dis: boolean; p: string | null }[];
+  /** React at the table (build/15): the visible buttons on the characters (thumbs, ✋ Challenge, Give the floor). */
+  tableBtns: { t: string; d: Record<string, string>; dis: boolean; p: string | null }[];
   role: string;
   codename: string;
   toasts: string[];
@@ -46,7 +48,7 @@ const SNAP_JS = `(() => {
   const $ = (s) => document.querySelector(s);
   const shown = (el) => !!el && !el.hidden && !el.closest('[hidden]');
   const screens = ['landing', 'lobby', 'game'].filter((id) => shown(document.getElementById(id)));
-  const overlays = ['tutorial', 'mechanics'].filter((id) => shown(document.getElementById(id)));
+  const overlays = document.querySelector('#tutorial[data-mode="practice"]') ? ['tutorial'] : [];
   if (document.querySelector('dialog[open]')) overlays.push(document.querySelector('dialog[open]').id);
   const gameover = shown($('#gameover'));
   return {
@@ -71,11 +73,17 @@ const SNAP_JS = `(() => {
     narration: shown($('#narration')) ? $('#narration').textContent : '',
     action: ($('#action') || {}).innerText || '',
     btns: [...document.querySelectorAll('#action button')].map((b) => ({ t: b.textContent.trim(), d: { ...b.dataset }, dis: b.disabled, p: b.getAttribute('aria-pressed') })),
+    tableBtns: [...document.querySelectorAll('#scene .bubble-actions button, #scene .grant-pop button')]
+      .filter((b) => !b.hidden && !b.closest('[hidden]') && b.getClientRects().length > 0)
+      .map((b) => ({ t: b.textContent.trim(), d: { ...b.dataset }, dis: b.disabled, p: b.getAttribute('aria-pressed') })),
     role: ($('#role-card') || {}).innerText || '',
-    codename: (document.querySelector('#role-card .codename') || {}).textContent || '',
+    codename: (document.querySelector('#role-card .you-name') || {}).textContent || '',
     toasts: [...document.querySelectorAll('#toasts .toast')].map((t) => t.textContent),
     overlayOpen: overlays.join(','),
-    question: ($('#compose-question') && !$('#compose-question').hidden) ? $('#compose-question').textContent : '',
+    // The ice breaker question from whichever copy is visible: the compose box, the card in the middle, or the panel (build/15).
+    question: ($('#compose-question') && !$('#compose-question').hidden) ? $('#compose-question').textContent
+      : $('.icebreaker-stage .icebreaker-question') ? $('.icebreaker-stage .icebreaker-question').textContent
+      : $('#action .icebreaker-question') ? $('#action .icebreaker-question').textContent : '',
     coach: shown($('#coach')),
   };
 })()`;
@@ -90,6 +98,9 @@ const LINES = [
   'I agree with the point about timing',
   'Nobody has explained why they stayed so calm',
 ];
+
+/** How long the bot waits, after confirming the look picker, for the practice invitation to open. */
+const INVITATION_WAIT_MS = 3_000;
 
 export interface BotOptions {
   /** Raise a challenge hand once when allowed. */
@@ -144,9 +155,44 @@ export class PlayerBot {
 
   /** Closes a dialog left open by an earlier attempt, as a person would with its close button. */
   private async closeDialog(): Promise<void> {
+    await this.dismissFirstVisit();
     if ((await this.snap()).dialogOpen) {
       await this.page.click('#entry-close');
       await this.page.waitFor('!document.querySelector("dialog[open]")', { label: 'dialog closed' });
+    }
+  }
+
+  /**
+   * A first visit asks for an interface look, then offers the guided practice (build/13 section 4.2).
+   * The bot keeps the selected look and skips the practice like a returning player. With `keyboard`
+   * it does both with Escape, which keeps the look on screen and closes the invitation.
+   */
+  async dismissFirstVisit(options: { keyboard?: boolean } = {}): Promise<void> {
+    const welcome = '!!document.querySelector(".practice-welcome[open]")';
+    let offered: boolean;
+    if (await this.page.eval<boolean>('!!document.querySelector(".theme-picker[open]")')) {
+      if (options.keyboard === true) await this.page.press('Escape');
+      else await this.page.click('[data-theme-confirm]');
+      await this.page.waitFor('!document.querySelector(".theme-picker[open]")', { label: 'look picker closed' });
+      // The picker loses [open] at once, but the invitation opens from its close event in a later
+      // task. Give it time to appear, or the next click lands on the invitation's backdrop.
+      offered = await this.appears(welcome, INVITATION_WAIT_MS);
+    } else {
+      offered = await this.page.eval<boolean>(welcome);
+    }
+    if (!offered) return;
+    if (options.keyboard === true) await this.page.press('Escape');
+    else await this.page.click('[data-practice-decline]');
+    await this.page.waitFor('!document.querySelector(".practice-welcome[open]")', { label: 'practice welcome closed' });
+  }
+
+  /** True as soon as `expression` holds, false once `timeoutMs` passes without it. Never throws on timeout. */
+  private async appears(expression: string, timeoutMs: number): Promise<boolean> {
+    const started = Date.now();
+    for (;;) {
+      if ((await this.page.eval<boolean>(`Boolean(${expression})`)) === true) return true;
+      if (Date.now() - started > timeoutMs) return false;
+      await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }
 
@@ -268,22 +314,27 @@ export class PlayerBot {
 
     const buttons = s.btns.filter((b) => !b.dis);
     const find = (predicate: (b: Snap['btns'][number]) => boolean): Snap['btns'][number] | undefined => buttons.find(predicate);
+    // With React at the table on (the default), thumbs and challenge controls sit on the characters instead.
+    const atTable = s.tableBtns.filter((b) => !b.dis);
+    const findAnywhere = (predicate: (b: Snap['btns'][number]) => boolean): Snap['btns'][number] | undefined =>
+      find(predicate) ?? atTable.find(predicate);
 
-    // Challenge: raise one hand per turn, or grant the floor.
-    const grant = find((b) => b.d.grant !== undefined && b.p !== 'true');
+    // Challenge: raise one hand per turn, or grant the floor. In table mode keeping the floor means doing nothing.
+    const grant = findAnywhere((b) => b.d.grant !== undefined && b.p !== 'true');
     if (grant !== undefined && !this.options.passive) {
       const key = `${s.phase}|grant|${s.action.slice(0, 40)}`;
       if (key !== this.lastAction) {
         this.lastAction = key;
-        return click(`#action button[data-grant="${grant.d.grant}"]`, `grant ${grant.t}`);
+        const seat = grant.d.grant;
+        return click(`#action button[data-grant="${seat}"], .grant-pop button[data-grant="${seat}"]`, `grant ${grant.t}`);
       }
     }
-    const raise = find((b) => b.d.challenge === 'up');
+    const raise = findAnywhere((b) => b.d.challenge === 'up');
     if (raise !== undefined && this.options.challenge === true) {
       const key = `${s.phase}|${s.banner}`;
       if (key !== this.challengedKey) {
         this.challengedKey = key;
-        return click('#action button[data-challenge="up"]', 'raise challenge hand');
+        return click('#action button[data-challenge="up"], .bubble-challenge[data-challenge="up"]:not([hidden])', 'raise challenge hand');
       }
     }
 
@@ -338,10 +389,10 @@ export class PlayerBot {
 
     // A reaction once per phase.
     if (this.options.react === true && this.reactedPhase !== s.phase) {
-      const thumb = find((b) => b.d.g === 'thumbs_up');
+      const thumb = findAnywhere((b) => b.d.g === 'thumbs_up' || b.d.react === 'thumbs_up');
       if (thumb !== undefined) {
         this.reactedPhase = s.phase;
-        return click('#action button[data-g="thumbs_up"]', 'thumbs up');
+        return click('#action button[data-g="thumbs_up"], .bubble-actions button[data-react="thumbs_up"]:not([hidden])', 'thumbs up');
       }
     }
     return null;

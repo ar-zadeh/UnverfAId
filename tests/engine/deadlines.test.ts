@@ -140,7 +140,7 @@ async function boundaryHolds(window: Window, seed: number, lateClock = false): P
       ais: 5,
       seed,
       brain: quietBrainFactory(),
-      config: { ...QUIET_CONFIG, startWithDay: true },
+      config: { ...QUIET_CONFIG, startWithDay: true, statusReports: window === 'status' },
       ...(lateClock ? { clock: cappedClock(createFakeClock(DEFAULT_START_MS), () => cap) } : {}),
     });
     const humans = humanSeatRecordsOf(driver.game);
@@ -377,7 +377,7 @@ describe('ENG-SVC-03: fixed pauses scale, and player clocks and the reaction buc
       seed: 71,
       brain: quietBrainFactory(),
       pauseScale: 0.01,
-      config: { ...QUIET_CONFIG, startWithDay: true } satisfies Partial<GameConfig>,
+      config: { ...QUIET_CONFIG, startWithDay: true, statusReports: true } satisfies Partial<GameConfig>,
     });
     void driver.run();
     await driver.advanceToPhase('day_status_vote');

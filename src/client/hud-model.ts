@@ -6,7 +6,6 @@
 import {
   STATUS_REPORT_LIMIT,
   blackoutRoundCount,
-  describeLook,
   kindOfTeam,
   roleLabel,
   roleTitle,
@@ -20,14 +19,8 @@ import {
   type Team,
 } from '../shared/protocol.js';
 import { escapeHtml, joinNames, numberWord, plural } from './dom.js';
-
-export const ROLE_BLURB: Readonly<Record<Role, string>> = Object.freeze({
-  infiltrator:
-    'Erase one AI each blackout and pass as a machine by day. During a blackout you cannot talk: the Mastermind presses Erase and everyone else presses Suggest.',
-  hunter: 'No powers, just your memory and your read of the table. Work out which seats are AI and vote them out.',
-  guardian: 'Each blackout, pick one player and press Shield to protect them from the AI. You may pick yourself.',
-  examiner: 'Each blackout, choose one player and learn whether they are human or AI.',
-});
+import { roleArtHtml, roleCardKey, roleSignHtml, type RoleCardKey } from './roleCards.js';
+import type { TableChallenge } from './scene/types.js';
 
 // ---------------------------------------------------------------------------
 // Basic facts
@@ -82,14 +75,16 @@ export function colourOf(pub: PublicState, seat: number | null): string | null {
 // Top bar (7.3)
 // ---------------------------------------------------------------------------
 
-export function phaseLabel(pub: PublicState): string {
+/** `practice` is the guided practice table (build/12), whose blackout has a single round. */
+export function phaseLabel(pub: PublicState, practice = false): string {
   const day = pub.dayNumber;
   switch (pub.phase) {
     case 'intro':
       return 'Roles';
     case 'blackout': {
       const base = `Blackout ${blackoutNumber(pub)}`;
-      return pub.blackoutRound !== 0 ? `${base} · signal ${pub.blackoutRound}/${blackoutRoundCount(pub.config)}` : base;
+      const rounds = practice ? 1 : blackoutRoundCount(pub.config);
+      return pub.blackoutRound !== 0 ? `${base} · signal ${pub.blackoutRound}/${rounds}` : base;
     }
     case 'lights_on':
       return 'Lights on';
@@ -186,7 +181,7 @@ export function turnBanner(pub: PublicState, priv: PrivateState): TurnBanner {
     } else {
       text = mine ? 'Choose who answers you' : `${holder} is choosing who answers`;
     }
-    return { state: 'challenge', text, swatchSeat: challenge.holderSeat, wait: wait() };
+    return { state: 'challenge', text, swatchSeat: challenge.holderSeat, wait: mine ? null : wait() };
   }
   const speaker = pub.currentSpeakerSeat;
   if (speaker === null || !isSpeakingPhase(pub)) {
@@ -298,13 +293,61 @@ export function canChallenge(pub: PublicState, priv: PrivateState, holderSeat: n
   );
 }
 
-function raiseButton(pub: PublicState, priv: PrivateState, holderSeat: number): string {
-  return priv.challengeRaised
-    ? '<button type="button" class="challenge-raise chosen" data-challenge="down" data-focus-key="challenge" aria-pressed="true">✋ Hand up: lower it</button>'
-    : `<button type="button" class="challenge-raise" data-challenge="up" data-focus-key="challenge" aria-pressed="false">✋ Raise hand to challenge ${nameHtml(pub, holderSeat)}</button>`;
+/**
+ * How the action panel draws the controls that table mode moves onto the characters (build/15). With
+ * `atTable` off (the default) the panel keeps every control, as before.
+ */
+export interface ActionOptions {
+  /** Table mode: thumbs and challenge controls sit on the characters instead of in the panel. */
+  atTable?: boolean;
+  /**
+   * Table mode only: where the ice breaker question is. `card` while the card in the middle has it (the panel
+   * leaves it out), `arriving` while the card flies onto it (rendered but invisible), `docked` once it is in.
+   */
+  icebreaker?: 'card' | 'arriving' | 'docked';
 }
 
-function challengeHtml(pub: PublicState, priv: PrivateState): string {
+/**
+ * Table mode: should the thumbs show under the message (build/15 section 2.4)? Exactly when the panel used to
+ * show them in a speaking phase: seated and alive, a trial with a speaker, or a discussion with an ice breaker
+ * question, a challenge or a speaker. The caller adds the table-mode check.
+ */
+export function reactionsAtTable(pub: PublicState, priv: PrivateState): boolean {
+  if (!canPlay(pub, priv)) return false;
+  if (pub.phase === 'day_trial') return pub.currentSpeakerSeat !== null;
+  if (pub.phase !== 'day_discussion') return false;
+  if (isIcebreaker(pub)) return (pub.icebreaker?.question ?? null) !== null;
+  return pub.challenge !== null || pub.currentSpeakerSeat !== null;
+}
+
+export const NO_TABLE_CHALLENGE: TableChallenge = Object.freeze({ offer: null, grant: null });
+
+/**
+ * Table mode: the challenge controls on the characters (build/15 section 4.1). The button sits with the
+ * speaker while they type (an early hand) or with the holder during the call; never during the grant or
+ * the answer, because a challenge can't be challenged. The pop-ups are for the floor holder in the grant.
+ * The caller adds the table-mode check.
+ */
+export function challengeAtTable(pub: PublicState, priv: PrivateState): TableChallenge {
+  if (pub.phase !== 'day_discussion') return NO_TABLE_CHALLENGE;
+  const challenge = pub.challenge;
+  const holder = challenge === null ? pub.currentSpeakerSeat : challenge.stage === 'call' ? challenge.holderSeat : null;
+  const offer =
+    holder !== null && !pub.reviewing && canChallenge(pub, priv, holder) ? { seat: holder, raised: priv.challengeRaised } : null;
+  const grant =
+    challenge?.stage === 'grant' && priv.yourSeat !== null && challenge.holderSeat === priv.yourSeat
+      ? { seats: [...challenge.hands], chosen: priv.challengeChoice }
+      : null;
+  return offer === null && grant === null ? NO_TABLE_CHALLENGE : { offer, grant };
+}
+
+function raiseButton(pub: PublicState, priv: PrivateState, holderSeat: number): string {
+  return priv.challengeRaised
+    ? '<div class="btns challenge-raise"><button type="button" class="small chosen" data-challenge="down" data-focus-key="challenge" aria-pressed="true">✋ Hand up: lower it</button></div>'
+    : `<div class="btns challenge-raise"><button type="button" class="small" data-challenge="up" data-focus-key="challenge" aria-pressed="false">✋ Raise hand to challenge ${nameHtml(pub, holderSeat)}</button></div>`;
+}
+
+function challengeHtml(pub: PublicState, priv: PrivateState, atTable: boolean): string {
   const challenge = pub.challenge;
   if (challenge === null) return '';
   const me = priv.yourSeat;
@@ -315,9 +358,12 @@ function challengeHtml(pub: PublicState, priv: PrivateState): string {
       return '<p class="hint"><b>Challenge call.</b> Anyone who wants to answer your message right now can raise a hand. The hands go up together when the clock runs out, then you give the floor to one of them, or keep it.</p>';
     }
     if (canChallenge(pub, priv, challenge.holderSeat)) {
+      const how = atTable
+        ? `Press <b>✋ Challenge</b> under ${holder}'s message (or <b>C</b>)`
+        : 'Raise your hand';
       return (
-        `<p class="hint"><b>Challenge ${holder}?</b> Raise your hand to answer that message right now, out of turn. The hands go up together when the clock runs out, then ${holder} gives the floor to one of them or keeps it. The one chosen gets ${seconds} seconds. You get one challenge a day.</p>` +
-        raiseButton(pub, priv, challenge.holderSeat)
+        `<p class="hint"><b>Challenge ${holder}?</b> ${how} to answer that message right now, out of turn. The hands go up together when the clock runs out, then ${holder} gives the floor to one of them or keeps it. The one chosen gets ${seconds} seconds. You get one challenge a day.</p>` +
+        (atTable ? '' : raiseButton(pub, priv, challenge.holderSeat))
       );
     }
     let reason = '';
@@ -337,20 +383,28 @@ function challengeHtml(pub: PublicState, priv: PrivateState): string {
       const buttons = hands
         .map((seat) => {
           const chosen = choice === seat;
-          return `<button type="button" class="challenge-grant${chosen ? ' chosen' : ''}" data-grant="${seat}" data-focus-key="grant-${seat}" aria-pressed="${chosen}">Give the floor to ${nameHtml(pub, seat)}</button>`;
+          return `<button type="button" class="small${chosen ? ' chosen' : ''}" data-grant="${seat}" data-focus-key="grant-${seat}" aria-pressed="${chosen}">Give the floor to ${nameHtml(pub, seat)}</button>`;
         })
         .join('');
       const keepChosen = choice === 'keep';
-      const keep = `<button type="button" class="challenge-grant keep${keepChosen ? ' chosen' : ''}" data-grant="keep" data-focus-key="grant-keep" aria-pressed="${keepChosen}">Keep the floor</button>`;
+      const keep = `<button type="button" class="small${keepChosen ? ' chosen' : ''}" data-grant="keep" data-focus-key="grant-keep" aria-pressed="${keepChosen}">Keep the floor</button>`;
       const status =
         choice === null
           ? 'Nobody chosen yet. If the clock runs out first, you keep the floor.'
           : choice === 'keep'
             ? '<b>You are keeping the floor.</b> The table sees it when the clock runs out.'
-            : `<b>You are giving the floor to ${nameHtml(pub, choice)}.</b> They get ${seconds} seconds to answer you.`;
+            : `<b>You are giving the floor to ${nameHtml(pub, choice)}.</b> They get ${seconds} seconds to answer you.${atTable ? ' Press the button again to keep it instead.' : ''}`;
+      if (atTable) {
+        // The Give the floor buttons are the pop-ups over the raised hands (build/15 section 4.2).
+        const where = hands.length === 1 ? 'over their head' : 'over the head of the one you choose';
+        return (
+          `<p class="hint">${lead} Press <b>Give the floor</b> ${where}, or let the clock run out to keep it. Everyone sees your choice when the clock runs out.</p>` +
+          `<div class="selected" role="status" aria-live="polite">${status}</div>`
+        );
+      }
       return (
         `<p class="hint">${lead}${hands.length === 1 ? ' Give them the floor' : ' Give the floor to one of them'}, or keep it. Everyone sees your choice when the clock runs out.</p>` +
-        `<div class="btns grant-list">${buttons}${keep}</div><p class="selected">${status}</p>`
+        `<div class="btns challenge-grant" role="group" aria-label="Who answers you">${buttons}${keep}</div><div class="selected" role="status" aria-live="polite">${status}</div>`
       );
     }
     if (me !== null && hands.includes(me)) {
@@ -423,14 +477,43 @@ export function kindWords(team: Team, side: PublicState['config']['infiltratorSi
   return kindOfTeam(team, side) === 'ai' ? 'machines' : 'humans';
 }
 
+/** One labelled section of the role sheet (build/15 section 5). `body` is authored HTML. */
+function sheetBlock(label: string, body: string): string {
+  return `<section class="rs-block"><h4>${escapeHtml(label)}</h4>${body}</section>`;
+}
+
+/** The latest approved report, only on a table that holds them; nothing before the first one. */
 function statusReportBlock(pub: PublicState): string {
   const report = pub.latestStatusReport;
-  const head = `<p class="status-report"><b>Status reports remaining: ${pub.statusReportsRemaining}/${STATUS_REPORT_LIMIT}</b></p>`;
-  const body =
-    report !== null
-      ? `<p class="status-report-last">Day ${report.day} morning report: <b>${plural(report.hunters, 'Hunter')}</b> and <b>${plural(report.infiltrators, 'Infiltrator')}</b> remained.</p>`
-      : '<p class="muted">Raise a hand in the morning vote to request a report. A majority must agree.</p>';
-  return `<div class="status-block">${head}${body}</div>`;
+  if (!pub.config.statusReports || report === null) return '';
+  return sheetBlock(
+    'Status report',
+    `<p>Day ${report.day} morning: <b>${plural(report.hunters, 'Hunter')}</b>, <b>${plural(report.infiltrators, 'Infiltrator')}</b> left. ${pub.statusReportsRemaining} of ${STATUS_REPORT_LIMIT} reports remaining.</p>`,
+  );
+}
+
+/** What each role can do, keyed like the illustrated cards (the Mastermind has its own line). */
+export const ROLE_ABILITY: Readonly<Record<RoleCardKey, string>> = Object.freeze({
+  hunter: 'No blackout power. Remember. Accuse. Vote.',
+  guardian: 'Each blackout, protect one player from being erased. You can protect yourself.',
+  examiner: 'Each blackout, check one player and learn if they are human or AI.',
+  infiltrator: 'In the blackout, suggest a player to erase. The Mastermind makes the final pick.',
+  mastermind: 'In the blackout, you pick the player who is erased. Only your pick counts.',
+});
+
+function objectiveText(pub: PublicState, role: Role): string {
+  if (role === 'infiltrator') {
+    return 'Pretend to be an AI so the machines do not vote you out. The humans win once they equal or outnumber the AI.';
+  }
+  const n = pub.config.aiCount;
+  return n === 1
+    ? 'Find the AI pretending to be human and vote it out.'
+    : `Find the ${n} AI pretending to be human and vote them out.`;
+}
+
+function kindText(role: Role, isMastermind: boolean): string {
+  if (role === 'infiltrator') return `Human pretending to be AI · ${isMastermind ? 'Mastermind' : 'Infiltrator'}`;
+  return `Human · ${roleTitle(role)}`;
 }
 
 function revealedRolesBlock(pub: PublicState): string {
@@ -443,69 +526,87 @@ function revealedRolesBlock(pub: PublicState): string {
         `<li>${escapeHtml(p.codename)}: <b>${escapeHtml(roleLabel(p.revealedRole as Role, side))}</b> · ${p.alive ? 'survived' : 'eliminated'}</li>`,
     )
     .join('');
-  return `<details class="public-reveals" open><summary>Revealed roles</summary><ul>${items}</ul></details>`;
+  return `<details class="public-reveals" open><summary>Revealed roles</summary><ul style="max-height:20vh;overflow:auto">${items}</ul></details>`;
 }
 
-export function teamSentence(pub: PublicState, priv: PrivateState): string {
-  if (priv.role === 'infiltrator') {
-    return 'Every human at this table is in disguise as an AI. Every machine is hunting them.';
-  }
-  const n = pub.config.aiCount;
-  return n === 1
-    ? 'Every human is on your team. This table started with one AI pretending to be human.'
-    : `Every human is on your team. This table started with ${n} AI pretending to be human.`;
+const ROLE_CHIP_ICON =
+  '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 13.5 3.6v4c0 3.3-2.3 5.7-5.5 6.9C4.8 13.3 2.5 10.9 2.5 7.6v-4Z" /></svg>';
+
+/** The seated player's chip: the emblem from the role card, the role name and the codename (build/14 section 2.4). */
+interface RoleChipSign {
+  key: RoleCardKey;
+  team: Team;
+  out: boolean;
+  codename: string;
 }
 
-export function roleCardHtml(pub: PublicState, priv: PrivateState): string {
+/**
+ * The small chip the role card shrinks to (build/13 section 6.1), followed by the whole card. Spectators get the
+ * plain chip (the shield icon and a label); a seated player's chip carries the role's sign.
+ */
+function roleChipWrap(label: string, sheet: string, sign?: RoleChipSign): string {
+  const chip =
+    sign === undefined
+      ? `<button class="role-chip" type="button" title="Show your role card">${ROLE_CHIP_ICON}<span>${escapeHtml(label)}</span></button>`
+      : `<button class="role-chip with-sign ${sign.team}${sign.out ? ' out' : ''}" type="button" title="Show your role card">` +
+        `${roleSignHtml(sign.key)}${ROLE_CHIP_ICON}` +
+        `<span class="role-chip-text"><span class="role-chip-name">${escapeHtml(label)}</span><span class="role-chip-you">You · ${escapeHtml(sign.codename)}</span></span>` +
+        '</button>';
+  return `${chip}<div class="role-details"><div class="role-sheet">${sheet}</div></div>`;
+}
+
+/** `practice` drops the status-report block: the practice table never holds that vote. */
+export function roleCardHtml(pub: PublicState, priv: PrivateState, practice = false): string {
+  const reports = practice ? '' : statusReportBlock(pub);
   if (!isSeated(priv) || priv.yourSeat === null || priv.role === null) {
-    return `<h3>Spectating</h3><p>Watch, remember, and jump in next round.</p>${statusReportBlock(pub)}${revealedRolesBlock(pub)}`;
+    return roleChipWrap(
+      'Spectating',
+      '<div class="rs-head"><span class="you-name">Spectating</span></div>' +
+        sheetBlock('Objective', '<p>Watch, remember, and jump in next round.</p>') +
+        `${reports}${revealedRolesBlock(pub)}`,
+    );
   }
   const me = pub.players.find((p) => p.seat === priv.yourSeat);
   const side = pub.config.infiltratorSide;
   const role = priv.role;
   const team = teamOf(role);
+  const alive = isAlive(pub, priv.yourSeat);
+  // Short on purpose (build/15 section 5): who you are, what you are after, what you can do, and only
+  // what applies now. It never names partners or the Mastermind; the blackouts show those.
   const parts: string[] = [];
   parts.push(
-    `<h3><button type="button" class="collapse small" title="Collapse" aria-label="Collapse role card" aria-expanded="true">▾</button><span class="you-chip">YOU</span><span class="codename">${escapeHtml(me?.codename ?? '')}</span></h3>`,
+    '<div class="rs-head">' +
+      '<button type="button" class="collapse small" title="Shrink to your role name" aria-label="Shrink the role card" aria-expanded="true">▾</button>' +
+      `<span class="you-chip">YOU</span><span class="you-name">${escapeHtml(me?.codename ?? '')}</span>` +
+      `<span class="rs-kind ${team}">${escapeHtml(kindText(role, priv.isMastermind))}${alive ? '' : ' · out'}</span>` +
+      '</div>',
   );
-  if (me !== undefined) {
-    parts.push(
-      `<p class="look"><span class="swatch round" style="--c:${escapeHtml(me.look.color)}"></span>${escapeHtml(describeLook(me.look))} <button type="button" class="find-me small" title="Swing the camera onto your character">Find me</button></p>`,
-    );
-  }
-  const label = priv.isMastermind ? 'Human Mastermind' : roleLabel(role, side);
-  parts.push(
-    `<p class="role ${team}">${escapeHtml(label)} · ${team === 'infiltrator' ? 'in disguise' : 'the Hunters'}</p>`,
-  );
-  parts.push(`<p>${teamSentence(pub, priv)}</p>`);
-  parts.push(`<p class="muted">${ROLE_BLURB[role]}</p>`);
-  if (role === 'infiltrator') {
-    if (priv.blackoutPartners.length > 0) {
-      const names = priv.blackoutPartners.map((seat) => nameHtml(pub, seat)).join(', ');
-      parts.push(`<p>${priv.blackoutPartners.length === 1 ? 'Your partner' : 'Your partners'}: <b>${names}</b></p>`);
-    } else if (priv.partnerCount > 0) {
-      parts.push(
-        `<p>You have <b>${plural(priv.partnerCount, 'partner')}</b> left at this table. You can only see who during a blackout.</p>`,
-      );
-    } else {
-      parts.push('<p>You are the only human here.</p>');
-    }
-    const mm = priv.blackoutMastermindSeat;
-    if (mm !== null && mm !== priv.yourSeat) parts.push(`<p>Mastermind: <b>${nameHtml(pub, mm)}</b></p>`);
-  }
+  if (!alive) parts.push('<p class="rs-out">You are out. You can watch but not act.</p>');
+  parts.push(sheetBlock('Objective', `<p>${escapeHtml(objectiveText(pub, role))}</p>`));
+  parts.push(sheetBlock('Ability', `<p>${escapeHtml(ROLE_ABILITY[roleCardKey(role, priv.isMastermind)])}</p>`));
   if (role === 'examiner' && priv.examinations.length > 0) {
     const items = priv.examinations
       .map((e) => {
         const kind = kindOfTeam(e.team, side) === 'ai' ? 'AI' : 'human';
-        return `<li>${nameHtml(pub, e.seat)}: <b>${kind}</b> (Blackout ${e.blackout})</li>`;
+        return `<li>${nameHtml(pub, e.seat)}: <b>${kind}</b> <span>blackout ${e.blackout}</span></li>`;
       })
       .join('');
-    parts.push(`<ul class="examinations">${items}</ul>`);
+    parts.push(sheetBlock('Findings', `<ul>${items}</ul>`));
   }
-  if (!isAlive(pub, priv.yourSeat)) parts.push('<p class="out"><b>You are out.</b> You can watch but not act.</p>');
-  parts.push(statusReportBlock(pub));
+  parts.push(reports);
+  parts.push(
+    '<div class="rs-actions"><button type="button" class="small find-me" title="Swing the camera onto your character">Find me</button>' +
+      (practice ? '' : '<button type="button" class="small show-card" title="Open your illustrated role card">Show my card</button>') +
+      '</div>',
+  );
   parts.push(revealedRolesBlock(pub));
-  return parts.join('');
+  const chip = `${priv.isMastermind ? 'Mastermind' : roleTitle(role)}${alive ? '' : ' · out'}`;
+  return roleChipWrap(chip, parts.join(''), {
+    key: roleCardKey(role, priv.isMastermind),
+    team,
+    out: !alive,
+    codename: me?.codename ?? '',
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -515,42 +616,15 @@ export function roleCardHtml(pub: PublicState, priv: PrivateState): string {
 export function identityHtml(pub: PublicState, priv: PrivateState): string {
   const me = pub.players.find((p) => p.seat === priv.yourSeat);
   if (me === undefined || priv.role === null) return '';
-  const side = pub.config.infiltratorSide;
   const team = teamOf(priv.role);
-  const own = kindWords(team, side);
-  const other = own === 'humans' ? 'machines' : 'humans';
-  const alone = team === 'infiltrator' && priv.partnerCount === 0;
-  const teamLine = alone
-    ? 'Every other seat at this table is a machine, and all of them are hunting you.'
-    : `All the <b>${own}</b> at this table are your team. The <b>${other}</b> are the other side. Work out which seats they are in.`;
-  let partnerLine = '';
-  if (team === 'infiltrator') {
-    if (priv.partnerCount > 0) {
-      const lead = `You have <b>${plural(priv.partnerCount, 'partner')}</b> at this table. You will see who during a blackout. `;
-      const mm = priv.isMastermind
-        ? 'You are the <b>Mastermind</b>: during a blackout only your Erase counts, and they suggest.'
-        : priv.partnerCount === 1
-          ? 'They are the <b>Mastermind</b>: during a blackout they make the call and you suggest.'
-          : 'One of them is the <b>Mastermind</b>: during a blackout they make the call and you suggest.';
-      partnerLine = `<p>${lead}${mm}</p>`;
-    } else {
-      partnerLine = '<p>You are the only human here, so the choice in every blackout is yours. Nobody else knows.</p>';
-    }
-  }
   return (
-    `<div class="card identity-card ${team}" role="dialog" aria-modal="true" aria-labelledby="identity-title">` +
-    '<p class="identity-kicker">The cards are dealt</p>' +
-    `<h2 id="identity-title">You are <span class="identity-name">${escapeHtml(me.codename)}</span></h2>` +
-    '<div class="identity-look">' +
-    `<span class="identity-avatar" style="--c:${escapeHtml(me.look.color)};--s:${escapeHtml(me.look.skin)}" aria-hidden="true"><span class="identity-head"></span><span class="identity-body"></span></span>` +
-    `<div><p>Look for <b>${escapeHtml(describeLook(me.look))}</b>. A golden arrow bobs over your head, a ring glows under your feet, and your name tag says <b>YOU</b>.</p>` +
-    '<p class="muted">Other players see only your codename and look, never that marker.</p></div></div>' +
-    `<div class="identity-role ${team}"><span class="identity-role-name">${escapeHtml(priv.isMastermind ? 'Human Mastermind' : roleLabel(priv.role, side))}</span><span class="identity-team">${team === 'infiltrator' ? 'in disguise' : 'the Hunters'}</span></div>` +
-    `<p>${ROLE_BLURB[priv.role]}</p><p>${teamLine}</p>${partnerLine}` +
-    '<div class="row"><button type="button" id="identity-find" class="primary">Show me at the table</button>' +
+    `<div class="identity-deal ${team}" role="dialog" aria-modal="true" aria-label="Your role card">` +
+    roleArtHtml(roleCardKey(priv.role, priv.isMastermind), me.codename) +
+    '<div class="identity-actions">' +
+    '<button type="button" id="identity-find" class="primary">Show me at the table</button>' +
     '<button type="button" id="identity-ok">Got it</button>' +
     '<button type="button" id="identity-menu" class="small">Main menu</button>' +
-    '<span class="muted">Your role card stays in the top left.</span></div></div>'
+    '</div></div>'
   );
 }
 
@@ -590,7 +664,7 @@ function blackoutHtml(pub: PublicState, priv: PrivateState, aim: number | null):
     const chips = living
       .filter((seat) => seat !== me && !partners.includes(seat))
       .map((seat) => {
-        const cls = target === seat ? ' chosen' : aim === seat ? ' aim' : '';
+        const cls = aim === seat ? ' aim' : target === seat ? ' chosen' : '';
         return `<button type="button" class="small${cls}" data-aim="${seat}" data-focus-key="aim-${seat}" aria-pressed="${aim === seat || target === seat}">${nameHtml(pub, seat)}</button>`;
       })
       .join('');
@@ -601,17 +675,15 @@ function blackoutHtml(pub: PublicState, priv: PrivateState, aim: number | null):
         : `<button type="button" class="order-button ${verb}" data-order data-focus-key="order">${mastermind ? 'Erase' : 'Suggest'} ${nameHtml(pub, aim)}</button>`;
     const undo =
       target !== null
-        ? `<button type="button" class="small" data-n="clear" data-focus-key="clear">${mastermind ? 'Cancel erase' : 'Withdraw suggestion'}</button>`
+        ? `<div class="btns"><button type="button" class="small" data-n="clear" data-focus-key="clear">${mastermind ? 'Cancel erase' : 'Withdraw suggestion'}</button></div>`
         : '';
-    const feed = partners
-      .filter((seat) => seat !== mmSeat)
-      .map((seat) => latestSignal(priv, seat))
-      .filter((s): s is BlackoutSignal => s !== undefined)
+    const feed = priv.blackoutSignals
+      .filter((s) => s.fromSeat !== mmSeat)
       .map((s) => `<li>${escapeHtml(signalText(pub, priv, s))}</li>`)
       .join('');
     return (
-      `<p class="hint">${hint}</p><p class="selected">${status}</p>` +
-      `<div class="btns blackout-targets" role="group" aria-label="Targets">${chips}</div>${order}${undo}` +
+      `<p class="hint">${hint}</p><div class="selected">${status}</div>` +
+      `<div class="blackout-targets" role="group" aria-label="Targets">${chips}</div>${order}${undo}` +
       (feed !== '' ? `<ul class="blackout-feed" aria-label="Partner signals">${feed}</ul>` : '')
     );
   }
@@ -624,7 +696,7 @@ function blackoutHtml(pub: PublicState, priv: PrivateState, aim: number | null):
           : `You have shielded <b>${nameHtml(pub, target)}</b> this blackout. If the AI choose them, nobody is erased.`;
     const chips = living
       .map((seat) => {
-        const cls = target === seat ? ' chosen' : aim === seat ? ' aim' : '';
+        const cls = aim === seat ? ' aim' : target === seat ? ' chosen' : '';
         const label = seat === me ? `${nameHtml(pub, seat)} (you)` : nameHtml(pub, seat);
         return `<button type="button" class="small${cls}" data-aim="${seat}" data-focus-key="aim-${seat}" aria-pressed="${aim === seat || target === seat}">${label}</button>`;
       })
@@ -633,10 +705,10 @@ function blackoutHtml(pub: PublicState, priv: PrivateState, aim: number | null):
       aim === null
         ? '<button type="button" class="order-button" disabled data-focus-key="order">Pick a player to shield</button>'
         : `<button type="button" class="order-button immune" data-order data-focus-key="order">${aim === me ? 'Shield yourself' : `Shield ${nameHtml(pub, aim)}`}</button>`;
-    const undo = target !== null ? '<button type="button" class="small" data-n="clear" data-focus-key="clear">Cancel shield</button>' : '';
+    const undo = target !== null ? '<div class="btns"><button type="button" class="small" data-n="clear" data-focus-key="clear">Cancel shield</button></div>' : '';
     return (
       '<p class="hint">Pick a player, yourself included, then press <b>Shield</b>.</p>' +
-      `<p class="selected">${status}</p><div class="btns blackout-targets shield" role="group" aria-label="Players">${chips}</div>${order}${undo}`
+      `<div class="selected">${status}</div><div class="blackout-targets shield" role="group" aria-label="Players">${chips}</div>${order}${undo}`
     );
   }
   if (priv.role === 'examiner') {
@@ -649,8 +721,8 @@ function blackoutHtml(pub: PublicState, priv: PrivateState, aim: number | null):
       .join('');
     return (
       '<p class="hint">Choose a player to examine this blackout. Choose them again to cancel.</p>' +
-      `<p class="selected">Examining: <b>${target === null ? 'nobody' : nameHtml(pub, target)}</b></p>` +
-      `<div class="btns blackout-targets" role="group" aria-label="Players">${buttons}</div>`
+      `<div class="selected" role="status" aria-live="polite">Examining: <b>${target === null ? 'nobody' : nameHtml(pub, target)}</b></div>` +
+      `<div class="blackout-targets" role="group" aria-label="Examine targets">${buttons}</div>`
     );
   }
   return '<p class="hint">You wait in the dark. The AI are choosing.</p>';
@@ -659,57 +731,68 @@ function blackoutHtml(pub: PublicState, priv: PrivateState, aim: number | null):
 function statusTally(pub: PublicState): string {
   const vote = pub.statusVote;
   if (vote === null) return '';
-  return `<p class="tally"><b>${vote.hands.length}/${vote.eligible}</b> hands raised. <b>${vote.required}</b> needed. <b>${pub.statusReportsRemaining}/${STATUS_REPORT_LIMIT}</b> reports remain.</p>`;
+  return `<p class="hint" role="status" aria-live="polite"><b>${vote.hands.length}/${vote.eligible}</b> hands raised. <b>${vote.required}</b> needed. <b>${pub.statusReportsRemaining}/${STATUS_REPORT_LIMIT}</b> reports remain.</p>`;
 }
 
 function statusVoteHtml(pub: PublicState, priv: PrivateState, active: boolean): string {
   const vote = pub.statusVote;
   if (vote === null) return '<p class="hint">Listen to the Narrator.</p>';
   if (vote.resolved) {
-    return `<p class="hint">${vote.approved === true ? 'The table requested a status report.' : 'The request did not pass. No report was spent.'}</p>${statusTally(pub)}`;
+    return `<p class="vote-question">${vote.approved === true ? 'The table requested a status report.' : 'The request did not pass. No report was spent.'}</p>${statusTally(pub)}`;
   }
-  if (!active) return `<p class="hint">The table is voting to request a status report.</p>${statusTally(pub)}`;
+  if (!active) return `<p class="vote-question">The table is voting to request a status report.</p>${statusTally(pub)}`;
   const up = priv.statusVoteRaised;
   return (
-    '<p class="question">Request a status report?</p>' +
+    '<p class="vote-question">Request a status report?</p>' +
     `<p class="hint">Raise your hand to hear how many Hunters and Infiltrators remain. The table can receive only ${numberWord(STATUS_REPORT_LIMIT)} reports per game. Your hand is visible to everyone.</p>` +
-    '<div class="vote-answer">' +
-    `<button type="button" class="yes${up ? ' chosen' : ''}" data-status-vote="up" data-focus-key="sv-up" aria-pressed="${up}">${up ? '✋ Hand raised' : 'Yes, raise my hand'}</button>` +
-    `<button type="button" class="no${up ? '' : ' chosen'}" data-status-vote="down" data-focus-key="sv-down" aria-pressed="${!up}">Keep my hand down</button>` +
+    '<div class="btns vote-answer" role="group" aria-label="Request a status report">' +
+    `<button type="button" class="small${up ? ' chosen' : ''}" data-status-vote="up" data-focus-key="sv-up" aria-pressed="${up}">${up ? '✋ Hand raised' : 'Yes, raise my hand'}</button>` +
+    `<button type="button" class="small${up ? '' : ' chosen'}" data-status-vote="down" data-focus-key="sv-down" aria-pressed="${!up}">Keep my hand down</button>` +
     `</div>${statusTally(pub)}`
   );
 }
 
-function discussionHtml(pub: PublicState, priv: PrivateState): string {
+function discussionHtml(pub: PublicState, priv: PrivateState, options: ActionOptions): string {
   const me = priv.yourSeat;
   const speaker = pub.currentSpeakerSeat;
+  const atTable = options.atTable === true;
+  // In table mode the thumbs sit under the message on the table instead (build/15 section 2.4).
+  const thumbs = atTable ? '' : THUMBS;
   if (isIcebreaker(pub)) {
     const question = pub.icebreaker?.question ?? null;
     if (question === null) {
       return '<p class="hint"><b>Ice breaker.</b> The Narrator is choosing a question for the table. Everyone answers it in turn before the discussion starts.</p>';
     }
-    const q = `<div class="icebreaker-question"><span>Ice breaker</span>${escapeHtml(question)}</div>`;
+    const where = atTable ? (options.icebreaker ?? 'docked') : 'docked';
+    const q =
+      where === 'card'
+        ? ''
+        : `<div class="icebreaker-question${where === 'arriving' ? ' arriving' : ''}"><span>Ice breaker</span>${escapeHtml(question)}</div>`;
     if (speaker !== null && speaker === me) {
-      return `${q}<p class="hint"><b>Your turn.</b> Type your answer in the box below and press <b>Send</b> before the clock runs out.</p>${THUMBS}`;
+      return `${q}<p class="hint"><b>Your turn.</b> Type your answer in the box below and press <b>Send</b> before the clock runs out.</p>${thumbs}`;
     }
     const who = speaker !== null ? `<b>${nameHtml(pub, speaker)}</b>` : '<b>The next player</b>';
     const tip =
       priv.role === 'infiltrator'
         ? 'Answer it like a real AI would: the machines are listening for an answer that sounds made up.'
         : 'Listen for answers that sound made up: too neat, too generic or oddly vague.';
-    return `${q}<p class="hint">Everyone answers this in turn. ${who} is answering now. ${tip}</p>${THUMBS}`;
+    return `${q}<p class="hint">Everyone answers this in turn. ${who} is answering now. ${tip}</p>${thumbs}`;
   }
-  if (pub.challenge !== null) return `${challengeHtml(pub, priv)}${THUMBS}`;
+  if (pub.challenge !== null) return `${challengeHtml(pub, priv, atTable)}${thumbs}`;
   if (speaker === null) return '<p class="hint"><b>The discussion is over.</b> Accusations are next.</p>';
-  if (speaker === me) return `<p class="hint"><b>Your turn.</b> Send your message below before the clock runs out.</p>${THUMBS}`;
+  if (speaker === me) return `<p class="hint"><b>Your turn.</b> Send your message below before the clock runs out.</p>${thumbs}`;
   const name = nameHtml(pub, speaker);
   let early = '';
   if (canChallenge(pub, priv, speaker) && !pub.reviewing) {
-    early =
-      raiseButton(pub, priv, speaker) +
-      `<p class="muted">Want to answer ${name} as soon as the message is out? Raise your hand now (or press <b>C</b>). Nobody sees it until the hands go up together.</p>`;
+    early = atTable
+      ? `<p class="hint challenge-note">Want to answer ${name} as soon as the message is out? Press <b>✋ Challenge</b> on their typing bubble (or <b>C</b>). Nobody sees it until the hands go up together.</p>`
+      : raiseButton(pub, priv, speaker) +
+        `<p class="hint challenge-note">Want to answer ${name} as soon as the message is out? Raise your hand now (or press <b>C</b>). Nobody sees it until the hands go up together.</p>`;
   }
-  return `<p class="hint"><b>${name}</b> is typing. You can give a thumbs up or thumbs down to what was said.</p>${early}${THUMBS}`;
+  const typing = atTable
+    ? `<p class="hint"><b>${name}</b> is typing. React to what was said with the thumbs under the message.</p>`
+    : `<p class="hint"><b>${name}</b> is typing. You can give a thumbs up or thumbs down to what was said.</p>`;
+  return `${typing}${thumbs}${early}`;
 }
 
 export function accusationsNeeded(pub: PublicState): { needed: number; others: number } {
@@ -723,7 +806,7 @@ function accuseHtml(pub: PublicState, priv: PrivateState): string {
     if (suspects.length === 0) {
       return '<p class="hint"><b>The accusations are in.</b> Nobody was accused by a majority, so there is no trial and nobody leaves today.</p>';
     }
-    const names = joinNames(suspects.map((s) => nameHtml(pub, s)));
+    const names = suspects.map((s) => nameHtml(pub, s)).join(', ');
     return `<p class="hint"><b>The accusations are in.</b> On trial: <b>${names}</b>. ${suspects.length === 1 ? 'They get' : 'Each of them gets'} one turn to defend themselves, then the table votes.</p>`;
   }
   const me = priv.yourSeat;
@@ -736,39 +819,44 @@ function accuseHtml(pub: PublicState, priv: PrivateState): string {
       return `<button type="button" class="small${chosen ? ' chosen' : ''}" data-select-seat="${seat}" data-focus-key="acc-${seat}" aria-pressed="${chosen}">Accuse ${nameHtml(pub, seat)}</button>`;
     })
     .join('');
-  const accusing = mine.length === 0 ? 'nobody' : joinNames(mine.map((s) => nameHtml(pub, s)));
+  const accusing = mine.length === 0 ? 'nobody' : mine.map((s) => nameHtml(pub, s)).join(', ');
   return (
     `<p class="hint"><b>Accuse.</b> Choose every player you suspect; choose again to clear. Anyone accused by <b>${needed} of the other ${others}</b> stands trial. All accusations are shown afterwards.</p>` +
-    `<p class="selected">Accusing: <b>${accusing}</b></p><div class="btns accuse-targets" role="group" aria-label="Accuse">${buttons}</div>`
+    `<div class="selected" role="status" aria-live="polite">Accusing: <b>${accusing}</b></div><div class="blackout-targets" role="group" aria-label="Accuse targets">${buttons}</div>`
   );
 }
 
-function trialHtml(pub: PublicState, priv: PrivateState): string {
+function trialHtml(pub: PublicState, priv: PrivateState, practice: boolean, options: ActionOptions): string {
+  const atTable = options.atTable === true;
+  const thumbs = atTable ? '' : THUMBS;
   const me = priv.yourSeat;
-  const accused = joinNames(pub.suspects.map((s) => nameHtml(pub, s)));
+  const accused = pub.suspects.map((s) => nameHtml(pub, s)).join(', ');
   const speaker = pub.currentSpeakerSeat;
+  if (speaker === null && practice && pub.upcomingSpeakers.length > 0) {
+    return '<p class="hint"><b>Read the defence.</b> Practice is paused. Continue the tutorial when you are ready for your own defence.</p>';
+  }
   if (speaker === null) {
     return `<p class="hint"><b>The trial is over.</b> Next is the final vote, and only <b>${accused}</b> can be voted for.</p>`;
   }
   if (speaker === me) {
-    return `<p class="hint"><b>You are on trial.</b> This is your one turn to defend yourself. Type your defence in the box below and press <b>Send</b> before the clock runs out. After the defences, everyone votes among the accused.</p>${THUMBS}`;
+    return `<p class="hint"><b>You are on trial.</b> This is your one turn to defend yourself. Type your defence in the box below and press <b>Send</b> before the clock runs out. After the defences, everyone votes among the accused.</p>${thumbs}`;
   }
   let tail: string;
   if (me === null || !pub.suspects.includes(me)) {
-    tail = 'You cannot speak now. Listen to each defence, then vote among the accused. You can give a thumbs up or thumbs down below.';
+    tail = `You cannot speak now. Listen to each defence, then vote among the accused. You can give a thumbs up or thumbs down ${atTable ? 'under their message' : 'below'}.`;
   } else if (pub.upcomingSpeakers.includes(me)) {
     tail = 'You are on trial too. Draft your defence in the box below and press <b>Send</b> when your turn comes.';
   } else {
     tail = 'You have had your turn. Listen to the others, then everyone votes among the accused.';
   }
-  return `<p class="hint"><b>Trial.</b> Each accused player gets one turn to defend themselves. <b>${nameHtml(pub, speaker)}</b> is defending now. On trial: <b>${accused}</b>. ${tail}</p>${THUMBS}`;
+  return `<p class="hint"><b>Trial.</b> Each accused player gets one turn to defend themselves. <b>${nameHtml(pub, speaker)}</b> is defending now. On trial: <b>${accused}</b>. ${tail}</p>${thumbs}`;
 }
 
 function handTally(pub: PublicState): string {
   if (pub.hands.length === 0) return '';
   const items = pub.hands
     .map((h) => {
-      const voters = h.voters.length > 0 ? ` (${joinNames(h.voters.map((v) => nameHtml(pub, v)))})` : '';
+      const voters = h.voters.length > 0 ? ` (${h.voters.map((v) => nameHtml(pub, v)).join(', ')})` : '';
       return `<li><b>${nameHtml(pub, h.seat)}</b>: ${plural(h.voters.length, 'hand')}${voters}</li>`;
     })
     .join('');
@@ -789,21 +877,21 @@ function voteHtml(pub: PublicState, priv: PrivateState, active: boolean): string
   } else if (!active) {
     body = `<p class="question">The table is voting on <b>${nameHtml(pub, candidate)}</b>.</p>`;
   } else {
-    const question = `<p class="question">Are you voting to eliminate <b>${nameHtml(pub, candidate)}</b>?</p>`;
+    const question = `<p class="vote-question">Are you voting to eliminate <b>${nameHtml(pub, candidate)}</b>?</p>`;
     if (candidate === me) {
       body = `${question}<p class="hint">The table is voting on you. You cannot vote for yourself.</p>`;
     } else if (priv.yourVote !== null && priv.yourVote !== candidate) {
-      body = `${question}<div class="vote-status raised">✋ Your hand went up for <b>${nameHtml(pub, priv.yourVote)}</b>. You have one vote, so it stays down now.</div>`;
+      body = `${question}<div class="selected vote-status raised" role="status" aria-live="polite">✋ Your hand went up for <b>${nameHtml(pub, priv.yourVote)}</b>. You have one vote, so it stays down now.</div>`;
     } else {
       const up = priv.yourVote === candidate;
       body =
         question +
-        '<div class="vote-answer">' +
-        `<button type="button" class="yes${up ? ' chosen' : ''}" data-hand="up" data-focus-key="hand-up" aria-pressed="${up}">${up ? '✋ Hand raised' : 'Yes, raise my hand'}</button>` +
-        `<button type="button" class="no${up ? '' : ' chosen'}" data-hand="down" data-focus-key="hand-down" aria-pressed="${!up}">No</button></div>` +
+        `<div class="btns vote-answer" role="group" aria-label="Vote on ${nameHtml(pub, candidate)}">` +
+        `<button type="button" class="small${up ? ' chosen' : ''}" data-hand="up" data-focus-key="hand-up" aria-pressed="${up}">${up ? '✋ Hand raised' : 'Yes, raise my hand'}</button>` +
+        `<button type="button" class="small${up ? '' : ' chosen'}" data-hand="down" data-focus-key="hand-down" aria-pressed="${!up}">No</button></div>` +
         (up
-          ? `<div class="vote-status raised">✋ <b>Your hand is up</b> for <b>${nameHtml(pub, candidate)}</b>. The table sees it when the clock runs out, and you can still take it down.</div>`
-          : '<div class="vote-status">Your hand is down. Most raised hands is out; a tie spares everyone.</div>');
+          ? `<div class="selected vote-status raised" role="status" aria-live="polite">✋ <b>Your hand is up</b> for <b>${nameHtml(pub, candidate)}</b>. The table sees it when the clock runs out, and you can still take it down.</div>`
+          : '<div class="selected vote-status" role="status" aria-live="polite">Your hand is down. Most raised hands is out; a tie spares everyone.</div>');
     }
   }
   return body + handTally(pub);
@@ -824,41 +912,51 @@ export function evidenceHtml(pub: PublicState): string {
   if (accusations !== null) {
     const lines = accusations.tallies
       .map((t) => {
-        const who = t.accusers.length > 0 ? joinNames(t.accusers.map((s) => evidenceName(pub, s))) : 'nobody';
+        const who = t.accusers.length > 0 ? t.accusers.map((s) => evidenceName(pub, s)).join(', ') : 'nobody';
         return `<li><b>${evidenceName(pub, t.seat)}</b>: ${who} (${t.accusers.length}/${t.eligible}${t.onTrial ? '; on trial' : ''})</li>`;
       })
       .join('');
     parts.push(
-      `<details class="phase-evidence"${votes === null ? ' open' : ''}><summary>Public accusations</summary><ul>${lines}</ul></details>`,
+      `<details class="phase-evidence"${votes === null ? ' open' : ''}><summary>Public accusations</summary><ul style="max-height:24vh;overflow:auto">${lines}</ul></details>`,
     );
   }
   if (votes !== null) {
     const verdict =
       votes.eliminatedSeat !== null
-        ? `${evidenceName(pub, votes.eliminatedSeat)} was voted out.`
+        ? `${nameHtml(pub, votes.eliminatedSeat)} was voted out.`
         : votes.tie
           ? 'Tie: nobody eliminated.'
           : 'Nobody eliminated.';
     const lines = votes.votes
       .map((v) => `<li><b>${evidenceName(pub, v.voterSeat)}</b>: ${v.targetSeat === null ? 'abstained' : evidenceName(pub, v.targetSeat)}</li>`)
       .join('');
-    parts.push(`<details class="phase-evidence" open><summary>Public final votes</summary><p>${verdict}</p><ul>${lines}</ul></details>`);
+    parts.push(`<details class="phase-evidence" open><summary>Public final votes</summary><p>${verdict}</p><ul style="max-height:24vh;overflow:auto">${lines}</ul></details>`);
   }
   return parts.join('');
 }
 
-/** The whole action panel HTML; empty when there is nothing to show. */
-export function actionHtml(pub: PublicState, priv: PrivateState, aim: number | null): string {
+/**
+ * The whole action panel HTML; empty when there is nothing to show. `practice` is the guided practice table;
+ * `options` carries table mode (build/15), which practice never uses.
+ */
+export function actionHtml(
+  pub: PublicState,
+  priv: PrivateState,
+  aim: number | null,
+  practice = false,
+  options: ActionOptions = {},
+): string {
   if (pub.phase === 'lobby') return '';
   const seated = isSeated(priv);
   const alive = canPlay(pub, priv);
   let body: string;
   if (!seated) body = '<p class="hint">Spectating.</p>';
-  else if (!alive && pub.phase !== 'game_over') body = '<p class="hint">You are out of the game. Watch how it ends.</p>';
+  else if (!alive) body = '<p class="hint">You are out of the game. Watch how it ends.</p>';
   else {
     switch (pub.phase) {
       case 'intro':
-        body = '<p class="hint">Read your role card. Look at the faces around the table: there is no chat log, so remember who says what.</p>';
+        // The dealt role card has the screen: no panel box (build/15 section 6).
+        body = '';
         break;
       case 'blackout':
         body = blackoutHtml(pub, priv, aim);
@@ -870,13 +968,13 @@ export function actionHtml(pub: PublicState, priv: PrivateState, aim: number | n
         body = statusVoteHtml(pub, priv, true);
         break;
       case 'day_discussion':
-        body = discussionHtml(pub, priv);
+        body = discussionHtml(pub, priv, options);
         break;
       case 'day_accuse':
         body = accuseHtml(pub, priv);
         break;
       case 'day_trial':
-        body = trialHtml(pub, priv);
+        body = trialHtml(pub, priv, practice, options);
         break;
       case 'day_vote':
         body = voteHtml(pub, priv, true);
@@ -893,13 +991,12 @@ export function actionHtml(pub: PublicState, priv: PrivateState, aim: number | n
   }
   const extra: string[] = [];
   if (pub.phase === 'day_status_vote' && !alive) extra.push(statusVoteHtml(pub, priv, false));
-  if (!alive && pub.phase === 'day_vote' && pub.voteCandidateSeat !== null) extra.push(voteHtml(pub, priv, false));
   if (alive && (pub.phase === 'day_accuse' || pub.phase === 'day_vote')) {
     const label = pub.phase === 'day_accuse' ? 'Public reactions (your accusations stay secret)' : 'Public reactions';
-    extra.push(`<div class="public-reactions"><p class="muted">${label}</p>${THUMBS}</div>`);
+    extra.push(`<div class="public-reactions"><p class="hint">${label}</p>${THUMBS}</div>`);
   }
   if (alive && ['day_discussion', 'day_trial', 'day_accuse', 'day_vote'].includes(pub.phase)) {
-    extra.push('<p class="muted gestures-note">Public gestures appear together after a short interval.</p>');
+    extra.push('<p class="hint">Public gestures appear together after a short interval.</p>');
   }
   extra.push(evidenceHtml(pub));
   return body + extra.join('');
@@ -924,8 +1021,8 @@ export function gameOverHtml(pub: PublicState, winner: Team, players: readonly F
     .map((p) => {
       const colour = colourOf(pub, p.seat) ?? '#888888';
       return (
-        `<tr class="${p.alive ? '' : 'out'}"><td><span class="swatch" style="--c:${escapeHtml(colour)}"></span>${escapeHtml(p.codename)}</td>` +
-        `<td>${roleTitle(p.role)}</td><td class="${p.isAI ? 'kind-ai' : 'kind-human'}">${p.isAI ? 'AI' : 'Human'}</td><td>${p.alive ? 'still in' : 'out'}</td></tr>`
+        `<tr class="${p.alive ? '' : 'dead'}"><td><span class="swatch" style="background:${escapeHtml(colour)}"></span>${escapeHtml(p.codename)}</td>` +
+        `<td>${roleTitle(p.role)}</td><td class="${p.isAI ? 'ai' : 'human'}">${p.isAI ? 'AI' : 'Human'}</td><td>${p.alive ? 'still in' : 'out'}</td></tr>`
       );
     })
     .join('');
@@ -933,7 +1030,7 @@ export function gameOverHtml(pub: PublicState, winner: Team, players: readonly F
     ? '<button type="button" id="again" class="primary">Play again</button>'
     : '<span class="muted">Waiting for the host to start another round.</span>';
   return (
-    `<div class="card wide gameover-card" role="dialog" aria-modal="true" aria-labelledby="gameover-title"><h2 id="gameover-title">${headline}</h2><p>${sub}</p>` +
+    `<div class="card wide gameover-card" role="dialog" aria-modal="true" aria-labelledby="gameover-title"><h2 id="gameover-title">${headline}</h2><p class="muted">${sub}</p>` +
     `<table class="reveal-table"><thead><tr><th scope="col">Player</th><th scope="col">Role</th><th scope="col">Who</th><th scope="col"><span class="visually-hidden">Status</span></th></tr></thead><tbody>${rows}</tbody></table>` +
     `<div class="row">${again}<button type="button" id="gameover-main-menu">Main menu</button></div></div>`
   );

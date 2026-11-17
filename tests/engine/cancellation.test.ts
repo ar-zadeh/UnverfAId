@@ -27,7 +27,7 @@ const SEED = 20240619;
 /** The timeout of one property, in milliseconds. */
 const TIMEOUT_MS = 900_000;
 
-/** A humans-and-AI day-first table with the quiet flags. Every AI raises a status hand when `raise` is set. */
+/** A humans-and-AI day-first table with the quiet flags and the status vote on (it is off by default). Every AI raises a status hand when `raise` is set. */
 function dayTable(seed: number, brain = quietBrainFactory()): GameDriver {
   return createGame({
     mode: 'humans',
@@ -35,7 +35,7 @@ function dayTable(seed: number, brain = quietBrainFactory()): GameDriver {
     ais: 5,
     seed,
     brain,
-    config: { ...QUIET_CONFIG, startWithDay: true },
+    config: { ...QUIET_CONFIG, startWithDay: true, statusReports: true },
   });
 }
 

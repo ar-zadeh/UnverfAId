@@ -98,7 +98,7 @@ function loaded(mode: InfiltratorSide, phase: Phase): TableSnapshot {
     ...base,
     winner: 'hunter',
     statusVote: { raisedSeats: [5, 1], eligible: 6, required: 4, open: true, resolved: false, approved: null },
-    turn: { speakerSeat: 2, endsAt: TURN_ENDS_AT, open: true, pendingText: PENDING_MARKER },
+    turn: { speakerSeat: 2, endsAt: TURN_ENDS_AT, open: true, pendingText: PENDING_MARKER, sentText: PENDING_MARKER },
     upcomingSpeakers: [3, 1, 3],
     reviewing: true,
     lastReveal: {
@@ -352,6 +352,23 @@ describe('CON-PUB-04: gated fields hold their literal value only in their phases
     });
   }
 
+  it('CON-PUB-04: config.statusReports is public in every mode and phase, matches the table in both states, and is a copy', () => {
+    for (const statusReports of [false, true]) {
+      for (const mode of MODES) {
+        for (const phase of ORDER) {
+          const snapshot = loaded(mode, phase);
+          snapshot.config.statusReports = statusReports;
+          const pub = projectPublicState(snapshot, NOW);
+          expect({ mode, phase, flag: pub.config.statusReports }).toStrictEqual({ mode, phase, flag: statusReports });
+          expect(PublicStateSchema.safeParse(pub).success).toBe(true);
+          // The projection copies the config, so a later change to the table never reaches a state already sent.
+          snapshot.config.statusReports = !statusReports;
+          expect(pub.config.statusReports).toBe(statusReports);
+        }
+      }
+    }
+  });
+
   it('CON-PUB-04: the ungated fields are present in every phase', () => {
     for (const mode of MODES) {
       for (const phase of ORDER) {
@@ -541,11 +558,11 @@ describe('CON-PUB-02, CON-PUB-03: a decided winner stays hidden until game_over'
     const pub = projectPublicState(snapshot, NOW);
     expect(pub.winner).toBe('hunter');
     expect(pub.players.map((p) => p.revealedRole)).toStrictEqual(['infiltrator', 'hunter', 'guardian', 'examiner', 'infiltrator', 'hunter']);
-    expect(pub.finalPlayers.map((f) => f.seat)).toStrictEqual([0, 1, 2, 3, 4, 5]);
-    expect(pub.finalPlayers.map((f) => f.role)).toStrictEqual(['infiltrator', 'hunter', 'guardian', 'examiner', 'infiltrator', 'hunter']);
+    expect((pub.finalPlayers ?? []).map((f) => f.seat)).toStrictEqual([0, 1, 2, 3, 4, 5]);
+    expect((pub.finalPlayers ?? []).map((f) => f.role)).toStrictEqual(['infiltrator', 'hunter', 'guardian', 'examiner', 'infiltrator', 'hunter']);
     // mode 'ai': the Infiltrators are the AI, so seats 0 and 4 are isAI; the rest are humans.
-    expect(pub.finalPlayers.map((f) => f.isAI)).toStrictEqual([true, false, false, false, true, false]);
-    expect(pub.finalPlayers[4]).toStrictEqual({
+    expect((pub.finalPlayers ?? []).map((f) => f.isAI)).toStrictEqual([true, false, false, false, true, false]);
+    expect((pub.finalPlayers ?? [])[4]).toStrictEqual({
       seat: 4,
       codename: snapshot.seats[4]?.codename,
       role: 'infiltrator',
@@ -558,7 +575,7 @@ describe('CON-PUB-02, CON-PUB-03: a decided winner stays hidden until game_over'
     const snapshot = withWinner(buildTable({ mode: 'humans', humans: 2, ais: 4, phase: 'game_over', seed: 7, layout: LAYOUT }), 'infiltrator');
     const pub = projectPublicState(snapshot, NOW);
     expect(pub.winner).toBe('infiltrator');
-    expect(pub.finalPlayers.map((f) => f.isAI)).toStrictEqual([false, true, true, true, false, true]);
+    expect((pub.finalPlayers ?? []).map((f) => f.isAI)).toStrictEqual([false, true, true, true, false, true]);
   });
 
   it('CON-PUB-03: every later game_over projection repeats the same disclosure', () => {
@@ -768,7 +785,7 @@ describe('CON-PUB-07: hidden facts never appear in any phase', () => {
   it('CON-PUB-07: the public projection is the same for a pending speaker text and a passed turn', () => {
     const base = loaded('ai', 'day_discussion');
     const withText = projectPublicState(base, NOW);
-    const withoutText = projectPublicState({ ...base, turn: base.turn ? { ...base.turn, pendingText: null } : null }, NOW);
+    const withoutText = projectPublicState({ ...base, turn: base.turn ? { ...base.turn, pendingText: null, sentText: null } : null }, NOW);
     expect(withText).toStrictEqual(withoutText);
   });
 });
@@ -890,7 +907,7 @@ describe('CON-PUB-09, CON-PUB-10: deterministic output and no shared references'
       accusationMarks: [{ accuserSeat: 0, targetSeat: 1 }],
       earlyChallengeHands: [5],
       mastermindSeat: 4,
-      turn: a.turn ? { ...a.turn, pendingText: 'a different hidden text' } : null,
+      turn: a.turn ? { ...a.turn, pendingText: 'a different hidden text', sentText: 'a different hidden text' } : null,
     };
     expect(publicObservation(a)).toStrictEqual(publicObservation(b));
     expect(projectPublicState(a, NOW)).toStrictEqual(projectPublicState(b, NOW));

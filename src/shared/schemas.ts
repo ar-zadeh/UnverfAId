@@ -74,7 +74,7 @@ const RoomCodeSchema = z
 // Game settings (CON-CFG-04, CON-VAL-07)
 // ---------------------------------------------------------------------------
 
-/** Every GameConfig field (17 keys). Ranges are not checked here; sanitizeConfig applies them. */
+/** Every GameConfig field (18 keys). Ranges are not checked here; sanitizeConfig applies them. */
 export const GameConfigSchema = z.strictObject({
   infiltratorSide: z.enum(INFILTRATOR_SIDES),
   humanCount: z.number(),
@@ -89,6 +89,7 @@ export const GameConfigSchema = z.strictObject({
   enableGuardian: z.boolean(),
   enableExaminer: z.boolean(),
   startWithDay: z.boolean(),
+  statusReports: z.boolean(),
   icebreaker: z.boolean(),
   challenges: z.boolean(),
   challengeSeconds: z.number(),
@@ -97,7 +98,7 @@ export const GameConfigSchema = z.strictObject({
     .max(CONFIG_LIMITS.aiModels.maxEntries),
 });
 
-/** A strict partial GameConfig: any subset of the 17 keys, with the same field rules. */
+/** A strict partial GameConfig: any subset of the 18 keys, with the same field rules. */
 export const GameConfigPartialSchema = z.strictObject({
   infiltratorSide: GameConfigSchema.shape.infiltratorSide.optional(),
   humanCount: GameConfigSchema.shape.humanCount.optional(),
@@ -112,6 +113,7 @@ export const GameConfigPartialSchema = z.strictObject({
   enableGuardian: GameConfigSchema.shape.enableGuardian.optional(),
   enableExaminer: GameConfigSchema.shape.enableExaminer.optional(),
   startWithDay: GameConfigSchema.shape.startWithDay.optional(),
+  statusReports: GameConfigSchema.shape.statusReports.optional(),
   icebreaker: GameConfigSchema.shape.icebreaker.optional(),
   challenges: GameConfigSchema.shape.challenges.optional(),
   challengeSeconds: GameConfigSchema.shape.challengeSeconds.optional(),
@@ -414,7 +416,10 @@ export const PublicPlayerSchema = z.strictObject({
   eliminatedBy: z.enum(['blackout', 'vote']).nullable(),
 });
 
-/** The table state for every recipient (build/04 section 4). Exactly 29 keys. */
+/**
+ * The table state for every recipient (build/04 section 4). 29 keys, and `finalPlayers` is present only in
+ * `game_over`, so a state frame from G (which omits it before then) passes.
+ */
 export const PublicStateSchema = z.strictObject({
   roomCode: RoomCodeStringSchema,
   phase: PhaseSchema,
@@ -440,7 +445,7 @@ export const PublicStateSchema = z.strictObject({
   suspects: SeatListSchema,
   accusationsRevealed: z.boolean(),
   winner: TeamSchema.nullable(),
-  finalPlayers: z.array(FinalRevealSchema),
+  finalPlayers: z.array(FinalRevealSchema).optional(),
   accusationResult: AccusationResultSchema.nullable(),
   voteResult: VoteResultSchema.nullable(),
   config: GameConfigSchema,

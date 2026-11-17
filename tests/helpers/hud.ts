@@ -6,6 +6,8 @@
 import { App, type AppDeps, type GameNet } from '../../src/client/app.js';
 import type { NetHandlers, NetStatus } from '../../src/client/net.js';
 import { SafeStorage, type StorageLike, type Timers } from '../../src/client/platform.js';
+import { TableView } from '../../src/client/scene/table2d.js';
+import type { TableChallenge } from '../../src/client/scene/types.js';
 import { mountShell } from '../../src/client/shell.js';
 import { projectPrivateState, projectPublicState } from '../../src/server/projection.js';
 import type { ClientMessage, PrivateState, PublicState, ServerMessage, TableSnapshot } from '../../src/shared/protocol.js';
@@ -213,6 +215,49 @@ export function mountHud(options: HarnessOptions = {}): HudHarness {
   return harness;
 }
 
+/**
+ * The flat table, claiming to draw the table-mode controls on the characters like the 3D scene (build/15), and
+ * recording what the App pushes to it.
+ */
+export class TableModeView extends TableView {
+  override readonly supportsTableActions: boolean = true;
+  readonly reactionCalls: boolean[] = [];
+  readonly challengeCalls: TableChallenge[] = [];
+  override setBubbleReactions(on: boolean): void {
+    this.reactionCalls.push(on);
+  }
+  override setTableChallenge(state: TableChallenge): void {
+    this.challengeCalls.push(state);
+  }
+  get lastReactions(): boolean | undefined {
+    return this.reactionCalls.at(-1);
+  }
+  get lastChallenge(): TableChallenge | undefined {
+    return this.challengeCalls.at(-1);
+  }
+}
+
+/** A HUD whose table view supports table mode; `view()` is the recording view. */
+export function mountTableHud(options: HarnessOptions = {}): HudHarness & { view(): TableModeView } {
+  let made: TableModeView | null = null;
+  const harness = mountHud({
+    ...options,
+    deps: {
+      createScene: (host, sceneOptions) => {
+        made = new TableModeView(host, sceneOptions);
+        return made;
+      },
+      ...options.deps,
+    },
+  });
+  return Object.assign(harness, {
+    view: (): TableModeView => {
+      if (made === null) throw new Error('the game screen is not open yet');
+      return made;
+    },
+  });
+}
+
 /** The welcome and a lobby message for a seated host or guest. */
 export function lobbyMessage(overrides: Partial<Extract<ServerMessage, { t: 'lobby' }>> = {}): Extract<ServerMessage, { t: 'lobby' }> {
   return {
@@ -237,6 +282,7 @@ export function lobbyMessage(overrides: Partial<Extract<ServerMessage, { t: 'lob
       enableGuardian: true,
       enableExaminer: true,
       startWithDay: true,
+      statusReports: false,
       icebreaker: true,
       challenges: true,
       challengeSeconds: 30,
@@ -322,5 +368,5 @@ export function humanAt(table: TableSnapshot, seat: number): string {
 
 /** An open speaking turn for `seat` ending `ms` after the fixture clock. */
 export function turnFor(seat: number, ms = 30_000, pendingText: string | null = null): NonNullable<TableSnapshot['turn']> {
-  return { speakerSeat: seat, endsAt: FIXTURE_CLOCK_MS + ms, open: true, pendingText };
+  return { speakerSeat: seat, endsAt: FIXTURE_CLOCK_MS + ms, open: true, pendingText, sentText: pendingText };
 }

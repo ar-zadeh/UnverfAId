@@ -15,6 +15,7 @@
     "typecheck": "concurrently --group --success all --names shared,client,server \"tsc -p tsconfig.json --noEmit\" \"tsc -p tsconfig.client.json --noEmit\" \"tsc -p tsconfig.server.json --noEmit\"",
     "test": "vitest run",
     "assets:restore": "node scripts/restore-assets.mjs",
+    "voice:tutorial": "tsx scripts/tutorial-voice.ts",
     "predev": "node scripts/restore-assets.mjs --if-needed",
     "prebuild": "node scripts/restore-assets.mjs --if-needed"
   },

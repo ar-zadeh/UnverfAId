@@ -2,11 +2,14 @@
 // 04-client-hud: pure HUD rules over real projections (build/07 sections 6.3, 7.3 to 7.10).
 import { describe, expect, it, vi } from 'vitest';
 import {
+  ROLE_ABILITY,
   actionHtml,
   canChallenge,
+  challengeAtTable,
   composeStatus,
   evidenceHtml,
   phaseLabel,
+  reactionsAtTable,
   roleCardHtml,
   seatsSelectable,
   signalText,
@@ -252,28 +255,63 @@ describe('private information stays private', () => {
 
   it('examination results list on the Examiner card only, with the kind derived from team and mode', () => {
     const day = aiTable('day_discussion', { examinations: [{ examinerSeat: 2, seat: 0, team: 'infiltrator', blackout: 1 }] });
-    expect(text(roleCardHtml(view(day, 2).pub, view(day, 2).priv))).toMatch(/: AI \(Blackout 1\)/);
-    expect(text(roleCardHtml(view(day, 3).pub, view(day, 3).priv))).not.toContain('Blackout 1');
+    const examiner = text(roleCardHtml(view(day, 2).pub, view(day, 2).priv));
+    expect(examiner).toContain('Findings');
+    expect(examiner).toMatch(/: AI blackout 1/);
+    const hunter = text(roleCardHtml(view(day, 3).pub, view(day, 3).priv));
+    expect(hunter).not.toContain('Findings');
+    expect(hunter).not.toContain('blackout 1');
   });
 });
 
 describe('status reports and evidence', () => {
+  /** A table with the host setting on, since status reports are off by default. */
+  const withReports = (patch: Partial<TableSnapshot>): TableSnapshot => {
+    const base = aiTable('day_discussion', {});
+    return aiTable('day_discussion', { config: { ...base.config, statusReports: true }, ...patch });
+  };
+
   it('the report block reads the shared limit and keeps the dated report, never a live count', () => {
-    const day = aiTable('day_discussion', { latestStatusReport: { day: 2, hunters: 3, infiltrators: 1 }, statusReportsRemaining: 1, dayNumber: 3 });
+    const day = withReports({ latestStatusReport: { day: 2, hunters: 3, infiltrators: 1 }, statusReportsRemaining: 1, dayNumber: 3 });
     const { pub, priv } = view(day, 3);
     const card = text(roleCardHtml(pub, priv));
-    expect(card).toContain(`Status reports remaining: 1/${STATUS_REPORT_LIMIT}`);
-    expect(card).toContain('Day 2 morning report: 3 Hunters and 1 Infiltrator remained.');
+    expect(card).toContain('Status report');
+    expect(card).toContain(`Day 2 morning: 3 Hunters, 1 Infiltrator left. 1 of ${STATUS_REPORT_LIMIT} reports remaining.`);
   });
 
   it('a changed report allowance changes the denominator (Q-10)', async () => {
     vi.resetModules();
     vi.doMock('../../src/shared/protocol.js', async (original) => ({ ...(await original<object>()), STATUS_REPORT_LIMIT: 3 }));
     const model = await import('../../src/client/hud-model.js');
-    const { pub, priv } = view(aiTable('day_discussion', { statusReportsRemaining: 3 }), 3);
-    expect(text(model.roleCardHtml(pub, priv))).toContain('Status reports remaining: 3/3');
+    const { pub, priv } = view(withReports({ statusReportsRemaining: 2, latestStatusReport: { day: 1, hunters: 3, infiltrators: 1 } }), 3);
+    expect(text(model.roleCardHtml(pub, priv))).toContain('2 of 3 reports remaining.');
     vi.doUnmock('../../src/shared/protocol.js');
     vi.resetModules();
+  });
+
+  it('the report shows only once one is approved, only on a table that holds them, and never in practice', () => {
+    const off = aiTable('day_discussion', { dayNumber: 2, latestStatusReport: { day: 2, hunters: 3, infiltrators: 1 } });
+    expect(off.config.statusReports).toBe(false);
+    const { pub, priv } = view(off, 3);
+    const card = text(roleCardHtml(pub, priv));
+    expect(card).not.toMatch(/status report/i);
+    expect(card).not.toContain('Raise a hand in the morning vote');
+    // On, but before the first report: nothing, not even a count or a hint.
+    const before = view(withReports({ dayNumber: 2 }), 3);
+    expect(text(roleCardHtml(before.pub, before.priv))).not.toMatch(/status report|reports remaining|Raise a hand/i);
+    const after = view(withReports({ dayNumber: 2, latestStatusReport: { day: 2, hunters: 3, infiltrators: 1 } }), 3);
+    expect(text(roleCardHtml(after.pub, after.priv))).toContain('Day 2 morning: 3 Hunters, 1 Infiltrator left.');
+    expect(text(roleCardHtml(after.pub, after.priv, true))).not.toMatch(/status report|morning/i);
+  });
+
+  it('a spectator card shows the report block only on a table that holds them', () => {
+    const report = { latestStatusReport: { day: 1, hunters: 3, infiltrators: 1 } };
+    const off = spectator(aiTable('day_discussion', report));
+    expect(text(roleCardHtml(off.pub, off.priv))).not.toMatch(/status report/i);
+    const on = spectator(withReports(report));
+    const card = text(roleCardHtml(on.pub, on.priv));
+    expect(card).toContain('Status report');
+    expect(card).toContain('Watch, remember, and jump in next round.');
   });
 
   it('evidence shows below-threshold marks and abstentions for the current day only, and hides at night', () => {
@@ -300,5 +338,210 @@ describe('status reports and evidence', () => {
     expect(evidence).toContain('abstained');
     expect(evidence).toContain('Tie: nobody eliminated.');
     expect(evidenceHtml(projectPublicState(aiTable('blackout', { accusationResult: result.accusationResult }), NOW))).toBe('');
+  });
+});
+
+describe('the role sheet (build/15 section 5)', () => {
+  it('a humans-in-disguise Infiltrator never sees partners or the Mastermind named, even during a blackout', () => {
+    const night = humansTable('blackout', { dayNumber: 1 });
+    const partner = view(night, 1);
+    // The server does send them during a blackout; the sheet still leaves them out.
+    expect(partner.priv.blackoutPartners).toEqual([0]);
+    expect(partner.priv.blackoutMastermindSeat).toBe(0);
+    const mastermindName = night.seats[0]?.codename ?? '';
+    const sheet = text(roleCardHtml(partner.pub, partner.priv));
+    expect(sheet).not.toContain(mastermindName);
+    expect(sheet).not.toMatch(/partner/i);
+    expect(sheet).toContain('Human pretending to be AI · Infiltrator');
+    expect(sheet).toContain('Pretend to be an AI so the machines do not vote you out. The humans win once they equal or outnumber the AI.');
+    expect(sheet).toContain(ROLE_ABILITY.infiltrator);
+    const mastermind = view(night, 0);
+    const own = text(roleCardHtml(mastermind.pub, mastermind.priv));
+    expect(own).toContain('Human pretending to be AI · Mastermind');
+    expect(own).toContain(ROLE_ABILITY.mastermind);
+    expect(own).not.toContain(night.seats[1]?.codename ?? '');
+    expect(own).not.toMatch(/partner/i);
+    // By day too.
+    const day = view(humansTable('day_discussion', { turn: turnFor(2), upcomingSpeakers: [3] }), 1);
+    const daySheet = text(roleCardHtml(day.pub, day.priv));
+    expect(daySheet).not.toContain(mastermindName);
+    expect(daySheet).not.toMatch(/partner|only human here/i);
+  });
+
+  it('a Guardian gets the objective with the AI count and the new ability line', () => {
+    const base = aiTable('day_discussion');
+    const two = aiTable('day_discussion', { config: { ...base.config, aiCount: 2 } });
+    const sheet = text(roleCardHtml(view(two, 1).pub, view(two, 1).priv));
+    expect(sheet).toContain('Human · Guardian');
+    expect(sheet).toContain('Find the 2 AI pretending to be human and vote them out.');
+    expect(sheet).toContain('Each blackout, protect one player from being erased. You can protect yourself.');
+    const one = text(roleCardHtml(view(base, 3).pub, view(base, 3).priv));
+    expect(one).toContain('Human · Hunter');
+    expect(one).toContain('Find the AI pretending to be human and vote it out.');
+    expect(one).toContain('No blackout power. Remember. Accuse. Vote.');
+  });
+
+  it('is short: head, Objective, Ability, the action row; no look line, team sentence or blurb', () => {
+    const { pub, priv } = view(aiTable('day_discussion'), 2);
+    const div = document.createElement('div');
+    div.innerHTML = roleCardHtml(pub, priv);
+    const sheet = div.querySelector('.role-sheet') as HTMLElement;
+    expect(sheet.querySelector('.rs-head .collapse')?.getAttribute('aria-expanded')).toBe('true');
+    expect(sheet.querySelector('.rs-head .you-chip')?.textContent).toBe('YOU');
+    expect(sheet.querySelector('.rs-kind.hunter')?.textContent).toBe('Human · Examiner');
+    expect([...sheet.querySelectorAll('.rs-block h4')].map((h) => h.textContent)).toEqual(['Objective', 'Ability']);
+    expect([...sheet.querySelectorAll('.rs-actions button')].map((b) => b.className)).toEqual(['small find-me', 'small show-card']);
+    expect(sheet.querySelector('.look-line, .role, .swatch')).toBeNull();
+    expect(sheet.textContent).not.toMatch(/Every human|name marker|in disguise|the Hunters/);
+    // Practice keeps Find me (its first lesson points at it) but has no illustrated card to show.
+    div.innerHTML = roleCardHtml(pub, priv, true);
+    expect([...div.querySelectorAll('.rs-actions button')].map((b) => b.className)).toEqual(['small find-me']);
+  });
+
+  it('an eliminated player is marked out in the kind line and under the head', () => {
+    const out = view(aiTable('day_accuse', {}, { eliminated: [{ seat: 1, by: 'blackout' }] }), 1);
+    const div = document.createElement('div');
+    div.innerHTML = roleCardHtml(out.pub, out.priv);
+    expect(div.querySelector('.rs-kind')?.textContent).toBe('Human · Guardian · out');
+    expect(div.querySelector('.rs-out')?.textContent).toBe('You are out. You can watch but not act.');
+  });
+});
+
+describe('the intro (build/15 section 6)', () => {
+  it('leaves the action panel empty while the dealt role card has the screen', () => {
+    const { pub, priv } = view(aiTable('intro'), 1);
+    expect(actionHtml(pub, priv, null)).toBe('');
+    expect(actionHtml(pub, priv, null, false, { atTable: true })).toBe('');
+  });
+});
+
+describe('react at the table: the panel (build/15 sections 2.4 and 4.2)', () => {
+  const AT = { atTable: true } as const;
+  const typing = (patch: Partial<TableSnapshot> = {}) =>
+    aiTable('day_discussion', { discussionRound: 1, turn: turnFor(1), upcomingSpeakers: [3, 4], ...patch });
+
+  it('in table mode a discussion has no thumbs or challenge buttons, and says where they are', () => {
+    const { pub, priv } = view(typing(), 4);
+    const html = actionHtml(pub, priv, null, false, AT);
+    expect(buttons(html).some((b) => b.dataset.g !== undefined || b.dataset.challenge !== undefined)).toBe(false);
+    expect(text(html)).toContain('is typing. React to what was said with the thumbs under the message.');
+    expect(text(html)).toContain('Press ✋ Challenge on their typing bubble (or C). Nobody sees it until the hands go up together.');
+    expect(text(html)).toContain('Public gestures appear together after a short interval.');
+    // The setting off: the panel keeps both, as before.
+    const panel = buttons(actionHtml(pub, priv, null));
+    expect(panel.filter((b) => b.dataset.g !== undefined).map((b) => b.dataset.g)).toEqual(['thumbs_up', 'thumbs_down']);
+    expect(panel.some((b) => b.dataset.challenge === 'up')).toBe(true);
+  });
+
+  it('in table mode a trial has no thumbs and points under the message', () => {
+    const { pub, priv } = view(aiTable('day_trial', { turn: turnFor(3), suspects: [3, 4], upcomingSpeakers: [4] }), 1);
+    const html = actionHtml(pub, priv, null, false, AT);
+    expect(buttons(html).some((b) => b.dataset.g !== undefined)).toBe(false);
+    expect(text(html)).toContain('You can give a thumbs up or thumbs down under their message.');
+    expect(buttons(actionHtml(pub, priv, null)).some((b) => b.dataset.g === 'thumbs_up')).toBe(true);
+  });
+
+  it('accusations and the final vote keep their Public reactions thumbs in the panel', () => {
+    for (const table of [aiTable('day_accuse'), aiTable('day_vote', { suspects: [0] })]) {
+      const { pub, priv } = view(table, 3);
+      const html = actionHtml(pub, priv, null, false, AT);
+      expect(text(html)).toContain('Public reactions');
+      expect(buttons(html).filter((b) => b.dataset.g !== undefined)).toHaveLength(2);
+    }
+  });
+
+  it('the call and the grant explain the buttons on the characters but draw none', () => {
+    const call = typing({
+      turn: null,
+      challenge: { stage: 'call', holderSeat: 1, raisedSeats: [], challengerSeat: null, endsAt: NOW + 6_000, holderChoice: null },
+    });
+    const caller = view(call, 4);
+    const callHtml = actionHtml(caller.pub, caller.priv, null, false, AT);
+    expect(buttons(callHtml).some((b) => b.dataset.challenge !== undefined)).toBe(false);
+    expect(text(callHtml)).toMatch(/Press ✋ Challenge under .+'s message \(or C\) to answer that message right now, out of turn\./);
+    const grant = typing({
+      turn: null,
+      challenge: { stage: 'grant', holderSeat: 1, raisedSeats: [3, 4], challengerSeat: null, endsAt: NOW + 6_000, holderChoice: 4 },
+    });
+    const holder = view(grant, 1);
+    const grantHtml = actionHtml(holder.pub, holder.priv, null, false, AT);
+    expect(buttons(grantHtml).some((b) => b.dataset.grant !== undefined)).toBe(false);
+    expect(text(grantHtml)).toContain('want to answer you. Press Give the floor over the head of the one you choose, or let the clock run out to keep it.');
+    expect(text(grantHtml)).toContain('Press the button again to keep it instead.');
+    const single = view(typing({
+      turn: null,
+      challenge: { stage: 'grant', holderSeat: 1, raisedSeats: [4], challengerSeat: null, endsAt: NOW + 6_000, holderChoice: null },
+    }), 1);
+    const singleText = text(actionHtml(single.pub, single.priv, null, false, AT));
+    expect(singleText).toContain('wants to answer you. Press Give the floor over their head, or let the clock run out to keep it.');
+    expect(singleText).toContain('Nobody chosen yet.');
+    expect(singleText).not.toContain('Press the button again');
+  });
+
+  it('the ice breaker question leaves the panel while the card has it, then arrives hidden, then shows', () => {
+    const { pub, priv } = view(aiTable('day_discussion', { turn: turnFor(2), upcomingSpeakers: [3], icebreaker: { question: 'What did you eat' } }), 4);
+    const div = document.createElement('div');
+    div.innerHTML = actionHtml(pub, priv, null, false, { atTable: true, icebreaker: 'card' });
+    expect(div.querySelector('.icebreaker-question')).toBeNull();
+    expect(div.textContent).toContain('Everyone answers this in turn.');
+    div.innerHTML = actionHtml(pub, priv, null, false, { atTable: true, icebreaker: 'arriving' });
+    expect(div.querySelector('.icebreaker-question')?.className).toBe('icebreaker-question arriving');
+    div.innerHTML = actionHtml(pub, priv, null, false, { atTable: true, icebreaker: 'docked' });
+    expect(div.querySelector('.icebreaker-question')?.className).toBe('icebreaker-question');
+    expect(div.querySelector('[data-g]')).toBeNull();
+    // Outside table mode the panel always has the question, whatever the card state.
+    div.innerHTML = actionHtml(pub, priv, null, false, { icebreaker: 'card' });
+    expect(div.querySelector('.icebreaker-question')).not.toBeNull();
+  });
+});
+
+describe('react at the table: what goes on the characters (build/15 sections 2.4 and 4.1)', () => {
+  const typing = (patch: Partial<TableSnapshot> = {}) =>
+    aiTable('day_discussion', { discussionRound: 1, turn: turnFor(1), upcomingSpeakers: [3, 4], ...patch });
+
+  it('thumbs show exactly when the panel used to show them', () => {
+    const v = (table: TableSnapshot, seat: number) => reactionsAtTable(view(table, seat).pub, view(table, seat).priv);
+    expect(v(typing(), 4)).toBe(true);
+    expect(v(aiTable('day_discussion', { icebreaker: { question: 'q' } }), 4)).toBe(true);
+    expect(v(aiTable('day_discussion', { icebreaker: { question: null } }), 4)).toBe(false);
+    expect(v(aiTable('day_discussion'), 4)).toBe(false); // the discussion is over
+    expect(v(aiTable('day_accuse'), 4)).toBe(false);
+    expect(v(typing({}), 4)).toBe(true);
+    expect(v(aiTable('day_discussion', { turn: turnFor(1) }, { eliminated: [{ seat: 4, by: 'blackout' }] }), 4)).toBe(false);
+    expect(v(aiTable('day_trial', { turn: turnFor(3), suspects: [3], upcomingSpeakers: [] }), 1)).toBe(true);
+    expect(v(aiTable('day_trial', { suspects: [3], upcomingSpeakers: [] }), 1)).toBe(false);
+  });
+
+  it('the challenge button rides on the typing speaker, raised follows the early hand', () => {
+    const early = view(typing(), 4);
+    expect(challengeAtTable(early.pub, early.priv)).toEqual({ offer: { seat: 1, raised: false }, grant: null });
+    const raised = view(typing({ earlyChallengeHands: [4] }), 4);
+    expect(challengeAtTable(raised.pub, raised.priv).offer).toEqual({ seat: 1, raised: true });
+    // The next speaker and the speaker themselves get none.
+    expect(challengeAtTable(view(typing(), 3).pub, view(typing(), 3).priv).offer).toBeNull();
+    expect(challengeAtTable(view(typing(), 1).pub, view(typing(), 1).priv).offer).toBeNull();
+    // Not while the Narrator reads the message.
+    const reviewing = view(typing({ reviewing: true, turn: { ...turnFor(1), open: false } }), 4);
+    expect(challengeAtTable(reviewing.pub, reviewing.priv).offer).toBeNull();
+  });
+
+  it('during the call it sits with the holder, never with the next speaker; the grant is for the holder only', () => {
+    const call = typing({
+      turn: null,
+      challenge: { stage: 'call', holderSeat: 1, raisedSeats: [4], challengerSeat: null, endsAt: NOW + 6_000, holderChoice: null },
+    });
+    expect(challengeAtTable(view(call, 4).pub, view(call, 4).priv)).toEqual({ offer: { seat: 1, raised: true }, grant: null });
+    expect(challengeAtTable(view(call, 3).pub, view(call, 3).priv).offer).toBeNull();
+    const grant = typing({
+      turn: null,
+      challenge: { stage: 'grant', holderSeat: 1, raisedSeats: [3, 4], challengerSeat: null, endsAt: NOW + 6_000, holderChoice: 4 },
+    });
+    expect(challengeAtTable(view(grant, 1).pub, view(grant, 1).priv)).toEqual({ offer: null, grant: { seats: [3, 4], chosen: 4 } });
+    expect(challengeAtTable(view(grant, 4).pub, view(grant, 4).priv)).toEqual({ offer: null, grant: null });
+    const speaking = typing({
+      turn: turnFor(4),
+      challenge: { stage: 'speaking', holderSeat: 1, raisedSeats: [], challengerSeat: 4, endsAt: NOW + 30_000, holderChoice: 4 },
+    });
+    expect(challengeAtTable(view(speaking, 2).pub, view(speaking, 2).priv)).toEqual({ offer: null, grant: null });
   });
 });

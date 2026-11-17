@@ -7,7 +7,7 @@ import type { InfiltratorSide, Phase, PublicPlayer } from '../../shared/protocol
 import { escapeHtml } from '../dom.js';
 import type { Elimination } from '../eliminations.js';
 import type { Timers } from '../platform.js';
-import type { AccusationLine, BadgeStyle, BubbleKind, Rect, RingKind, SceneView } from './types.js';
+import type { AccusationLine, BadgeStyle, BubbleKind, Rect, RingKind, SceneView, TableChallenge } from './types.js';
 
 interface Reaction {
   seat: number;
@@ -67,8 +67,19 @@ export class TableView implements SceneView {
     });
   }
 
+  /** The flat table keeps the thumbs and challenge controls in the action panel (build/15 section 1). */
+  readonly supportsTableActions: boolean = false;
+
   get firstPerson(): boolean {
     return this.first;
+  }
+
+  setBubbleReactions(_on: boolean): void {
+    // The action panel keeps the thumbs.
+  }
+
+  setTableChallenge(_state: TableChallenge): void {
+    // The action panel keeps the challenge controls.
   }
 
   setPlayers(players: readonly PublicPlayer[], yourSeat: number | null, eliminations: readonly Elimination[], _side: InfiltratorSide): void {
@@ -254,6 +265,15 @@ export class TableView implements SceneView {
       const hand = li.querySelector<HTMLElement>('.seat-hand');
       if (hand !== null) hand.hidden = !up.has(seat);
       li.classList.toggle('hand-up', up.has(seat));
+    }
+  }
+
+  /** Final vote lights (build/08 section 14): the flat table only marks the seats. */
+  setVoteLights(target: number | null, voters: Iterable<number>): void {
+    const lit = new Set(target === null ? [] : voters);
+    for (const [seat, li] of this.seats) {
+      li.classList.toggle('vote-target', seat === target);
+      li.classList.toggle('vote-lit', lit.has(seat));
     }
   }
 

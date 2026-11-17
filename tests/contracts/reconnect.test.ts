@@ -107,7 +107,7 @@ function enterPhase(snapshot: TableSnapshot, phase: Phase): TableSnapshot {
         d.statusVote = { raisedSeats: [0, 2], eligible: 6, required: 4, open: true, resolved: false, approved: null };
         break;
       case 'day_discussion':
-        d.turn = { speakerSeat: 1, endsAt: FIXTURE_CLOCK_MS + 60_000, open: true, pendingText: 'PENDING-RECONNECT' };
+        d.turn = { speakerSeat: 1, endsAt: FIXTURE_CLOCK_MS + 60_000, open: true, pendingText: 'PENDING-RECONNECT', sentText: 'PENDING-RECONNECT' };
         d.upcomingSpeakers = [0, 2, 3, 4, 5];
         d.lastReveal = { seat: 0, text: 'Seat zero speaks', blocked: false, passed: false, pointAt: null, at: FIXTURE_CLOCK_MS + 5 };
         d.icebreaker = { question: 'Which player would you trust with your keys?' };
@@ -147,7 +147,7 @@ function enterPhase(snapshot: TableSnapshot, phase: Phase): TableSnapshot {
           suspects: [0, 2, 4, 5],
         };
         d.suspects = [0, 2, 4, 5];
-        d.turn = { speakerSeat: 0, endsAt: FIXTURE_CLOCK_MS + 45_000, open: true, pendingText: 'PENDING-TRIAL' };
+        d.turn = { speakerSeat: 0, endsAt: FIXTURE_CLOCK_MS + 45_000, open: true, pendingText: 'PENDING-TRIAL', sentText: 'PENDING-TRIAL' };
         d.upcomingSpeakers = [2, 4, 5];
         d.lastReveal = null;
         break;
@@ -513,8 +513,8 @@ describe('CON-PUB-02, CON-PUB-03, CON-SNAP-03: reconnect in game_over discloses 
           alive: s.alive,
         })),
       );
-      expect(reconnect.pub.finalPlayers.map((f) => f.isAI)).toStrictEqual(isAI);
-      expect(reconnect.pub.finalPlayers.map((f) => f.alive)).toStrictEqual([true, true, true, true, true, false]);
+      expect((reconnect.pub.finalPlayers ?? []).map((f) => f.isAI)).toStrictEqual(isAI);
+      expect((reconnect.pub.finalPlayers ?? []).map((f) => f.alive)).toStrictEqual([true, true, true, true, true, false]);
       expect(buildGameOver(rebuilt)).toStrictEqual({
         t: 'game_over',
         winner: 'hunter',

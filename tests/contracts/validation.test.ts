@@ -59,6 +59,9 @@ const ACCEPTED: ReadonlyArray<readonly [string, string, RoutedClientMessage]> = 
     { t: 'config', config: { humanCount: 4.5 } },
   ],
   ['config with an empty partial', '{"t":"config","config":{}}', { t: 'config', config: {} }],
+  // statusReports must reach the routed message: a key missing from the server's copy list would be dropped silently.
+  ['config turning status reports on', '{"t":"config","config":{"statusReports":true}}', { t: 'config', config: { statusReports: true } }],
+  ['config turning status reports off', '{"t":"config","config":{"statusReports":false}}', { t: 'config', config: { statusReports: false } }],
   ['start', '{"t":"start"}', { t: 'start' }],
   ['say with text', '{"t":"say","text":"hi there"}', { t: 'say', text: 'hi there' }],
   [
@@ -129,6 +132,8 @@ const REFUSED: ReadonlyArray<readonly [string, string, string]> = [
   ['config', 'unknown config key', '{"t":"config","config":{"turnSecs":45}}'],
   ['config', 'numeric string', '{"t":"config","config":{"turnSeconds":"45"}}'],
   ['config', 'number for boolean', '{"t":"config","config":{"icebreaker":1}}'],
+  ['config', 'number for the statusReports boolean', '{"t":"config","config":{"statusReports":1}}'],
+  ['config', 'string for the statusReports boolean', '{"t":"config","config":{"statusReports":"true"}}'],
   ['config', 'invalid infiltratorSide', '{"t":"config","config":{"infiltratorSide":"both"}}'],
   [
     'config',

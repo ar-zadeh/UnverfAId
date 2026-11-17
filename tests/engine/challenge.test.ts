@@ -6,8 +6,9 @@
 // Offline: the fake clock and recording host from the game driver, scripted Brains and scripted moderators.
 // No Math.random and no Date.now.
 //
-// Timeline at pauseScale 1 with icebreaker off, `turnSeconds` 10 and `challengeSeconds` 10. The intro (10 s),
-// the status window (15 s) and its result hold (9 s) put the first discussion turn at DISCUSSION_AT = 34,000 ms.
+// Timeline at pauseScale 1 with icebreaker off, `turnSeconds` 10 and `challengeSeconds` 10, and status reports on (they are
+// off by default, but every time below includes the morning vote). The intro (10 s), the status window (15 s) and its
+// result hold (9 s) put the first discussion turn at DISCUSSION_AT = 34,000 ms.
 // A message sent 1 s into a turn is revealed at the turn's end, and that reveal starts the challenge call. The
 // call is CHALLENGE_CALL_SECONDS (6 s), the grant is CHALLENGE_GRANT_SECONDS (6 s), and a challenge answer lasts
 // `challengeSeconds`. Day 1 orders speakers by ascending seat, so the first holder is the lowest living seat, the
@@ -88,6 +89,7 @@ function build(options: Setup): GameDriver {
     brain: ai.factory,
     ...(options.moderator === undefined ? {} : { moderator: options.moderator }),
     config: {
+      statusReports: true,
       icebreaker: false,
       turnSeconds: 10,
       discussionRounds: 1,

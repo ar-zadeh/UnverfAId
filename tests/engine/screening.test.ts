@@ -4,7 +4,8 @@
 //
 // Offline and deterministic: a fake clock, a recording host, scripted Moderators, and a scripted Brain. No
 // Math.random and no Date.now. Times are literals: a turn is 30,000 ms, the first discussion turn opens 34,000 ms
-// after the start, and a screening deadline is 30,000 ms after its own start.
+// after the start (status reports are off by default, so the tables here turn them on), and a screening deadline
+// is 30,000 ms after its own start.
 //
 // Timing rule used throughout: the fake clock drains promise continuations only between timers, so every send is
 // followed by `flush()` before the clock moves. Sends that need a verdict before the turn ends are made 1,000 ms
@@ -78,7 +79,7 @@ async function open(setup: OpenSetup): Promise<GameDriver> {
     seed: setup.seed,
     moderator: setup.moderator,
     brain: setup.brain,
-    config: setup.config,
+    config: { statusReports: true, ...setup.config },
   };
   const driver = drivers.track(createGame(options));
   if (setup.keep === 'ais') {

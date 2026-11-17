@@ -168,6 +168,7 @@ export function sanitizeConfig(partial: unknown, base: Readonly<GameConfig>): Ga
     enableGuardian: mergeBoolean(ownValue(partial, 'enableGuardian'), base.enableGuardian),
     enableExaminer: mergeBoolean(ownValue(partial, 'enableExaminer'), base.enableExaminer),
     startWithDay: mergeBoolean(ownValue(partial, 'startWithDay'), base.startWithDay),
+    statusReports: mergeBoolean(ownValue(partial, 'statusReports'), base.statusReports),
     icebreaker: mergeBoolean(ownValue(partial, 'icebreaker'), base.icebreaker),
     challenges: mergeBoolean(ownValue(partial, 'challenges'), base.challenges),
     challengeSeconds: mergeInteger(
@@ -317,14 +318,31 @@ export function assignSeats(
  * (ENG-RULE-01). The input is copied before sorting, so it is not changed. Dead seats are not this
  * function's job: the Game skips them when their turn comes. A `dayNumber` below 1 uses a
  * non-negative modulo, so day 0 rotates like the last day of a cycle.
+ *
+ * With `canOpen`, the start moves forward (wrapping) from that offset to the first seat for which
+ * `canOpen` is true; when no seat qualifies the plain offset stays (build/14 section 3). The Game
+ * passes it when the humans are in disguise, so an AI always opens the day.
  */
-export function speakingOrder(livingSeats: readonly number[], dayNumber: number): number[] {
+export function speakingOrder(
+  livingSeats: readonly number[],
+  dayNumber: number,
+  canOpen?: (seat: number) => boolean,
+): number[] {
   const sorted = [...livingSeats].sort((a, b) => a - b);
   const count = sorted.length;
   if (count === 0) {
     return [];
   }
-  const offset = (((dayNumber - 1) % count) + count) % count;
+  let offset = (((dayNumber - 1) % count) + count) % count;
+  if (canOpen !== undefined) {
+    for (let step = 0; step < count; step += 1) {
+      const index = (offset + step) % count;
+      if (canOpen(sorted[index] as number)) {
+        offset = index;
+        break;
+      }
+    }
+  }
   return [...sorted.slice(offset), ...sorted.slice(0, offset)];
 }
 

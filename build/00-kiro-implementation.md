@@ -22,7 +22,7 @@ First read docs/build/README.md, 01-project-setup.md, 02-architecture.md,
 and 11-decisions-and-release-gates.md. Treat all listed application paths as
 files to create. The documentation is the product brief; do not assume any
 application source, test suite, credentials, or infrastructure exists. The one
-exception is art: `docs/buuild/assets/` already holds every finished model,
+exception is art: `docs/build/assets/` already holds every finished model,
 texture, image and sound. Copy it in (see its README); never generate, draw,
 model, download or re-license those files.
 

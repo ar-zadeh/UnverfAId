@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // 04-client-hud: App wiring over valid snapshots (build/07 sections 3, 6; build/10 "Browser and HUD").
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { REPLACED_TEXT } from '../../src/client/app.js';
 import type { GameAudio } from '../../src/client/audio.js';
 import { projectPublicState } from '../../src/server/projection.js';
@@ -20,6 +20,7 @@ function audioSpy(): { audio: GameAudio; calls: string[] } {
       stopFallSounds: () => calls.push('stop'),
       setLandingActive: () => undefined,
       setVisible: () => undefined,
+      duck: () => undefined,
       testSound: () => Promise.resolve('unavailable'),
       dispose: () => undefined,
     },
@@ -59,17 +60,16 @@ describe('screens and lobby messages', () => {
     expect(h.$('#topbar').inert).toBe(false);
     h.app.locked();
   });
-  it('clears tutorial, replay, toasts, and entry dialogs when an account is locked', () => {
+  it('clears the practice welcome, toasts, and entry dialogs when an account is locked', () => {
     const h = mountHud();
     const table = aiTable('day_discussion', { turn: turnFor(2), upcomingSpeakers: [1] });
     inGame(h, table);
     h.receive({ t: 'notice', level: 'warn', text: 'Private examiner result' });
     h.app.tutorial.open();
-    h.app.mechanics.open();
     h.app.menu.openEntry('join');
     h.app.locked();
-    expect(h.app.tutorial.isOpen()).toBe(false);
-    expect(h.app.mechanics.isOpen()).toBe(false);
+    expect(h.app.tutorial.isOpen).toBe(false);
+    expect(h.$('#tutorial').hidden).toBe(true);
     expect(h.$('#toasts').textContent).toBe('');
     expect((h.$('#entry-dialog') as HTMLDialogElement).open).toBe(false);
     expect(h.app.snapshot().pub).toBeNull();
@@ -326,6 +326,38 @@ describe('keyboard and pointer paths', () => {
     expect(h.$('#action').querySelector('[data-aim="3"]')?.getAttribute('aria-pressed')).toBe('true');
     h.click(h.$('#action').querySelector('[data-order]') as HTMLElement);
     expect(h.net.last('blackout')).toEqual({ t: 'blackout', targetSeat: 3 });
+  });
+});
+
+describe('final vote lights (08 section 14)', () => {
+  it('lights the accused and their voters, clears for the next candidate and at the verdict', () => {
+    const h = mountHud();
+    const asking = aiTable('day_vote', { suspects: [1, 2], vote: { candidateSeat: 1, hands: [], handsUp: false, ballots: [], result: null } });
+    inGame(h, asking, 3);
+    const scene = h.app.sceneView()!;
+    const lights = vi.spyOn(scene, 'setVoteLights');
+    const up = aiTable('day_vote', { suspects: [1, 2], vote: { candidateSeat: 1, hands: [{ seat: 1, voters: [0, 3] }], handsUp: true, ballots: [], result: null } });
+    h.state(up, humanAt(up, 3), HUD_START_MS);
+    expect(lights).toHaveBeenLastCalledWith(1, [0, 3]);
+    const nextCandidate = aiTable('day_vote', { suspects: [1, 2], vote: { candidateSeat: 2, hands: [{ seat: 1, voters: [0, 3] }], handsUp: false, ballots: [], result: null } });
+    h.state(nextCandidate, humanAt(nextCandidate, 3), HUD_START_MS);
+    expect(lights).toHaveBeenLastCalledWith(2, []);
+    const verdict = aiTable('day_result', { suspects: [1, 2], vote: { candidateSeat: null, hands: [{ seat: 1, voters: [0, 3] }], handsUp: false, ballots: [], result: null } });
+    h.state(verdict, humanAt(verdict, 3), HUD_START_MS);
+    expect(lights).toHaveBeenLastCalledWith(null, []);
+    // The flat table marks the same seats.
+    h.state(up, humanAt(up, 3), HUD_START_MS);
+    expect([...h.$('#scene').querySelectorAll('.vote-lit')].map((li) => li.getAttribute('data-seat'))).toEqual(['0', '3']);
+    expect(h.$('#scene').querySelector('.vote-target')?.getAttribute('data-seat')).toBe('1');
+  });
+
+  it('the status vote and challenge hands put the vote lights out', () => {
+    const h = mountHud();
+    inGame(h, aiTable('day_status_vote', { statusVote: { raisedSeats: [0], eligible: 5, required: 3, open: true, resolved: false, approved: null } }), 3);
+    const lights = vi.spyOn(h.app.sceneView()!, 'setVoteLights');
+    const table = aiTable('day_status_vote', { statusVote: { raisedSeats: [0, 4], eligible: 5, required: 3, open: true, resolved: false, approved: null } });
+    h.state(table, humanAt(table, 3), HUD_START_MS);
+    expect(lights).toHaveBeenLastCalledWith(null, []);
   });
 });
 

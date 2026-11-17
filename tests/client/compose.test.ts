@@ -17,15 +17,15 @@ function setup(ms = 10_000) {
 }
 
 describe('the message box', () => {
-  it('limits the actual outgoing text by code points, keeping emoji intact and the caret in range', () => {
+  it('limits the box to the configured length in UTF-16 units like the reference (HUD-11), keeping emoji intact and the caret in range', () => {
     const { h, table } = setup();
     h.state({ ...table, config: { ...table.config, maxMessageChars: 32 } }, humanAt(table, 1), HUD_START_MS);
     h.type('🙂'.repeat(40));
     const box = h.$('#draft') as HTMLTextAreaElement;
-    expect(box.value).toBe('🙂'.repeat(32));
+    expect(box.value).toBe('🙂'.repeat(16));
     expect(box.selectionStart).toBeLessThanOrEqual(box.value.length);
     h.click('#send');
-    expect(h.net.last('say')?.text).toBe('🙂'.repeat(32));
+    expect(h.net.last('say')?.text).toBe('🙂'.repeat(16));
     h.type('short');
     expect(box.value).toBe('short');
   });
@@ -74,7 +74,7 @@ describe('the message box', () => {
     const send = h.$('#send') as HTMLButtonElement;
     expect(send.textContent).toBe('Send');
     expect(send.disabled).toBe(false);
-    expect(h.$('#draft').classList.contains('my-turn')).toBe(true);
+    expect(h.$('#compose').classList.contains('my-turn')).toBe(true);
     h.click(send);
     expect(h.net.last('say')).toEqual({ t: 'say', text: 'i was home' });
     expect((h.$('#draft') as HTMLTextAreaElement).value).toBe('i was home');
@@ -82,7 +82,7 @@ describe('the message box', () => {
     h.state({ ...table, turn: turnFor(1, 10_000, 'i was home') }, humanAt(table, 1), HUD_START_MS);
     expect(send.textContent).toBe('Sent');
     expect(send.disabled).toBe(true);
-    expect(h.$('#draft').classList.contains('sent')).toBe(true);
+    expect(h.$('#compose').classList.contains('sent')).toBe(true);
     expect(h.$('#compose-status').textContent).toBe('Sent, 10s left. You can still edit it and send again.');
     h.type('i was home all night');
     expect(send.textContent).toBe('Update');
@@ -159,10 +159,10 @@ describe('the message box', () => {
     expect((h.$('#draft') as HTMLTextAreaElement).value).toBe('for tomorrow');
   });
 
-  it('the box is hidden for eliminated players and at game over, and counts normalized characters', () => {
+  it('the box is hidden for eliminated players and at game over, and counts the length of the box text like the reference (HUD-11)', () => {
     const { h, table } = setup();
     h.type('hi, there!');
-    expect(h.$('#draft-count').textContent).toBe(`8/${table.config.maxMessageChars}`);
+    expect(h.$('#draft-count').textContent).toBe(`9/${table.config.maxMessageChars}`);
     const out = aiTable('day_discussion', {}, { eliminated: [{ seat: 1, by: 'vote' }] });
     h.state(out, humanAt(out, 1), HUD_START_MS);
     expect(h.$('#compose').hidden).toBe(true);

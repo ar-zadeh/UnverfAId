@@ -266,6 +266,39 @@ describe('account settings', () => {
     }
   });
 
+  it('SE-03: a request that reached this machine on a loopback host may carry that same host as its origin, in any mode', () => {
+    const production = new OriginPolicy({ publicUrl: 'https://game.example.test', allowHostOrigin: false });
+    expect(production.isAllowed('https://game.example.test', 'game.example.test')).toBe(true);
+    for (const [origin, host] of [
+      ['http://localhost:3000', 'localhost:3000'],
+      ['http://127.0.0.1:3000', '127.0.0.1:3000'],
+      ['http://[::1]:3000', '[::1]:3000'],
+      ['https://localhost:3000', 'localhost:3000'],
+    ] as const) {
+      expect(production.isAllowed(origin, host)).toBe(true);
+    }
+    // Every other case keeps the exact-origin rule: another port, another host, a non-loopback Host.
+    for (const [origin, host] of [
+      ['http://localhost:3001', 'localhost:3000'],
+      ['http://evil.example.test', 'localhost:3000'],
+      ['http://game.example.test', 'game.example.test'],
+      ['http://192.168.1.20:3000', '192.168.1.20:3000'],
+      ['http://localhost:3000', 'localhost:3000@evil.test'],
+      ['http://localhost:3000', undefined],
+    ] as const) {
+      expect(production.isAllowed(origin, host)).toBe(false);
+    }
+  });
+
+  it('SE-03: a loopback authorized party is accepted only by a local server, never by a public production one', () => {
+    const local = new OriginPolicy({ publicUrl: 'http://localhost:5173', allowHostOrigin: false });
+    expect(local.isAuthorizedParty('http://localhost:3000')).toBe(true);
+    expect(local.isAuthorizedParty('http://localhost:5173')).toBe(true);
+    expect(local.isAuthorizedParty('https://unrelated.example.test')).toBe(false);
+    const publicProduction = new OriginPolicy({ publicUrl: 'https://game.example.test', allowHostOrigin: false });
+    expect(publicProduction.isAuthorizedParty('http://localhost:3000')).toBe(false);
+  });
+
   const base = {
     GAME_OWNER_EMAIL: ' Boss@Example.Test ',
     CLERK_SECRET_KEY: 'sk_test_x',
@@ -297,6 +330,24 @@ describe('account settings', () => {
     expect(loadAccountSettings({ ...base, APP_PUBLIC_URL: undefined }, 'production')).toBeNull();
     expect(loadAccountSettings({ ...base, APP_PUBLIC_URL: 'https://game.example.test' }, 'production')).not.toBeNull();
     expect(loadAccountSettings({ ...base, APP_PUBLIC_URL: undefined }, 'development')?.appUrl).toBeNull();
+  });
+
+  it('SE-03: production accepts an http app URL only for this machine and keeps https for every other host', () => {
+    for (const url of ['http://localhost:5173', 'http://127.0.0.1:3000', 'http://[::1]:3000']) {
+      expect(loadAccountSettings({ ...base, APP_PUBLIC_URL: url }, 'production')?.appUrl).toBe(url);
+    }
+    for (const url of ['http://game.example.test', 'http://localhost.evil.test:5173', 'http://192.168.1.20:3000']) {
+      expect(loadAccountSettings({ ...base, APP_PUBLIC_URL: url }, 'production')).toBeNull();
+    }
+  });
+
+  it('SE-01: the sender of the owner email defaults, and APPROVAL_EMAIL_FROM overrides it', () => {
+    expect(loadAccountSettings({ ...base, RESEND_API_KEY: 're_x' }, 'production')).toMatchObject({
+      resendApiKey: 're_x',
+      approvalEmailFrom: 'AI Against Humanity <onboarding@resend.dev>',
+    });
+    const custom = loadAccountSettings({ ...base, RESEND_API_KEY: 're_x', APPROVAL_EMAIL_FROM: 'Game <noreply@example.test>' }, 'production');
+    expect(custom?.approvalEmailFrom).toBe('Game <noreply@example.test>');
   });
 
   it('lets the environment override game-access.config.json, and refuses an invalid file', () => {
@@ -338,6 +389,32 @@ describe('the real adapter behind the real server', () => {
     if (accounts === undefined) throw new Error('test accounts are not configured');
     expect((await accounts.service.authenticate(signToken(pair, { azp: 'https://game.example.test' }))).access.status).toBe('approved');
     await expect(accounts.service.authenticate(signToken(pair, { azp: 'https://unrelated.example.test' }))).rejects.toMatchObject({ status: 401 });
+  });
+
+  it('SE-01: with only a Resend key and an app URL the owner is mailed, from the default sender', async () => {
+    const clerk = await startFakeClerk([pair]);
+    onTestFinished(() => clerk.close());
+    const mail = await startFakeMailApi();
+    onTestFinished(() => mail.close());
+    clerk.users.set('user_pat', clerkUser('pat'));
+    clerk.sessions.set('sess_pat', { id: 'sess_pat', user_id: 'user_pat', status: 'active', expire_at: Date.now() + 600_000 });
+    const accounts = buildAccounts({
+      env: {
+        GAME_OWNER_EMAIL: 'boss@example.test',
+        CLERK_SECRET_KEY: FAKE_SECRET_KEY,
+        CLERK_API_URL: clerk.url,
+        CLERK_JWT_KEY: pair.publicPem,
+        RESEND_API_KEY: 're_fixture',
+        APP_PUBLIC_URL: 'http://localhost:5173',
+      },
+      mode: 'production',
+      fetch: (input, init) => fetch(String(input).replace('https://api.resend.com', mail.url), init),
+    });
+    if (accounts === undefined) throw new Error('test accounts are not configured');
+    const account = await accounts.service.authenticate(signToken(pair, { sub: 'user_pat', sid: 'sess_pat' }));
+    expect(await accounts.service.requestAccess(account)).toMatchObject({ requested: true, notified: true });
+    expect(mail.requests).toHaveLength(1);
+    expect(JSON.stringify(mail.requests[0])).toContain('onboarding@resend.dev');
   });
 
   it('signs in with a Clerk-style token, requests access, is approved by the owner, and gets a ticket', async () => {

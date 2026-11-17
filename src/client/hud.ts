@@ -14,32 +14,48 @@ import type {
 } from '../shared/protocol.js';
 import type { ServerClock } from './clock.js';
 import { Compose } from './compose.js';
-import { byId, isEditable, isHtmlElement, setText } from './dom.js';
+import { byId, escapeHtml, isEditable, isHtmlElement, setText, trapFocus } from './dom.js';
 import {
+  NO_TABLE_CHALLENGE,
   actionHtml,
   canPlay,
+  challengeAtTable,
   colourOf,
   gameOverHtml,
   identityHtml,
+  isIcebreaker,
   isSeated,
   phaseLabel,
+  reactionsAtTable,
   roleCardHtml,
   signalText,
   turnBanner,
   vignetteOn,
+  type ActionOptions,
 } from './hud-model.js';
 import type { Timers } from './platform.js';
-import { trapFocus } from './tutorial.js';
+import { hideBrokenPictures, preloadRoleCards } from './roleCards.js';
+import type { TableChallenge } from './scene/types.js';
 
 export const NARRATION_MS = 8_000;
 export const WIN_NARRATION_MS = 20_000;
 export const TOAST_MS: Readonly<Record<NoticeLevel, number>> = Object.freeze({ info: 6_000, warn: 9_000, error: 9_000 });
+/** How long the role card stays open before it shrinks to the role chip (build/13 section 6.2). */
+export const ROLE_CARD_OPEN_MS = 15_000;
+/** While a coach tip shows, the shrink waits this long and tries again: the tip may point at the card. */
+export const ROLE_CARD_RETRY_MS = 3_000;
+/** How long a new ice breaker question stays as the card in the middle before it shrinks into the panel (build/15 section 3). */
+export const ICEBREAKER_DOCK_MS = 5_000;
 
 export interface HudHandlers {
   onSend(text: string): void;
   onDraft(text: string): void;
   autoSend: boolean;
   onAutoSend(on: boolean): void;
+  /** The "React at the table" preference at start; `setAtTable` follows later changes (build/15). */
+  atTable: boolean;
+  /** True when the table view draws thumbs and challenge controls on the characters (the 3D scene). */
+  tableActions?(): boolean;
   onVote(seat: number | null): void;
   onBlackout(seat: number | null): void;
   onSelectSeat(seat: number): void;
@@ -60,6 +76,8 @@ export interface HudHandlers {
   onCopyCode(): void;
   /** True when a dialog or overlay covers the game, or the game screen is hidden. */
   isCovered(): boolean;
+  /** True while the guided practice game is open and paused (build/12). */
+  practicePaused?(): boolean;
 }
 
 /** The guide hooks the HUD calls (section 8.2). */
@@ -81,7 +99,21 @@ export class Hud {
   private lastRoleHtml = '';
   private lastChallengeKey = '';
   private narrationTimer: unknown = null;
+  /** The role chip countdown runs at most once per game; a player's own click also counts. */
+  private roleArmed = false;
+  private roleTimer: unknown = null;
   private modalOpener: HTMLElement | null = null;
+  private practice = false;
+  private savedAutoSend = false;
+  private atTablePref: boolean;
+  private lastTableMode = false;
+  // The ice breaker card (build/15 section 3): one element that opens in the middle and shrinks into the panel.
+  private iceQuestion: string | null = null;
+  private iceDocked = false;
+  private iceFlying = false;
+  private iceTimer: unknown = null;
+  private iceStage: HTMLElement | null = null;
+  private icePending = false;
   private readonly compose: Compose;
   private readonly doc: Document;
   private readonly keyListener: (event: KeyboardEvent) => void;
@@ -94,6 +126,7 @@ export class Hud {
     private readonly guide: HudGuide,
   ) {
     this.doc = doc;
+    this.atTablePref = handlers.atTable;
     this.compose = new Compose(
       {
         panel: byId(doc, 'compose'),
@@ -106,7 +139,12 @@ export class Hud {
       },
       clock,
       timers,
-      { onSend: handlers.onSend, onDraft: handlers.onDraft, onAutoSend: handlers.onAutoSend },
+      {
+        onSend: handlers.onSend,
+        onDraft: handlers.onDraft,
+        onAutoSend: handlers.onAutoSend,
+        practicePaused: () => this.practicePaused(),
+      },
       handlers.autoSend,
     );
 
@@ -122,11 +160,19 @@ export class Hud {
 
     byId(doc, 'role-card').addEventListener('click', (event) => {
       const target = event.target as Element;
-      const collapse = target.closest<HTMLButtonElement>('button.collapse');
-      if (collapse !== null) {
-        const card = byId(doc, 'role-card');
-        const collapsed = card.classList.toggle('collapsed');
-        collapse.setAttribute('aria-expanded', String(!collapsed));
+      // The player's choice wins: the countdown never overrides it afterwards.
+      if (target.closest('.role-chip') !== null) {
+        this.chooseRoleCard(false);
+        return;
+      }
+      if (target.closest('button.collapse') !== null) {
+        this.chooseRoleCard(true);
+        return;
+      }
+      if (target.closest('button.show-card') !== null) {
+        // Reopens the dealt card; closing it again goes through hideIdentity as usual.
+        this.identityDismissed = false;
+        this.showIdentity();
         return;
       }
       if (target.closest('button.find-me') !== null) handlers.onFindMe();
@@ -147,6 +193,9 @@ export class Hud {
         this.hideIdentity();
       }
     });
+    // A card picture or sign that fails to load uncovers the HTML face or the chip's shield icon.
+    hideBrokenPictures(byId(doc, 'role-card'));
+    hideBrokenPictures(byId(doc, 'identity'));
 
     byId(doc, 'gameover').addEventListener('click', (event) => {
       const target = event.target as Element;
@@ -160,6 +209,84 @@ export class Hud {
 
   get aimedSeat(): number | null {
     return this.aim;
+  }
+
+  get practiceMode(): boolean {
+    return this.practice;
+  }
+
+  /**
+   * Table mode (build/15 section 1): the preference is on, this is not practice (its lessons point at the
+   * panel's buttons), and the table view draws the controls on the characters (not the flat fallback).
+   */
+  get tableMode(): boolean {
+    return this.atTablePref && !this.practice && this.handlers.tableActions?.() === true;
+  }
+
+  /** Thumbs under the message: table mode, and exactly when the panel used to show them (section 2.4). */
+  get reactAtTable(): boolean {
+    return this.tableMode && this.pub !== null && this.priv !== null && reactionsAtTable(this.pub, this.priv);
+  }
+
+  /** The challenge controls on the characters (section 4.1); none outside table mode. */
+  get tableChallenge(): TableChallenge {
+    if (!this.tableMode || this.pub === null || this.priv === null) return NO_TABLE_CHALLENGE;
+    return challengeAtTable(this.pub, this.priv);
+  }
+
+  /** The "React at the table" preference changed, or the table view did (a fallback to the flat table). */
+  setAtTable(on: boolean): void {
+    this.atTablePref = on;
+    this.syncTableMode();
+    if (this.pub === null || this.priv === null) return;
+    this.compose.setState(this.pub, this.priv);
+    this.renderAction();
+  }
+
+  /**
+   * Keeps the compose box in step with table mode. When the mode changes mid-question the card goes away and
+   * the question goes straight to the panel.
+   */
+  private syncTableMode(): void {
+    const mode = this.tableMode;
+    this.compose.setAtTable(mode);
+    if (mode === this.lastTableMode) return;
+    this.lastTableMode = mode;
+    if (this.iceQuestion === null) return;
+    this.clearIceCard();
+    this.iceDocked = true;
+  }
+
+  private practicePaused(): boolean {
+    return this.practice && this.handlers.practicePaused?.() === true;
+  }
+
+  /**
+   * The guided practice table takes over (or gives back) the game screen (build/12 section 9.2).
+   * The live coach stops, the identity card stays away, the draft clears, and the auto-send box is
+   * unticked for practice and restored afterwards without touching the saved preference.
+   */
+  setPracticeMode(on: boolean): void {
+    if (on === this.practice) return;
+    this.practice = on;
+    // Practice never uses table mode: no ice breaker card, and the question is forgotten.
+    this.resetIcebreaker();
+    this.syncTableMode();
+    // Practice always shows the whole card (its first lesson points at Find me).
+    this.resetRoleChip();
+    this.guide.stop();
+    this.hideIdentity(false);
+    this.identityDismissed = true;
+    this.lastPhase = null;
+    this.lastActionHtml = '';
+    this.compose.clear();
+    const autoSend = byId<HTMLInputElement>(this.doc, 'auto-send');
+    if (on) {
+      this.savedAutoSend = autoSend.checked;
+      autoSend.checked = false;
+    } else {
+      autoSend.checked = this.savedAutoSend;
+    }
   }
 
   private setFirstPerson(on: boolean): void {
@@ -181,8 +308,11 @@ export class Hud {
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
-    if (this.pub === null || this.handlers.isCovered() || isEditable(event.target)) return;
+    if (this.pub === null || this.handlers.isCovered()) return;
     const key = event.key.toLowerCase();
+    const tag = (event.target as Element | null)?.tagName ?? '';
+    // C is ignored only while a field has the keyboard, exactly like the reference.
+    if (key === 'c' ? ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) : isEditable(event.target)) return;
     if (key === 'v') {
       const first = byId<HTMLInputElement>(this.doc, 'first-person');
       if (first.disabled) return;
@@ -190,9 +320,18 @@ export class Hud {
       this.setFirstPerson(!first.checked);
     } else if (key === 'c') {
       const button = byId(this.doc, 'action').querySelector<HTMLButtonElement>('button[data-challenge]');
-      if (button !== null && !button.disabled) {
+      if (button !== null) {
+        if (!button.disabled) {
+          event.preventDefault();
+          button.click();
+        }
+        return;
+      }
+      // Table mode: the ✋ Challenge button sits on the character (build/15 section 4.1).
+      const offer = this.tableChallenge.offer;
+      if (offer !== null) {
         event.preventDefault();
-        button.click();
+        this.handlers.onChallenge(!offer.raised);
       }
     }
   }
@@ -238,6 +377,7 @@ export class Hud {
   setState(pub: PublicState, priv: PrivateState): void {
     this.pub = pub;
     this.priv = priv;
+    preloadRoleCards();
     if (pub.phase !== 'blackout') this.aim = null;
     setText(byId(this.doc, 'room'), pub.roomCode);
     const first = byId<HTMLInputElement>(this.doc, 'first-person');
@@ -246,9 +386,13 @@ export class Hud {
       first.checked = false;
       this.handlers.onFirstPerson(false, false);
     }
-    setText(byId(this.doc, 'phase'), phaseLabel(pub));
+    setText(byId(this.doc, 'phase'), phaseLabel(pub, this.practice));
+    this.syncTableMode();
+    this.trackIcebreaker(pub);
     this.renderRole();
     this.renderAction();
+    // The card is measured against the panel, so it opens once the panel shows this snapshot.
+    if (this.icePending) this.openIceCard();
     this.compose.setState(pub, priv);
     this.renderComposeVisibility();
     this.renderTurn();
@@ -256,7 +400,11 @@ export class Hud {
     if (pub.phase !== this.lastPhase) {
       const previous = this.lastPhase;
       this.lastPhase = pub.phase;
-      if (pub.phase === 'intro') {
+      if (this.practice) {
+        // Practice teaches each phase itself: no identity card, no coach, no stale announcement.
+        byId(this.doc, 'narration').hidden = true;
+      } else if (pub.phase === 'intro') {
+        this.resetRoleChip();
         this.identityDismissed = false;
         this.guide.stop();
         this.showIdentity();
@@ -269,14 +417,56 @@ export class Hud {
     const challengeKey = challenge?.stage === 'call' ? `${pub.dayNumber}|${challenge.holderSeat}|${challenge.endsAt}` : '';
     if (challengeKey !== this.lastChallengeKey) {
       this.lastChallengeKey = challengeKey;
-      if (challengeKey !== '') this.guide.challengeCall(pub, priv);
+      if (challengeKey !== '' && !this.practice) this.guide.challengeCall(pub, priv);
     }
+    if (!this.identityVisible) this.armRoleChip();
     this.tick();
+  }
+
+  /** Starts the 15-second countdown to the role chip, once per game and never in practice. */
+  private armRoleChip(): void {
+    if (this.roleArmed || this.practice || this.lastRoleHtml === '') return;
+    this.roleArmed = true;
+    this.scheduleRoleChip(ROLE_CARD_OPEN_MS);
+  }
+
+  private scheduleRoleChip(ms: number): void {
+    this.roleTimer = this.timers.setTimeout(() => {
+      this.roleTimer = null;
+      const coach = this.doc.getElementById('coach');
+      if (coach !== null && !coach.hidden) this.scheduleRoleChip(ROLE_CARD_RETRY_MS);
+      else this.setRoleCollapsed(true);
+    }, ms);
+  }
+
+  private cancelRoleChip(): void {
+    if (this.roleTimer !== null) this.timers.clearTimeout(this.roleTimer);
+    this.roleTimer = null;
+  }
+
+  /** A click on the chip (open) or on the shrink button (collapsed). */
+  private chooseRoleCard(collapsed: boolean): void {
+    this.cancelRoleChip();
+    this.roleArmed = true;
+    this.setRoleCollapsed(collapsed);
+  }
+
+  /** A new game or a switch in or out of practice: the whole card again, and a fresh countdown. */
+  private resetRoleChip(): void {
+    this.cancelRoleChip();
+    this.roleArmed = false;
+    this.setRoleCollapsed(false);
+  }
+
+  private setRoleCollapsed(collapsed: boolean): void {
+    const card = byId(this.doc, 'role-card');
+    card.classList.toggle('collapsed', collapsed);
+    card.querySelector('button.collapse')?.setAttribute('aria-expanded', String(!collapsed));
   }
 
   private renderRole(): void {
     if (this.pub === null || this.priv === null) return;
-    const html = roleCardHtml(this.pub, this.priv);
+    const html = roleCardHtml(this.pub, this.priv, this.practice);
     if (html === this.lastRoleHtml) return;
     this.lastRoleHtml = html;
     const card = byId(this.doc, 'role-card');
@@ -287,17 +477,24 @@ export class Hud {
 
   private renderAction(): void {
     if (this.pub === null || this.priv === null) return;
-    const html = actionHtml(this.pub, this.priv, this.aim);
+    const options: ActionOptions = this.tableMode
+      ? { atTable: true, icebreaker: !this.iceDocked ? 'card' : this.iceFlying ? 'arriving' : 'docked' }
+      : {};
+    const html = actionHtml(this.pub, this.priv, this.aim, this.practice, options);
     const panel = byId(this.doc, 'action');
     panel.hidden = html === '';
-    if (html === this.lastActionHtml) return;
-    this.lastActionHtml = html;
+    // A practice table that is running a scripted turn takes no input at all.
+    const locked = this.practice && !this.priv.canAct;
+    const key = locked ? `locked|${html}` : html;
+    if (key === this.lastActionHtml) return;
+    this.lastActionHtml = key;
     const active = this.doc.activeElement;
     const focusKey = isHtmlElement(active) && panel.contains(active) ? (active.dataset.focusKey ?? null) : null;
     const openDetails = new Set(
       [...panel.querySelectorAll<HTMLDetailsElement>('details')].map((d) => `${d.querySelector('summary')?.textContent ?? ''}|${d.open}`),
     );
     panel.innerHTML = html;
+    if (locked) for (const button of panel.querySelectorAll<HTMLButtonElement>('button')) button.disabled = true;
     // Keep a player's own open/closed choice on the evidence lists across rerenders.
     for (const details of panel.querySelectorAll<HTMLDetailsElement>('details')) {
       const label = details.querySelector('summary')?.textContent ?? '';
@@ -332,7 +529,7 @@ export class Hud {
     banner.dataset.state = state.state;
     setText(byId(this.doc, 'turn-text'), state.text);
     const swatch = byId(this.doc, 'turn-swatch');
-    swatch.style.setProperty('--c', colourOf(pub, state.swatchSeat) ?? 'transparent');
+    swatch.style.background = colourOf(pub, state.swatchSeat) ?? 'transparent';
     const wait = byId(this.doc, 'turn-wait');
     wait.hidden = state.wait === null;
     setText(wait, state.wait ?? '');
@@ -349,10 +546,11 @@ export class Hud {
       return;
     }
     const deadline = pub.turnEndsAt ?? pub.phaseEndsAt;
-    const text = deadline === null ? '' : `${this.clock.secondsUntil(deadline)}s`;
+    const paused = this.practicePaused();
+    const text = paused ? 'Paused' : deadline === null ? '' : `${this.clock.secondsUntil(deadline)}s`;
     setText(timer, text);
     setText(byId(this.doc, 'turn-clock'), text);
-    const urgent = pub.turnEndsAt !== null && this.clock.secondsUntil(pub.turnEndsAt) <= 5;
+    const urgent = !paused && pub.turnEndsAt !== null && this.clock.secondsUntil(pub.turnEndsAt) <= 5;
     timer.classList.toggle('urgent', urgent);
     vignette.classList.toggle('urgent', urgent);
     this.compose.tick();
@@ -363,11 +561,16 @@ export class Hud {
   }
 
   setNarration(text: string, kind: NarrationKind): void {
+    // The ice breaker card replaces the Narrator's banner that reads the question out (build/15 section 3.1).
+    if (this.iceStage !== null && this.iceQuestion !== null && text.includes(this.iceQuestion)) return;
     const banner = byId(this.doc, 'narration');
     banner.textContent = text;
     banner.className = `banner ${kind}`;
     banner.hidden = false;
     if (this.narrationTimer !== null) this.timers.clearTimeout(this.narrationTimer);
+    this.narrationTimer = null;
+    // Practice narration stays until the next phase: the lesson card asks the player to read it.
+    if (this.practice) return;
     this.narrationTimer = this.timers.setTimeout(
       () => {
         banner.hidden = true;
@@ -375,6 +578,155 @@ export class Hud {
       },
       kind === 'win' ? WIN_NARRATION_MS : NARRATION_MS,
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // The ice breaker card (build/15 section 3)
+  // ---------------------------------------------------------------------------
+
+  /** A new question starts over: in table mode it opens as the card once the panel is rendered. */
+  private trackIcebreaker(pub: PublicState): void {
+    const question = isIcebreaker(pub) ? (pub.icebreaker?.question ?? null) : null;
+    if (question === this.iceQuestion) return;
+    this.clearIceCard();
+    this.iceQuestion = question;
+    this.iceDocked = false;
+    this.iceFlying = false;
+    if (question === null) return;
+    if (this.tableMode) this.icePending = true;
+    else this.iceDocked = true;
+  }
+
+  private openIceCard(): void {
+    this.icePending = false;
+    const question = this.iceQuestion;
+    if (question === null || !this.showIceCard(question)) {
+      this.iceDocked = true;
+      this.renderAction();
+      return;
+    }
+    const banner = byId(this.doc, 'narration');
+    if (!banner.hidden && (banner.textContent ?? '').includes(question)) {
+      banner.hidden = true;
+      if (this.narrationTimer !== null) this.timers.clearTimeout(this.narrationTimer);
+      this.narrationTimer = null;
+    }
+    this.iceTimer = this.timers.setTimeout(() => {
+      this.iceTimer = null;
+      this.dockIce();
+    }, ICEBREAKER_DOCK_MS);
+  }
+
+  private motionAllowed(): boolean {
+    return !this.doc.documentElement.classList.contains('reduce-motion');
+  }
+
+  /** Puts the card in the middle, sized line for line like the panel's copy. False when there is no room for it. */
+  private showIceCard(question: string): boolean {
+    const panel = byId(this.doc, 'action');
+    const view = this.doc.defaultView;
+    if (panel.hidden || view === null) return false;
+    const style = view.getComputedStyle(panel);
+    const width = panel.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
+    if (!(width > 0)) return false;
+    const stage = this.doc.createElement('div');
+    stage.className = 'icebreaker-stage';
+    stage.setAttribute('role', 'status');
+    stage.innerHTML =
+      '<div class="icebreaker-stage-back"></div>' +
+      `<div class="icebreaker-question" style="width: ${width}px"><span>Ice breaker</span>${escapeHtml(question)}</div>` +
+      '<p class="icebreaker-stage-note">Everyone answers in turn.</p>';
+    byId(this.doc, 'hud').append(stage);
+    this.iceStage = stage;
+    const own = stage.offsetWidth;
+    const scale = own > 0 ? Math.min(1.75, Math.max(1, Math.min(820, view.innerWidth - 80) / own)) : 1;
+    const x = Math.round((view.innerWidth - own * scale) / 2);
+    const y = Math.round(Math.max(150, view.innerHeight * 0.19));
+    const transform = `translate(${x}px, ${y}px) scale(${scale})`;
+    stage.style.transform = transform;
+    if (this.motionAllowed() && typeof stage.animate === 'function') {
+      stage.animate(
+        [
+          { opacity: 0, transform: `translate(${x}px, ${y + 14}px) scale(${scale})` },
+          { opacity: 1, transform },
+        ],
+        { duration: 420, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' },
+      );
+    }
+    return true;
+  }
+
+  /** The card shrinks onto the panel's copy of the question and lands exactly on it. */
+  private dockIce(): void {
+    const stage = this.iceStage;
+    const motion = stage !== null && this.motionAllowed() && typeof stage.animate === 'function';
+    this.iceDocked = true;
+    this.iceFlying = motion;
+    this.renderAction();
+    if (stage === null || !motion) {
+      this.removeIceStage();
+      return;
+    }
+    const target = byId(this.doc, 'action').querySelector<HTMLElement>('.icebreaker-question');
+    const card = stage.querySelector<HTMLElement>('.icebreaker-question');
+    const to = target?.getBoundingClientRect();
+    if (target === null || card === null || to === undefined || to.width === 0 || card.offsetWidth === 0) {
+      this.removeIceStage();
+      this.landIce();
+      return;
+    }
+    const endScale = to.width / card.offsetWidth;
+    const end = `translate(${to.left - card.offsetLeft * endScale}px, ${to.top - card.offsetTop * endScale}px) scale(${endScale})`;
+    const move = stage.animate([{ transform: stage.style.transform }, { transform: end }], {
+      duration: 900,
+      easing: 'cubic-bezier(0.65, 0, 0.35, 1)',
+      fill: 'forwards',
+    });
+    stage.querySelector<HTMLElement>('.icebreaker-stage-note')?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, fill: 'forwards' });
+    stage
+      .querySelector<HTMLElement>('.icebreaker-stage-back')
+      ?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380, delay: 520, easing: 'ease-in', fill: 'forwards' });
+    // The panel makes room for the question as it comes, so its text slides down instead of jumping.
+    const margin = this.doc.defaultView?.getComputedStyle(target).marginBottom ?? '0px';
+    target.animate(
+      [
+        { height: '0px', marginBottom: '0px' },
+        { height: `${to.height}px`, marginBottom: margin },
+      ],
+      { duration: 630, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
+    );
+    move.addEventListener('finish', () => {
+      if (this.iceStage !== stage) return;
+      this.landIce();
+      this.removeIceStage();
+    });
+  }
+
+  private landIce(): void {
+    this.iceFlying = false;
+    this.renderAction();
+  }
+
+  private removeIceStage(): void {
+    this.iceStage?.remove();
+    this.iceStage = null;
+  }
+
+  /** Stops the countdown and takes the card away. */
+  private clearIceCard(): void {
+    if (this.iceTimer !== null) this.timers.clearTimeout(this.iceTimer);
+    this.iceTimer = null;
+    this.icePending = false;
+    this.removeIceStage();
+    if (this.iceFlying) this.iceFlying = false;
+  }
+
+  /** Forgets the question altogether (practice, a reset). */
+  private resetIcebreaker(): void {
+    this.clearIceCard();
+    this.iceQuestion = null;
+    this.iceDocked = false;
+    this.iceFlying = false;
   }
 
   toast(text: string, level: NoticeLevel): void {
@@ -415,6 +767,9 @@ export class Hud {
     this.identityDismissed = true;
     this.syncModal();
     if (wasVisible) this.restoreModalFocus();
+    // Dismissing the dealt card shrinks the role card to the chip at once, as the player's own choice (build/14
+    // section 2.3). Without a dealt card (a reload mid-game) the countdown still runs. Practice never shrinks it.
+    if (wasVisible && !this.practice) this.chooseRoleCard(true);
     if (wasVisible && startTour && this.pub !== null && this.priv !== null) {
       this.guide.identityHidden(this.pub, this.priv);
     }
@@ -479,10 +834,13 @@ export class Hud {
     this.lastRoleHtml = '';
     this.lastChallengeKey = '';
     this.identityDismissed = false;
-    this.guide.stop();
+    // The identity card goes first: hiding a visible card collapses the chip, and the reset must win.
     this.hideIdentity(false);
+    this.resetRoleChip();
+    this.guide.stop();
     this.hideGameOver();
     this.compose.clear();
+    this.resetIcebreaker();
     if (this.narrationTimer !== null) this.timers.clearTimeout(this.narrationTimer);
     this.narrationTimer = null;
     byId(this.doc, 'toasts').replaceChildren();

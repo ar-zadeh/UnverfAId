@@ -2,8 +2,9 @@
 // ENG-SVC-03, and ENG-AI-02. Offline: a fake clock, a recording host, scripted Brains, and a constant
 // random source that the test sets. No Math.random, no Date.now, no real timers.
 //
-// The fixed pause is scaled, the reaction window is not. Discussion opens at 34,000 ms after the start at
-// pauseScale 1 (intro 10,000 + Day 1 status window 15,000 + result hold 9,000). At pauseScale 0.1 it opens
+// The fixed pause is scaled, the reaction window is not. These tests turn status reports on (off by default), so
+// discussion opens at 34,000 ms after the start at pauseScale 1 (intro 10,000 + Day 1 status window 15,000 + result
+// hold 9,000). At pauseScale 0.1 it opens
 // at 16,900 ms (1,000 + 15,000 + 900). Turns are 10 s, so a turn holds two full 4,000 ms windows and one
 // partial window of 2,000 ms.
 //
@@ -115,7 +116,7 @@ function buildHarness(options: HarnessOptions = {}): Harness {
     brain: brainFactory,
     moderator: options.moderator,
     pauseScale: options.pauseScale,
-    config: { icebreaker: false, turnSeconds: 10, discussionRounds: 2, ...options.config },
+    config: { statusReports: true, icebreaker: false, turnSeconds: 10, discussionRounds: 2, ...options.config },
   });
   return {
     game: driver.game,

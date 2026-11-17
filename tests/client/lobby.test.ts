@@ -124,6 +124,40 @@ describe('lobby', () => {
     expect(h.$('#ai-model-mix-note').textContent).toBe('(every AI on Model A)');
   });
 
+  it('shows a Status reports checkbox that is off by default, and sends the host\'s choice after the debounce', async () => {
+    const h = host();
+    const box = field(h, 'statusReports') as HTMLInputElement;
+    expect(box.type).toBe('checkbox');
+    expect(box.checked).toBe(false);
+    expect(box.disabled).toBe(false);
+    expect(box.closest('label')?.textContent).toContain('Status reports');
+    // The three other optional rules keep their on-by-default boxes.
+    expect((field(h, 'icebreaker') as HTMLInputElement).checked).toBe(true);
+    expect((field(h, 'challenges') as HTMLInputElement).checked).toBe(true);
+
+    box.checked = true;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(h.net.of('config')).toHaveLength(0);
+    await h.advance(CONFIG_DEBOUNCE_MS);
+    expect(h.net.last('config')?.config.statusReports).toBe(true);
+
+    // The server's echo keeps it on, and switching it back off is sent as an explicit false.
+    h.receive(lobbyMessage({ config: { ...lobbyMessage().config, statusReports: true } }));
+    expect((field(h, 'statusReports') as HTMLInputElement).checked).toBe(true);
+    box.checked = false;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    await h.advance(CONFIG_DEBOUNCE_MS);
+    expect(h.net.last('config')?.config.statusReports).toBe(false);
+  });
+
+  it('a guest sees the host\'s Status reports choice but cannot change it', () => {
+    const h = host();
+    h.receive(lobbyMessage({ youAreHost: false, config: { ...lobbyMessage().config, statusReports: true } }));
+    const box = field(h, 'statusReports') as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect(box.disabled).toBe(true);
+  });
+
   it('a normal status replaces an error and removes its alert role', () => {
     const h = host();
     h.receive({ t: 'error', message: 'Only the host can start the game.' });

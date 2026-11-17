@@ -2,6 +2,7 @@
 // start-up) is unavailable the flat DOM table takes its place, so the game stays playable: every pick
 // also exists in the action panel (build/11 browser gate, Q-16).
 
+import type { ClientGestureKind } from '../../shared/protocol.js';
 import { baseUrl } from '../env.js';
 import type { Preferences } from '../preferences.js';
 import type { Timers } from '../platform.js';
@@ -11,6 +12,10 @@ import type { SceneView } from './types.js';
 
 export interface CreateSceneOptions {
   onPick(seat: number): void;
+  /** Table mode (build/15): the buttons on the characters. The flat table has none. */
+  onReact?(kind: ClientGestureKind): void;
+  onChallenge?(raised: boolean): void;
+  onGrant?(seat: number | null): void;
   timers: Timers;
   firstPerson: boolean;
   preferences(): Readonly<Pick<Preferences, 'crt' | 'reducedMotion'>>;
@@ -29,6 +34,9 @@ export function createGameScene(host: HTMLElement, options: CreateSceneOptions, 
       host,
       {
         onPick: options.onPick,
+        onReact: options.onReact,
+        onChallenge: options.onChallenge,
+        onGrant: options.onGrant,
         firstPerson: options.firstPerson,
         preferences: () => options.preferences(),
         onFailure: options.onFailure,

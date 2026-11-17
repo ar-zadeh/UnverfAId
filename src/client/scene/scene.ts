@@ -29,7 +29,7 @@ import {
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
-import type { InfiltratorSide, Phase, PublicPlayer } from '../../shared/protocol.js';
+import type { ClientGestureKind, InfiltratorSide, Phase, PublicPlayer } from '../../shared/protocol.js';
 import type { Elimination } from '../eliminations.js';
 import { baseUrl } from '../env.js';
 import { assignAvatars } from './avatars.js';
@@ -52,11 +52,11 @@ import { AvatarLoader, type AvatarFetcher } from './characterAssets.js';
 import { CrtPipeline } from './crt.js';
 import { EyeView, FALL_PITCH, HEAD_CLEARANCE, SPEAKER_GAZE_Y, TABLE_GAZE } from './firstPerson.js';
 import { ROOM_HALF_DEPTH, ROOM_HALF_WIDTH, hatchHoleCorners, seatPlace, seatPlaces } from './layout.js';
-import { PhaseLighting } from './phaseLighting.js';
+import { PhaseLighting, VOTE_TARGET_SPOT } from './phaseLighting.js';
 import { BunkerRoom } from './room.js';
 import { ELIMINATION_DURATION_MS } from './timeline.js';
 import { Trapdoor, TrapdoorKit } from './trapdoor.js';
-import type { AccusationLine, BadgeStyle, BubbleKind, Rect, RingKind, SceneView } from './types.js';
+import type { AccusationLine, BadgeStyle, BubbleKind, Rect, RingKind, SceneView, TableChallenge } from './types.js';
 
 export const CLICK_SLOP_PX = 6;
 export const ACCUSATION_LINE_Y = 1.3;
@@ -85,6 +85,12 @@ export interface SceneRendererLike {
 
 export interface GameSceneOptions {
   onPick(seat: number): void;
+  /** Table mode (build/15): a thumb under the message. */
+  onReact?(kind: ClientGestureKind): void;
+  /** Table mode: ✋ Challenge (true) or Hand up ✓ (false). */
+  onChallenge?(raised: boolean): void;
+  /** Table mode: Give the floor to a seat, or null to keep it. */
+  onGrant?(seat: number | null): void;
   firstPerson: boolean;
   preferences(): ScenePreferences;
   /** Called when the GPU context is lost for good, so the App can fall back to the flat table. */
@@ -114,6 +120,7 @@ interface CaptionLine {
 }
 
 export class GameScene implements SceneView {
+  readonly supportsTableActions: boolean = true;
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(48, 1, 0.1, 100);
   readonly view = new PerspectiveCamera(48, 1, 0.05, 100);
@@ -148,6 +155,8 @@ export class GameScene implements SceneView {
   private lost = false;
 
   private players: PublicPlayer[] = [];
+  /** The accused the final vote is asking about; the spotlight on them turns red (build/08 section 14). */
+  private voteTargetSeat: number | null = null;
   private dealKey = '';
   private yourSeat: number | null = null;
   private side: InfiltratorSide = 'ai';
@@ -167,6 +176,8 @@ export class GameScene implements SceneView {
   private dragging = false;
   private captionLine: CaptionLine | null = null;
   private captionKey = '';
+  private bubbleReactions = false;
+  private tableChallenge: TableChallenge = { offer: null, grant: null };
   private lineKey = '[]';
   private lastTime = 0;
   private framed = { count: 0, aspect: 0, goal: null as CameraGoal | null };
@@ -213,6 +224,7 @@ export class GameScene implements SceneView {
     labels.style.left = '0';
     labels.style.pointerEvents = 'none';
     labels.className = 'scene-labels';
+    this.listen(labels, 'click', (event) => this.onLabelClick(event));
 
     this.caption = this.doc.createElement('div');
     this.caption.className = 'caption';
@@ -480,8 +492,11 @@ export class GameScene implements SceneView {
     this.dealKey = '';
     this.players = [];
     this.yourSeat = null;
+    this.bubbleReactions = false;
+    this.tableChallenge = { offer: null, grant: null };
     this.phase = 'lobby';
     this.restingLitSeat = null;
+    this.voteTargetSeat = null;
     this.selectable.clear();
     this.pressed = null;
     this.setHover(null);
@@ -546,6 +561,7 @@ export class GameScene implements SceneView {
     if (character === undefined) return;
     character.setBubble(html, kind);
     this.captionLine = { seat, html, kind };
+    this.placeTableActions();
   }
 
   clearBubbles(): void {
@@ -559,12 +575,64 @@ export class GameScene implements SceneView {
     for (const [s, character] of this.characters) character.setTyping(s === seat);
   }
 
+  // -------------------------------------------------------------------------
+  // SceneView: table mode (build/15 sections 2 and 4)
+  // -------------------------------------------------------------------------
+
+  setBubbleReactions(on: boolean): void {
+    this.bubbleReactions = on;
+    this.placeTableActions();
+  }
+
+  setTableChallenge(state: TableChallenge): void {
+    this.tableChallenge = state;
+    this.placeTableActions();
+  }
+
+  /** Puts the thumbs, the ✋ Challenge button and the Give the floor pop-ups on the right characters. */
+  private placeTableActions(): void {
+    const { offer, grant } = this.tableChallenge;
+    for (const [seat, character] of this.characters) {
+      const thumbs = this.bubbleReactions && character.bubbleShown && seat !== this.yourSeat;
+      const challenge = offer !== null && offer.seat === seat ? { raised: offer.raised } : null;
+      character.setBubbleActions(thumbs, challenge);
+      character.setTypingActions(challenge);
+      character.setGrantOffer(grant !== null && grant.seats.includes(seat) ? { chosen: grant.chosen === seat } : null);
+    }
+  }
+
+  /** One delegated listener on the label layer: only these buttons take clicks there. */
+  private onLabelClick(event: Event): void {
+    const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-react], button[data-challenge], button[data-grant]');
+    if (button === null || button === undefined || button.disabled) return;
+    const data = button.dataset;
+    if (data.challenge !== undefined) {
+      this.options.onChallenge?.(data.challenge === 'up');
+    } else if (data.grant !== undefined) {
+      this.options.onGrant?.(data.grant === 'keep' ? null : Number(data.grant));
+    } else if (data.react === 'thumbs_up' || data.react === 'thumbs_down') {
+      // The latest choice replaces the earlier one, as on the server.
+      for (const thumb of button.parentElement?.querySelectorAll('button[data-react]') ?? []) {
+        thumb.setAttribute('aria-pressed', String(thumb === button));
+      }
+      this.options.onReact?.(data.react);
+    }
+  }
+
   setSpeaker(seat: number | null, talkMs = 7_000): void {
     const now = this.now();
-    for (const character of this.characters.values()) character.stopSpeaking();
+    // Only the other characters are stopped: a repeat call for the same speaker extends the phrase
+    // instead of restarting the mouth and gesture clock (the reference does the same).
+    for (const [otherSeat, character] of this.characters) {
+      if (otherSeat !== seat) character.stopSpeaking();
+    }
     if (this.selfFocusUntil > 0) this.focusAfter = seat;
     else this.focusSeat = seat;
-    if (seat !== null && talkMs > 0) this.characters.get(seat)?.setSpeaking(talkMs, now);
+    if (seat !== null) {
+      const speaker = this.characters.get(seat);
+      if (talkMs > 0) speaker?.setSpeaking(talkMs, now);
+      else speaker?.stopSpeaking();
+    }
   }
 
   showReaction(seat: number, emoji: string, style: BadgeStyle, at: number): void {
@@ -582,6 +650,19 @@ export class GameScene implements SceneView {
   setHands(seats: readonly number[]): void {
     const up = new Set(seats);
     for (const [seat, character] of this.characters) character.setHandRaised(up.has(seat));
+  }
+
+  /** Final vote lights: red spotlight on `target`, a plain light on each voter; null puts them all out. */
+  setVoteLights(target: number | null, voters: Iterable<number>): void {
+    this.voteTargetSeat = target;
+    const lit = new Set(target === null ? [] : voters);
+    const instant = this.options.preferences().reducedMotion;
+    for (const [seat, character] of this.characters) character.setVoteLit(lit.has(seat), instant);
+  }
+
+  /** The accused the final vote is asking about, or null. */
+  get voteTarget(): number | null {
+    return this.voteTargetSeat;
   }
 
   setAccusationLines(lines: readonly AccusationLine[]): void {
@@ -891,6 +972,8 @@ export class GameScene implements SceneView {
     const resting = restingCharacter !== undefined && !restingCharacter.out ? restingCharacter : null;
     const lit = focus ?? resting;
     const spot = lit === null ? null : this.eliminationFocus !== null ? new Vector3(lit.place.x, 0.2, lit.place.z) : lit.chestWorld(new Vector3());
+    // Red only ever falls on the accused; a spotlight moved elsewhere keeps its normal colour.
+    this.lighting.setSpotTint(lit !== null && lit.seat === this.voteTargetSeat ? VOTE_TARGET_SPOT : null);
     this.lighting.update(dt, now, spot, reduced);
 
     this.autoCameraStep(dt, now, reduced);

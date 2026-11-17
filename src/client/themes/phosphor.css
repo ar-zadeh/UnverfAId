@@ -1,0 +1,255 @@
+/* Phosphor: an old green terminal, like the machines along the walls of the room. One green on near
+   black, a monospaced face with a faint glow, square boxes and bracketed corners. The 3D room is untouched. */
+
+/* ---- Tokens and plain controls (kept at element weight so every specific state still wins) ---- */
+:root[data-ui-theme='phosphor'] {
+  --bg: #020a04;
+  --panel: rgba(3, 16, 7, 0.9);
+  --panel-border: rgba(141, 255, 95, 0.55);
+  --text: #b9f99a;
+  --muted: #6fbf52;
+  --accent: #8dff5f;
+  --danger: #ffb43d;
+  --ok: #8dff5f;
+  --info: #6fbf52;
+  --radius: 6px;
+  --ph: #8dff5f;
+  --ph-hi: #d2ffb8;
+  --ph-dim: #6fbf52;
+  --ph-faint: rgba(141, 255, 95, 0.32);
+  --ph-wash: rgba(141, 255, 95, 0.08);
+  --ph-panel: rgba(3, 16, 7, 0.9);
+  --ph-ink: #04140a;
+  --ph-amber: #ffb43d;
+  --ph-glow: 0 0 6px rgba(141, 255, 95, 0.45);
+  --ph-font: 'Share Tech Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --ph-display: 'VT323', 'Share Tech Mono', ui-monospace, monospace;
+  font-family: var(--ph-font);
+  text-shadow: var(--ph-glow);
+}
+/* The main menu keeps its original look in every theme: the start page, its dialogs, the account buttons and the access screens. */
+:root[data-ui-theme='phosphor'] :is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) {
+  --bg: #101b20;
+  --panel: rgba(22, 35, 40, 0.95);
+  --panel-border: rgba(189, 207, 196, 0.15);
+  --text: #eeeae1;
+  --muted: #a3b1b0;
+  --accent: #e6bd78;
+  --danger: #ff5a5f;
+  --ok: #4ade80;
+  --info: #60a5fa;
+  --radius: 16px;
+  font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  text-shadow: none;
+}
+:where(:root[data-ui-theme='phosphor']) {
+  & :where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *))::selection { background: #8dff5f; color: var(--ph-ink); text-shadow: none; }
+  & *:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { scrollbar-color: #3d7a2c #020a04; }
+  & button:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: rgba(141, 255, 95, 0.04); border: 1px solid rgba(141, 255, 95, 0.7); border-radius: 4px; color: var(--text); letter-spacing: 0.06em; text-transform: uppercase; }
+  & button:hover:not(:disabled):where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: rgba(141, 255, 95, 0.16); border-color: var(--ph); color: var(--ph-hi); }
+  & button.primary:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: var(--ph); border-color: var(--ph); color: var(--ph-ink); font-weight: 400; text-shadow: none; box-shadow: 0 0 14px rgba(141, 255, 95, 0.4); }
+  & button.primary:hover:not(:disabled):where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: var(--ph-hi); color: var(--ph-ink); box-shadow: 0 0 22px rgba(141, 255, 95, 0.6); }
+  & button.link:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)), & button.link:hover:not(:disabled):where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: none; border: 0; color: var(--ph); text-transform: none; letter-spacing: 0; }
+  & button.round:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { color: var(--ph); border-color: rgba(141, 255, 95, 0.7); }
+  & :is(input, select, textarea):where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: rgba(0, 0, 0, 0.5); border: 1px solid var(--ph-faint); border-radius: 3px; color: var(--ph-hi); caret-color: var(--ph); }
+  & :is(input, select, textarea):focus:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { outline: 1px solid var(--ph); outline-offset: 1px; box-shadow: 0 0 12px rgba(141, 255, 95, 0.25); }
+  & :is(button, summary, input, select, textarea):focus-visible:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { outline: 2px solid var(--ph-hi); outline-offset: 3px; }
+  & input:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *))::placeholder, & textarea:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *))::placeholder { color: #4f8f3c; }
+  & input[type='checkbox']:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)), & input[type='range']:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { accent-color: var(--ph); }
+  & select option:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: #031007; color: var(--ph-hi); }
+}
+
+:root[data-ui-theme='phosphor'] {
+  /* One terminal face everywhere; the big numbers and the title in a pixel face. */
+  & :is(h1, h2, h3, .banner, .icebreaker-question, .icebreaker-question span, .practice-welcome h2, .practice-card h2, .practice-launch p, .practice-kicker, .practice-rate, .practice-counter, .practice-chapter span, .theme-picker h2):where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { font-family: var(--ph-font); }
+  & .practice-preview li:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *))::after, & .practice-chapter[data-kind='done']:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *))::before { font-family: var(--ph-font); }
+  & :is(#timer, #turn-clock, .code):where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { font-family: var(--ph-display); letter-spacing: 0.06em; }
+  & :is(h1, h2, h3):where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { font-weight: 400; letter-spacing: 0.04em; text-transform: uppercase; }
+  & .eyebrow:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)), & .section-label:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { color: var(--ph); font-weight: 400; letter-spacing: 0.16em; }
+  & .muted:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { color: var(--ph-dim); }
+  & .error:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { color: var(--ph-amber); }
+  & .code:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { color: var(--ph-hi); font-size: 1.25em; }
+  & .pill:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: var(--ph-wash); border: 1px solid var(--ph-faint); border-radius: 3px; text-transform: uppercase; letter-spacing: 0.08em; }
+  & .card:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: rgba(2, 12, 5, 0.96); border-radius: 6px; box-shadow: 0 0 0 1px #000, 0 24px 80px #000c, inset 0 0 40px rgba(141, 255, 95, 0.05); }
+  & .panel:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: var(--ph-panel); border-radius: 6px; box-shadow: inset 0 0 22px rgba(141, 255, 95, 0.06), 0 0 18px rgba(0, 0, 0, 0.6); }
+  & .overlay:where(:not(:is(#landing, .room-dialog, .account-controls, .access-gate, .access-review) *)) { background: rgba(0, 6, 2, 0.7); }
+
+  /* Lobby */
+  & #lobby { background: radial-gradient(ellipse at 50% -20%, #8dff5f14, transparent 60%), #020a04; }
+  & .table-invite { border: 1px solid var(--ph); background: var(--ph-wash); border-radius: 4px; }
+  & .players li { background: var(--ph-wash); border-color: var(--ph-faint); border-radius: 3px; }
+  & .players li::before { background: var(--ph); box-shadow: 0 0 6px var(--ph); }
+  & .config { background: rgba(0, 0, 0, 0.35); border: 1px dashed var(--ph-faint); border-radius: 4px; }
+  & :is(.advanced-config, .ai-model-mix) summary { color: var(--text); }
+  & .rules, & .rules summary { color: var(--text); }
+
+  /* ---- In game: a monitor frame around the room ---- */
+  & #hud::before { content: ''; position: absolute; inset: 6px; border: 1px solid rgba(141, 255, 95, 0.2); border-radius: 12px; box-shadow: inset 0 0 70px rgba(141, 255, 95, 0.05); pointer-events: none; }
+  & #hud::after {
+    content: '';
+    position: absolute;
+    inset: 3px;
+    pointer-events: none;
+    opacity: 0.8;
+    background:
+      linear-gradient(var(--ph), var(--ph)) left top / 22px 2px no-repeat,
+      linear-gradient(var(--ph), var(--ph)) left top / 2px 22px no-repeat,
+      linear-gradient(var(--ph), var(--ph)) right top / 22px 2px no-repeat,
+      linear-gradient(var(--ph), var(--ph)) right top / 2px 22px no-repeat,
+      linear-gradient(var(--ph), var(--ph)) left bottom / 22px 2px no-repeat,
+      linear-gradient(var(--ph), var(--ph)) left bottom / 2px 22px no-repeat,
+      linear-gradient(var(--ph), var(--ph)) right bottom / 22px 2px no-repeat,
+      linear-gradient(var(--ph), var(--ph)) right bottom / 2px 22px no-repeat;
+  }
+  & #topbar { background: rgba(2, 12, 5, 0.86); border: 1px solid var(--ph); border-radius: 6px; box-shadow: inset 0 0 22px rgba(141, 255, 95, 0.07), 0 0 0 3px #020a04cc; }
+  & .hud-mark { filter: grayscale(1) sepia(1) hue-rotate(60deg) saturate(4) brightness(1.1); }
+  & #phase { padding: 4px 12px; border: 1px solid var(--ph); border-radius: 3px; background: var(--ph-wash); color: var(--ph-hi); letter-spacing: 0.1em; text-transform: uppercase; }
+  & #timer { color: var(--ph-hi); font-size: 1.9rem; line-height: 1; }
+  & #timer.urgent { color: var(--ph-amber); text-shadow: 0 0 8px rgba(255, 180, 61, 0.6); }
+  & .toggle { color: var(--ph-dim); text-transform: uppercase; letter-spacing: 0.06em; }
+  & .table-code-button > span { color: var(--ph-dim); }
+
+  & #turn-banner { padding: 8px 20px; border: 1px solid var(--ph); border-radius: 4px; background: rgba(2, 12, 5, 0.92); box-shadow: 0 0 0 3px #020a04cc, 0 0 24px rgba(141, 255, 95, 0.18); font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; }
+  & #turn-banner .typing-dots, & #turn-clock { color: var(--ph-hi); }
+  & #turn-clock { font-size: 1.5em; line-height: 1; }
+  & #turn-banner[data-state='mine'] { background: var(--ph); border-color: var(--ph-hi); color: var(--ph-ink); text-shadow: none; box-shadow: 0 0 30px rgba(141, 255, 95, 0.55); }
+  & #turn-banner[data-state='mine'] #turn-clock { color: var(--ph-ink); }
+  & #turn-banner[data-state='mine'] #turn-wait { color: #0d3a17; border-left-color: #0d3a1766; }
+  & #turn-banner[data-state='challenge'] { border-color: var(--ph-amber); }
+  & #turn-wait { border-left-color: var(--ph-faint); color: var(--ph-dim); }
+
+  & #role-card h3 { text-transform: none; letter-spacing: 0.02em; }
+  & #role-card .you-name { color: var(--ph-hi); }
+  & #role-card .you-chip { border-radius: 2px; background: var(--ph); color: var(--ph-ink); text-shadow: none; }
+  & #role-card .role { border-top: 1px dashed var(--ph-faint); letter-spacing: 0.08em; text-transform: uppercase; }
+  & #role-card .role.hunter { color: var(--ph-hi); }
+  & #role-card .role.infiltrator { color: var(--ph-amber); text-shadow: 0 0 6px rgba(255, 180, 61, 0.45); }
+  & #role-card p, & #action .hint { color: var(--text); }
+  & #action .hint b { color: var(--ph-hi); }
+  & #action .selected { border-top: 1px dashed var(--ph-faint); }
+  & .swatch.big { border-color: var(--ph); }
+  & .vote-answer button { color: var(--ph-dim); }
+  & .vote-answer button.chosen:not([data-hand='up']), & #action .challenge-grant button.chosen:not([data-grant='keep']) { background: rgba(141, 255, 95, 0.2); border-color: var(--ph); color: var(--ph-hi); }
+  & .order-button.suggest { background: var(--ph-wash); border-color: var(--ph); color: var(--ph-hi); }
+  & .order-button.suggest:hover:not(:disabled) { background: rgba(141, 255, 95, 0.18); }
+  & :is(.order-button.erase, .order-button.immune, .vote-answer button[data-hand='up'].chosen, #action .challenge-raise button.chosen) { text-shadow: none; }
+
+  & #compose { padding: 12px 14px; }
+  & #compose textarea { background: rgba(0, 0, 0, 0.55); }
+  & #compose.my-turn, & #compose.edited { border-color: var(--ph-hi); box-shadow: 0 0 0 1px var(--ph), 0 0 30px rgba(141, 255, 95, 0.4); }
+  & #compose.sent { border-color: var(--ph); box-shadow: 0 0 0 1px var(--ph), 0 0 16px rgba(141, 255, 95, 0.25); }
+  & #compose .auto-send { text-transform: none; letter-spacing: 0; }
+  & .icebreaker-question span { color: var(--ph); }
+
+  & .banner { background: rgba(2, 12, 5, 0.94); border: 1px solid var(--ph); border-radius: 4px; color: var(--ph-hi); font-size: 1.2rem; letter-spacing: 0.04em; box-shadow: 0 0 0 4px #020a04cc, 0 0 40px rgba(141, 255, 95, 0.2); }
+  & .banner::before { content: '> '; color: var(--ph); }
+  & .banner.death { border-color: var(--ph-amber); color: #ffd58f; }
+  & .toast { background: var(--ph-panel); border-radius: 4px; }
+  & .toast.warn, & .toast.error { border-left-color: var(--ph-amber); }
+  & .caption { background: rgba(2, 12, 5, 0.9); border: 1px solid var(--ph-faint); border-radius: 4px; color: var(--ph-hi); }
+  & .caption b { color: var(--ph); }
+  & .coach-card, & .coach-card::before { background: #031007; border-color: var(--ph); }
+  & .reveal-table .ai { color: var(--ph-amber); }
+  & .reveal-table .human { color: var(--ph-hi); }
+  & .reveal-table td, & .reveal-table th { border-bottom: 1px dashed var(--ph-faint); }
+
+  /* ---- Labels in the room ---- */
+  & .tag { padding: 2px 9px; background: rgba(2, 12, 5, 0.86); border: 1px solid rgba(141, 255, 95, 0.75); border-radius: 3px; color: var(--ph-hi); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+  & .tag.me { border-color: var(--ph-hi); box-shadow: 0 0 0 1px var(--ph), 0 0 16px rgba(141, 255, 95, 0.5); }
+  & .tag .you { border-radius: 2px; background: var(--ph); color: var(--ph-ink); text-shadow: none; }
+  & .tag.typing { background: var(--ph); border-color: var(--ph-hi); color: var(--ph-ink); text-shadow: none; box-shadow: 0 0 0 3px rgba(141, 255, 95, 0.25), 0 0 22px rgba(141, 255, 95, 0.6); }
+  & .tag.typing .you { background: var(--ph-ink); color: var(--ph); }
+  & .tag.typing .swatch { box-shadow: 0 0 0 1.5px var(--ph-ink); }
+  & .bubble { padding: 8px 12px; background: rgba(2, 12, 5, 0.94); border: 1px solid var(--ph); border-radius: 4px; color: var(--ph-hi); font-size: 14px; line-height: 1.4; box-shadow: 0 0 0 3px #020a04b3, 0 0 22px rgba(141, 255, 95, 0.2); }
+  & .bubble::after { border-top-color: var(--ph); }
+  & .bubble.pass { background: rgba(2, 12, 5, 0.9); border-color: var(--ph-faint); color: var(--ph-dim); }
+  & .bubble.pass::after { border-top-color: var(--ph-faint); }
+  & .bubble.blocked { background: #1a1204; border-color: var(--ph-amber); color: #ffd58f; text-shadow: 0 0 6px rgba(255, 180, 61, 0.4); }
+  & .bubble.blocked::after { border-top-color: var(--ph-amber); }
+  & .bubble.typing { background: var(--ph); border-color: var(--ph-hi); color: var(--ph-ink); text-shadow: none; }
+  & .bubble.typing::after { border-top-color: var(--ph); }
+  & .bubble-tag { color: var(--ph); }
+  & .bubble.blocked .bubble-tag { color: var(--ph-amber); }
+  & .badge { border-radius: 3px; background: var(--ph); color: var(--ph-ink); text-shadow: none; letter-spacing: 0.04em; }
+  & .badge.thumbs-up { background: var(--ph); color: var(--ph-ink); }
+  & .badge.thumbs-down { background: var(--ph-amber); color: #1a1204; }
+
+  /* ---- Guided practice ---- */
+  & .practice-guide { --gold: #8dff5f; --gold-hi: #d2ffb8; --gold-deep: #3d9a2a; --ink: #031007; }
+  & .practice-welcome { color: var(--text); background: #031007; border: 1px solid var(--ph); border-radius: 6px; box-shadow: 0 0 0 4px #020a04, 0 0 0 5px var(--ph-faint), 0 32px 120px #000e, inset 0 0 60px rgba(141, 255, 95, 0.06); }
+  & .practice-welcome-art { filter: brightness(0.8) sepia(0.4) hue-rotate(55deg) saturate(1.25); }
+  & .practice-welcome-art::before { background: linear-gradient(180deg, #03100766 0%, #03100700 28%, #03100700 52%, #031007e8 92%, #031007 100%), linear-gradient(90deg, #031007b3 0%, #03100740 46%, #03100700 70%); }
+  & .practice-kicker { color: var(--ph-dim); }
+  & .practice-welcome h2 { color: var(--ph-hi); font-size: 2.1rem; }
+  & .practice-period { color: var(--ph); }
+  & #practice-welcome-description, & .practice-preview-text { color: var(--text); }
+  & .practice-preview li { border: 1px solid var(--ph-faint); border-radius: 4px; background: var(--ph-wash); }
+  & .practice-preview li::after { color: var(--ph-dim); }
+  & .practice-preview-icon { border-radius: 4px; background: var(--ph-wash); box-shadow: inset 0 0 0 1px var(--ph-faint); }
+  & .practice-preview b, & .practice-expectation b { color: var(--ph-hi); }
+  & .practice-welcome-inner > .practice-expectation { background: var(--ph-wash); border-radius: 4px; }
+  & .practice-welcome-actions button, & .practice-nav button, & .practice-guide .practice-finish, & .practice-guide .practice-launch button { border-radius: 4px; }
+  & .practice-guide .practice-welcome-actions .primary { box-shadow: 0 0 22px rgba(141, 255, 95, 0.4); }
+  & .practice-guide .practice-jump-list button { border-color: var(--ph-faint); border-radius: 3px; background: var(--ph-wash); color: var(--text); }
+  & .practice-guide .practice-jump-list button:hover { background: rgba(141, 255, 95, 0.16); border-color: var(--ph); color: var(--ph-hi); }
+  & .practice-guide .practice-welcome-actions [data-practice-restart] { border-color: var(--ph-faint); color: var(--ph); }
+  & .practice-welcome-inner > .practice-welcome-live, & .practice-live { color: var(--ph-hi); }
+  & .practice-live { background: var(--ph-wash); border-radius: 3px; }
+  & .practice-spotlight { border-radius: 4px; }
+  & .practice-spotlight::after { box-shadow: 0 0 24px 4px rgba(141, 255, 95, 0.4), inset 0 0 18px rgba(141, 255, 95, 0.15); }
+  & .practice-hotspot { border-radius: 4px; }
+  & .practice-hotspot::before, & .practice-hotspot::after { border-color: var(--ph-hi); box-shadow: 0 0 14px rgba(141, 255, 95, 0.7); }
+  & .practice-card { color: var(--text); background: rgba(3, 16, 7, 0.97); border: 1px solid var(--ph); border-radius: 6px; box-shadow: 0 0 0 3px #020a04, 0 24px 64px #000d, inset 0 0 40px rgba(141, 255, 95, 0.06); }
+  & .practice-card::after { background: linear-gradient(90deg, transparent, var(--ph-hi), transparent); }
+  & .practice-card::before { background: rgba(3, 16, 7, 0.97); border-color: var(--ph); }
+  & .practice-guide .practice-voice { border-color: var(--ph-faint); border-radius: 3px; background: var(--ph-wash); color: var(--ph-hi); }
+  & .practice-guide .practice-voice:hover { background: rgba(141, 255, 95, 0.18); }
+  & .practice-guide :is(.practice-rate, .practice-x) { border-color: var(--ph-faint); border-radius: 3px; color: var(--text); }
+  & .practice-progress > span { border-radius: 0; background: rgba(141, 255, 95, 0.12); }
+  & .practice-progress > span.current { box-shadow: 0 0 10px rgba(141, 255, 95, 0.5); }
+  & .practice-counter, & .practice-chapter { color: var(--ph-dim); }
+  & .practice-chapter span { border-radius: 2px; background: var(--ph); color: var(--ph-ink); text-shadow: none; }
+  & .practice-card h2 { color: var(--ph-hi); font-size: 1.3rem; }
+  & .practice-body { color: var(--text); }
+  & .practice-body > :first-child { color: var(--ph-hi); }
+  & .practice-body b { color: #fff; text-shadow: 0 0 8px rgba(141, 255, 95, 0.8); }
+  & .practice-body li::before { transform: none; }
+  & .practice-task { border: 1px solid var(--ph); border-radius: 4px; background: linear-gradient(120deg, rgba(141, 255, 95, 0.16), rgba(141, 255, 95, 0.03) 75%); animation-name: phosphor-call; }
+  & .practice-task-icon { border-radius: 4px; background: var(--ph); color: var(--ph-ink); box-shadow: 0 0 16px rgba(141, 255, 95, 0.5); }
+  & .practice-task-label { color: var(--ph); }
+  & .practice-task-text { color: var(--ph-hi); }
+  & .practice-clock[data-state='running'] { color: var(--ph-hi); }
+  & .practice-guide .practice-nav [data-practice-next]:disabled { border-color: var(--ph-faint); color: #4f8f3c; }
+  & .practice-card.can-continue [data-practice-next]:not(:disabled) { box-shadow: 0 0 24px rgba(141, 255, 95, 0.45); }
+  & .practice-guide .practice-finish:not(.primary) { border-color: var(--ph-faint); color: var(--ph); }
+  & .practice-launch { border: 1px dashed var(--ph-faint); border-radius: 4px; background: var(--ph-wash); }
+  & .practice-launch p { color: var(--ph-hi); }
+  & .practice-choice b { color: var(--ph-hi); }
+
+  /* ---- React at the table and the role sheet (build/15) ---- */
+  & .bubble-actions { border-top-color: var(--ph-faint); }
+  & #scene .bubble-actions button { border-color: transparent; border-radius: 3px; background: none; color: var(--ph); font-family: var(--ph-font); font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; }
+  & #scene .bubble-actions button:hover { border-color: var(--ph-faint); background: var(--ph-wash); color: var(--ph-hi); }
+  & #scene .bubble-actions button[aria-pressed='true'] { border-color: var(--ph); background: var(--ph); color: var(--ph-ink); box-shadow: 0 0 12px rgba(141, 255, 95, 0.4); }
+  & #scene .bubble.typing .bubble-challenge { border-color: transparent; background: var(--ph-ink); color: var(--ph-hi); }
+  & #scene .bubble.typing .bubble-challenge:hover { border-color: transparent; background: #000; color: var(--ph-hi); }
+  & #scene .bubble.typing .bubble-challenge[aria-pressed='true'] { border-color: var(--ph-ink); background: #eaffdf; color: var(--ph-ink); box-shadow: none; }
+  & #scene .grant-pop { border-radius: 4px; background: rgba(2, 12, 5, 0.95); font-family: var(--ph-font); }
+  & #scene .grant-pop button { border-radius: 3px; color: var(--ph-ink); font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; }
+  & #scene .grant-pop.chosen button { color: var(--ph); }
+  & #role-card .rs-block { border-top: 1px solid var(--ph-faint); }
+  & #role-card .rs-block h4 { color: var(--ph); font-family: var(--ph-font); font-weight: 400; letter-spacing: 0.12em; }
+  & #role-card .rs-kind { font-family: var(--ph-font); font-weight: 400; }
+  & #role-card .rs-kind.hunter { color: var(--ph-hi); }
+  & #role-card .rs-kind.infiltrator { color: var(--ph-amber); text-shadow: 0 0 6px rgba(255, 180, 61, 0.45); }
+
+  /* ---- The look picker in this look ---- */
+  & .theme-picker { background: #031007; border: 1px solid var(--ph); border-radius: 6px; box-shadow: 0 0 0 4px #020a04, 0 0 0 5px var(--ph-faint), 0 32px 120px #000e; }
+  & .theme-picker h2 { color: var(--ph-hi); font-size: 1.8rem; }
+  & .theme-option { border-radius: 6px; border-color: var(--ph-faint); }
+  & .theme-option-text b { text-transform: uppercase; letter-spacing: 0.08em; }
+  & .theme-option-text b::after { text-shadow: none; }
+  & #practice-title { color: var(--ph-hi); font-family: var(--ph-font); font-size: 1.3rem; font-weight: 400; letter-spacing: 0.04em; text-transform: uppercase; }
+}
+@keyframes phosphor-call { 0%, 100% { box-shadow: 0 0 0 0 #8dff5f00; } 50% { box-shadow: 0 0 0 4px #8dff5f1f, 0 0 24px #8dff5f40; } }
+@keyframes phosphor-blink { 50% { opacity: 0; } }

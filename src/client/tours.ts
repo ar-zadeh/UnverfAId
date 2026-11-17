@@ -36,7 +36,13 @@ export class TourGuide implements HudGuide {
     private readonly coach: Coach,
     private readonly current: () => GuideState | null,
     private readonly rectOf: (seat: number) => Rect | null,
+    /** Table mode (build/15): the thumbs and challenge controls sit on the characters. */
+    private readonly atTable?: () => boolean,
   ) {}
+
+  private tableMode(): boolean {
+    return this.atTable?.() === true;
+  }
 
   private character(seat: number | null | undefined): (() => Rect | null) | null {
     if (seat === null || seat === undefined) return null;
@@ -60,7 +66,7 @@ export class TourGuide implements HudGuide {
         {
           target: '#role-card',
           title: 'Your role card',
-          html: 'It stays here for the whole game: who you are, what you look like, your role and your team. <b>Find me</b> swings the camera back to your character whenever you lose it.',
+          html: 'Your role sits here: its sign, its name and your codename. Hover it to read who you are, what you look like and your team, or click it to keep that open. <b>Find me</b> swings the camera back to your character whenever you lose it, and <b>Show my card</b> brings your role card back.',
         },
         {
           target: this.character(priv.yourSeat),
@@ -81,10 +87,11 @@ export class TourGuide implements HudGuide {
     if (challenge === null || !canPlay(pub, priv)) return;
     const holderSeat = challenge.holderSeat;
     const holder = this.name(pub, holderSeat);
-    const html =
-      holderSeat === priv.yourSeat
-        ? 'Your message is out, and anyone who wants to answer it right now can raise a hand. The hands go up together when the clock runs out; then you <b>give the floor</b> to one of them or <b>keep it</b>, in front of everyone. Refusing someone you just accused can look like you are afraid of the answer.'
-        : `${holder}'s message is out. To answer it right now, out of turn, press <b>Raise hand</b> here (or <b>C</b>). The hands go up together when the clock runs out, then ${holder} gives the floor to one of them or keeps it. The one chosen gets ${pub.config.challengeSeconds} seconds. You get <b>one challenge a day</b>, and the next speaker cannot challenge, since their turn is coming anyway.`;
+    const atTable = this.tableMode();
+    const mine = holderSeat === priv.yourSeat;
+    const html = mine
+      ? `Your message is out, and anyone who wants to answer it right now can raise a hand. The hands go up together when the clock runs out; then you <b>give the floor</b> to one of them${atTable ? ' with the button over their head' : ''} or <b>keep it</b>, in front of everyone. Refusing someone you just accused can look like you are afraid of the answer.`
+      : `${holder}'s message is out. To answer it right now, out of turn, ${atTable ? 'press <b>✋ Challenge</b> under the message' : 'press <b>Raise hand</b> here'} (or <b>C</b>). The hands go up together when the clock runs out, then ${holder} gives the floor to one of them or keeps it. The one chosen gets ${pub.config.challengeSeconds} seconds. You get <b>one challenge a day</b>, and the next speaker cannot challenge, since their turn is coming anyway.`;
     this.coach.run({
       id: 'challenge',
       once: true,
@@ -92,7 +99,7 @@ export class TourGuide implements HudGuide {
         const state = this.current();
         return state !== null && state.pub.challenge?.stage === 'call';
       },
-      steps: [{ target: '#action', title: 'Challenge', html }],
+      steps: [{ target: atTable && !mine ? '.bubble-challenge:not([hidden])' : '#action', title: 'Challenge', html }],
     });
   }
 
@@ -124,7 +131,7 @@ export class TourGuide implements HudGuide {
             {
               target: '#narration:not([hidden])',
               title: 'The Narrator speaks',
-              html: 'The result of every blackout and every verdict is announced here. Eliminated roles stay hidden until game over. A morning majority can request the remaining team counts, up to twice per game.',
+              html: `The result of every blackout and every verdict is announced here. Eliminated roles stay hidden until game over.${pub.config.statusReports ? ' A morning majority can request the remaining team counts, up to twice per game.' : ''}`,
             },
           ],
         };
@@ -168,11 +175,17 @@ export class TourGuide implements HudGuide {
             title: 'How to speak',
             html: 'Type here <b>any time</b>. On <b>your turn</b> the edges of the screen turn red and this box glows gold; that is the only time <b>Send</b> works. The table sees your message <b>when your turn ends</b>, not when you press Send, and until then you can edit it and send again. Tick <b>Send what I typed when time runs out</b> to have the box go out by itself. Punctuation disappears as you type; only dots stay.',
           },
-          {
-            target: '#action .btns',
-            title: 'Thumbs up and thumbs down',
-            html: 'React silently to whoever is speaking with a thumbs up or thumbs down. Public reactions appear together after a short interval and stay up until the next message appears. Watch who agrees and who disagrees.',
-          },
+          this.tableMode()
+            ? {
+                target: '.bubble-actions:not([hidden])',
+                title: 'Thumbs up and thumbs down',
+                html: 'React silently to the latest message with the thumbs under it. Public reactions appear together after a short interval and stay up until the next message appears. Watch who agrees and who disagrees. You can move the thumbs to the action panel in Settings.',
+              }
+            : {
+                target: '#action .btns',
+                title: 'Thumbs up and thumbs down',
+                html: 'React silently to whoever is speaking with a thumbs up or thumbs down. Public reactions appear together after a short interval and stay up until the next message appears. Watch who agrees and who disagrees.',
+              },
           {
             target: '#help',
             title: 'Lost?',
@@ -268,19 +281,20 @@ export class TourGuide implements HudGuide {
       const mm = priv.isMastermind;
       const mmName = priv.blackoutMastermindSeat !== null ? this.name(pub, priv.blackoutMastermindSeat) : 'The Mastermind';
       const rounds = blackoutRoundCount(pub.config);
+      const tryIt = target === undefined ? '' : `Try it on <b>${this.name(pub, target)}</b> or anyone else. `;
       const steps: CoachStep[] = [
         {
           target: this.character(target),
           title: mm ? 'How to erase' : 'How to suggest',
           html: mm
-            ? `You are the <b>Mastermind</b>: only you can erase. Click an AI, or their name in the panel, then press the red <b>Erase</b> button. Try it on <b>${this.name(pub, target)}</b> or anyone else. A red ring marks your selection; <b>Cancel erase</b> takes it back.`
-            : `<b>${mmName}</b> is the Mastermind and makes the call. Click an AI, or their name in the panel, then press <b>Suggest</b>. Try it on <b>${this.name(pub, target)}</b> or anyone else. A red ring marks your suggestion; <b>Withdraw suggestion</b> takes it back.`,
+            ? `You are the <b>Mastermind</b>: only you can erase. Click an AI, or their name in the panel, then press the red <b>Erase</b> button. ${tryIt}A red ring marks your selection; <b>Cancel erase</b> takes it back.`
+            : `<b>${mmName}</b> is the Mastermind and makes the call. Click an AI, or their name in the panel, then press <b>Suggest</b>. ${tryIt}A red ring marks your suggestion; <b>Withdraw suggestion</b> takes it back.`,
           doneWhen: hasTarget,
         },
         {
           target: '#action',
           title: 'How to talk during a blackout',
-          html: 'The humans never speak in the dark. <b>Erase</b>/<b>Suggest</b> is your only signal. Any partner\'s pick appears in this panel with their name, and the AI see nothing.',
+          html: `The humans never speak in the dark. <b>${mm ? 'Erase' : 'Suggest'}</b> is your only signal. Any partner\'s pick appears in this panel with their name, and the AI see nothing.`,
         },
         partners.length > 0
           ? {

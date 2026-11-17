@@ -31,6 +31,8 @@ export interface ComposeHandlers {
   onSend(text: string): void;
   onDraft(text: string): void;
   onAutoSend(on: boolean): void;
+  /** True while the guided practice game is paused on a lesson card (build/12). */
+  practicePaused?(): boolean;
 }
 
 export class Compose {
@@ -42,6 +44,7 @@ export class Compose {
   private lastDraft = '';
   private draftTimer: unknown = null;
   private connected = true;
+  private atTable = false;
 
   constructor(
     private readonly el: ComposeElements,
@@ -100,7 +103,7 @@ export class Compose {
     const box = this.el.box;
     const value = box.value;
     const caret = box.selectionStart ?? value.length;
-    const stripped = Array.from(stripPunctuation(value)).slice(0, this.max()).join('');
+    const stripped = stripPunctuation(value).slice(0, this.max());
     if (stripped !== value) {
       const position = Math.min(stripped.length, stripPunctuation(value.slice(0, caret)).length);
       box.value = stripped;
@@ -108,6 +111,11 @@ export class Compose {
     }
     this.scheduleDraft();
     this.render();
+  }
+
+  /** Table mode (build/15): the ice breaker question stays out of the compose box. Applies on the next snapshot. */
+  setAtTable(on: boolean): void {
+    this.atTable = on;
   }
 
   /** Called on every snapshot. */
@@ -120,7 +128,8 @@ export class Compose {
       const label = this.el.question.ownerDocument.createElement('span');
       label.textContent = 'Ice breaker';
       this.el.question.append(label, this.el.question.ownerDocument.createTextNode(question));
-      this.el.question.hidden = false;
+      // In table mode the question is the card in the middle, then the panel's copy (build/15 section 3.1).
+      this.el.question.hidden = this.atTable;
       this.el.box.placeholder = ICEBREAKER_PLACEHOLDER;
     } else {
       this.el.question.hidden = true;
@@ -196,26 +205,26 @@ export class Compose {
     const priv = this.priv;
     const typed = this.typed();
     const max = this.max();
-    setText(this.el.count, `${Array.from(typed).length}/${max}`);
+    setText(this.el.count, `${this.el.box.value.length}/${max}`);
     if (pub === null || priv === null) {
       this.el.send.disabled = true;
       return;
     }
     const open = this.isOpen();
-    const box = this.el.box;
-    box.classList.remove('my-turn', 'sent', 'edited');
+    const panel = this.el.panel;
+    panel.classList.remove('my-turn', 'sent', 'edited');
     let label = 'Send';
     let enabled = false;
     if (open) {
       const sentText = priv.submitted ? priv.sentText : null;
       if (sentText === null) {
-        box.classList.add('my-turn');
+        panel.classList.add('my-turn');
         enabled = typed !== '';
       } else if (typed === sentText) {
-        box.classList.add('sent');
+        panel.classList.add('sent');
         label = 'Sent';
       } else {
-        box.classList.add('edited');
+        panel.classList.add('edited');
         label = 'Update';
         enabled = typed !== '';
       }
@@ -224,9 +233,12 @@ export class Compose {
     this.el.send.disabled = !enabled;
     this.el.panel.classList.toggle('open-turn', open);
     const seconds = pub.turnEndsAt !== null ? this.clock.secondsUntil(pub.turnEndsAt) : 0;
-    setText(this.el.status, this.connected
-      ? composeStatus(pub, priv, { open, seconds, typed, autoSend: this.el.autoSend.checked })
-      : 'Connection lost. Keep drafting; send after reconnecting.');
+    let status: string;
+    if (!this.connected) status = 'Connection lost. Keep drafting; send after reconnecting.';
+    else if (open && this.handlers.practicePaused?.() === true) {
+      status = priv.submitted ? 'Saved. You can update it before resuming the tutorial.' : 'Practice is paused. Take your time to type and send.';
+    } else status = composeStatus(pub, priv, { open, seconds, typed, autoSend: this.el.autoSend.checked });
+    setText(this.el.status, status);
   }
 
   /** Empties the box and resets the turn tracking (a game reset). */

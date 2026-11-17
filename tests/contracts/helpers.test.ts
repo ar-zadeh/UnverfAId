@@ -252,7 +252,7 @@ describe('CON-HELP-07: describeLook uses the marker word for all 16 marker colou
   for (const [hex, word] of MARKERS) {
     it(`${hex} reads as "${word}"`, () => {
       expect(describeLook({ color: hex, skin: '#f1c27d' })).toBe(
-        `the player with a ${word} name marker`,
+        `the player with ${/^[aeiou]/.test(word) ? 'an' : 'a'} ${word} name marker`,
       );
     });
   }

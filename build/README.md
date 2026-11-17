@@ -63,6 +63,9 @@ whole folder to every Kiro session.
 | [Narrator](06-narrator-screening-and-icebreaker.md) | Screening, announcements, questions, fallbacks |
 | [Client](07-client-app-and-hud.md) | Screens, controls, onboarding, preferences, audio |
 | [Scene](08-3d-scene-and-assets.md) | Art direction, camera, lighting, animation, asset sourcing |
+| [Interface themes](13-interface-themes-and-role-chip.md) | The Lamplight, Crimson and Phosphor looks, the first-visit look picker, and the shrinking role chip |
+| [Role cards and speaking order](14-role-cards-and-speaking-order.md) | The illustrated role cards at the deal and in the role chip, an AI opening every day when the humans are in disguise, and the lobby's Main menu button |
+| [React at the table and the role sheet](15-react-at-the-table-and-role-sheet.md) | The "React at the table" setting (thumbs under messages, the ice breaker card that shrinks into the panel, challenges on the characters), the shorter role sheet that never names partners, the empty intro panel and the "Pretend to be an AI" notice |
 | [Hosting](09-accounts-hosting-and-deployment.md) | Accounts, sockets, capacity, environment, deployment |
 | [Verification](10-test-suite.md) | Tests to implement and acceptance evidence |
 | [Assets](assets/README.md) | The finished models, textures, sounds and images, reference art, and the scripts that made them |

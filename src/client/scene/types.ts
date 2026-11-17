@@ -22,6 +22,16 @@ export interface AccusationLine {
   to: number;
 }
 
+/**
+ * The challenge controls on the characters in table mode (build/15 section 4). `offer` is your ✋ Challenge
+ * button, on the typing bubble or under the message of `seat`; `grant` is a Give the floor pop-up over each
+ * raised hand, for the player who holds the floor.
+ */
+export interface TableChallenge {
+  offer: { seat: number; raised: boolean } | null;
+  grant: { seats: readonly number[]; chosen: number | 'keep' | null } | null;
+}
+
 export interface SceneView {
   /** Builds characters once per deal and marks the dead. `eliminations` start live effects only. */
   setPlayers(players: readonly PublicPlayer[], yourSeat: number | null, eliminations: readonly Elimination[], side: InfiltratorSide): void;
@@ -41,6 +51,8 @@ export interface SceneView {
   clearReactions(before?: number): void;
   showBadge(seat: number, text: string, ms: number, style?: BadgeStyle): void;
   setHands(seats: readonly number[]): void;
+  /** Final vote: red spotlight on `target`, a plain light on each voter; null puts them out (build/08 section 14). */
+  setVoteLights(target: number | null, voters: Iterable<number>): void;
   setAccusationLines(lines: readonly AccusationLine[]): void;
   /** Final role tags at game over only. */
   setRoleTags(tags: ReadonlyMap<number, string>): void;
@@ -55,6 +67,15 @@ export interface SceneView {
   screenRectOf(seat: number): Rect | null;
   /** Stops transient effects before a reconnect snapshot, keeping the seating in place. */
   cancelEffects(): void;
+  /**
+   * Table mode (build/15): true when the view draws thumbs and challenge controls on the characters. The 3D
+   * scene does; the flat fallback does not, so the action panel keeps them there.
+   */
+  readonly supportsTableActions: boolean;
+  /** Thumbs under the message on display (never under your own). */
+  setBubbleReactions(on: boolean): void;
+  /** The ✋ Challenge button and the Give the floor pop-ups. */
+  setTableChallenge(state: TableChallenge): void;
   /** Removes every character (a reset). */
   clear(): void;
   /** Permanent teardown: releases listeners, labels, and every rendering resource. */

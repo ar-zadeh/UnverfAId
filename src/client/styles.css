@@ -1,5 +1,13 @@
 /* Stylesheet entry (build/07 section 13). Order matters: later files override earlier ones at equal
-   specificity. Vite bundles all three into one CSS file. */
+   specificity. base.css, theme.css and menu.css are the reference game's stylesheets, unchanged; extras.css and
+   extras-onboarding.css hold the rules for the few elements that only this build has. The three files under
+   themes/ come last: the look picker and the Crimson and Phosphor looks (build/13 section 5). Vite bundles
+   them all into one CSS file. */
 @import './base.css';
 @import './theme.css';
 @import './menu.css';
+@import './extras.css';
+@import './extras-onboarding.css';
+@import './themes/picker.css';
+@import './themes/crimson.css';
+@import './themes/phosphor.css';

@@ -4,7 +4,8 @@
 
 import type { GameAudio, TestSoundResult } from './audio.js';
 import { byId, isHtmlElement } from './dom.js';
-import type { PreferenceStore } from './preferences.js';
+import { isUiTheme, type PreferenceStore } from './preferences.js';
+import { currentUiTheme } from './uiTheme.js';
 
 export interface MenuHandlers {
   onCreate(): void;
@@ -12,9 +13,19 @@ export interface MenuHandlers {
   onHelp(): void;
   /** The settings dialog closed (any way). */
   onSettingsClosed(): void;
+  /** "Compare them side by side": opens the look picker over Settings (build/13 section 4.3). */
+  onCompareThemes(): void;
 }
 
 export type EntryKind = 'create' | 'join';
+
+export interface MenuOptions {
+  /** False on a device without a graphics card: the CRT row shows as off and cannot be turned on (D-12). */
+  crtAvailable?: boolean;
+}
+
+/** The CRT row's note on a device without a graphics card. */
+export const CRT_UNAVAILABLE_TEXT = 'Off on this device: there is no graphics card, and the effect would slow the picture down.';
 
 const TEST_STATUS: Readonly<Record<TestSoundResult, string>> = Object.freeze({
   played: '',
@@ -46,13 +57,16 @@ export class MainMenu {
   private frame: number | null = null;
   private pending: { x: number; y: number } | null = null;
   private testGeneration = 0;
+  private readonly crtAvailable: boolean;
 
   constructor(
     private readonly doc: Document,
     private readonly prefs: PreferenceStore,
     private readonly audio: GameAudio,
     private readonly handlers: MenuHandlers,
+    options: MenuOptions = {},
   ) {
+    this.crtAvailable = options.crtAvailable ?? true;
     this.landing = byId(doc, 'landing');
     this.entry = byId<HTMLDialogElement>(doc, 'entry-dialog');
     this.settings = byId<HTMLDialogElement>(doc, 'settings-dialog');
@@ -107,7 +121,24 @@ export class MainMenu {
     const motion = byId<HTMLInputElement>(doc, 'settings-motion');
     motion.addEventListener('change', () => prefs.save({ reducedMotion: motion.checked }));
     const crt = byId<HTMLInputElement>(doc, 'settings-crt');
-    crt.addEventListener('change', () => prefs.save({ crt: crt.checked }));
+    crt.addEventListener('change', () => {
+      if (this.crtAvailable) prefs.save({ crt: crt.checked });
+    });
+    if (!this.crtAvailable) {
+      // The saved setting is kept, so the same storage on a device with a graphics card still has it.
+      crt.disabled = true;
+      const row = crt.closest('.setting-row');
+      row?.classList.add('unavailable');
+      const note = row?.querySelector('small');
+      if (note) note.textContent = CRT_UNAVAILABLE_TEXT;
+    }
+    const atTable = byId<HTMLInputElement>(doc, 'settings-at-table');
+    atTable.addEventListener('change', () => prefs.save({ atTable: atTable.checked }));
+    const theme = byId<HTMLSelectElement>(doc, 'settings-theme');
+    theme.addEventListener('change', () => {
+      if (isUiTheme(theme.value)) prefs.save({ uiTheme: theme.value });
+    });
+    byId(doc, 'settings-theme-compare').addEventListener('click', () => handlers.onCompareThemes());
     byId(doc, 'settings-test').addEventListener('click', () => void this.testSound());
 
     this.landing.addEventListener('pointermove', (event) => {
@@ -173,7 +204,7 @@ export class MainMenu {
   openSettings(): void {
     this.remember(this.settings);
     openDialog(this.settings);
-    byId(this.doc, 'settings-done').focus();
+    byId(this.doc, 'settings-close').focus();
   }
 
   closeSettings(): void {
@@ -230,7 +261,7 @@ export class MainMenu {
     const status = byId(this.doc, 'settings-test-status');
     const generation = ++this.testGeneration;
     button.setAttribute('aria-busy', 'true');
-    status.textContent = 'Loading sound…';
+    status.textContent = '';
     this.audio.unlock();
     const result = await this.audio.testSound();
     if (generation !== this.testGeneration) return;
@@ -250,7 +281,10 @@ export class MainMenu {
     byId<HTMLButtonElement>(this.doc, 'settings-test').disabled = !prefs.sound || prefs.volume === 0;
     byId<HTMLInputElement>(this.doc, 'settings-reveal').checked = prefs.revealMenu;
     byId<HTMLInputElement>(this.doc, 'settings-motion').checked = prefs.reducedMotion;
-    byId<HTMLInputElement>(this.doc, 'settings-crt').checked = prefs.crt;
+    const crtOn = prefs.crt && this.crtAvailable;
+    byId<HTMLInputElement>(this.doc, 'settings-crt').checked = crtOn;
+    byId<HTMLInputElement>(this.doc, 'settings-at-table').checked = prefs.atTable;
+    byId<HTMLSelectElement>(this.doc, 'settings-theme').value = currentUiTheme(this.doc);
     const menuSound = byId(this.doc, 'menu-sound');
     menuSound.textContent = prefs.sound ? 'Sound on' : 'Sound off';
     menuSound.setAttribute('aria-pressed', String(prefs.sound));
@@ -259,6 +293,6 @@ export class MainMenu {
     menuReveal.setAttribute('aria-pressed', String(prefs.revealMenu));
     this.landing.classList.toggle('menu-revealed', prefs.revealMenu);
     root.classList.toggle('reduce-motion', prefs.reducedMotion);
-    root.classList.toggle('crt-on', prefs.crt);
+    root.classList.toggle('crt-on', crtOn);
   }
 }

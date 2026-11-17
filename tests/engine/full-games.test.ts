@@ -331,7 +331,7 @@ describe('ENG-TEST-03 ENG-STAT-04 ENG-RULE-06: status report boundaries through 
       ais: 1,
       seed: 141,
       brain: quietBrainFactory(),
-      config: { ...QUIET_CONFIG, startWithDay: true },
+      config: { ...QUIET_CONFIG, startWithDay: true, statusReports: true },
     });
     const humans = driver.game
       .snapshot()

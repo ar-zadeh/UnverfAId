@@ -178,6 +178,11 @@ export interface GameConfig {
   enableGuardian: boolean;
   enableExaminer: boolean;
   startWithDay: boolean;
+  /**
+   * Offer the morning status report vote (build/03 section 5). Off by default: a table that leaves it off goes
+   * straight from the lights to the discussion on every day, Day 1 included, and never spends a report.
+   */
+  statusReports: boolean;
   icebreaker: boolean;
   challenges: boolean;
   challengeSeconds: number;
@@ -214,6 +219,7 @@ export const DEFAULT_CONFIG: Readonly<GameConfig> = deepFreeze<GameConfig>({
   enableGuardian: true,
   enableExaminer: true,
   startWithDay: true,
+  statusReports: false,
   icebreaker: true,
   challenges: true,
   challengeSeconds: 30,
@@ -389,10 +395,11 @@ export function roleWithArticle(role: Role, side: InfiltratorSide): 'a' | 'an' {
  * colour is one of MARKER_COLORS (case-insensitive), and colorName otherwise.
  */
 export function describeLook(look: Look): string {
-  const lowered = typeof look.color === 'string' ? look.color.toLowerCase() : '';
+  const lowered = typeof look.color === 'string' ? look.color.trim().toLowerCase() : '';
   const index = (MARKER_COLORS as readonly string[]).indexOf(lowered);
-  const word = index >= 0 ? MARKER_NAMES[index] : colorName(look.color);
-  return `the player with a ${word} name marker`;
+  const word = index >= 0 ? (MARKER_NAMES[index] as string) : colorName(look.color);
+  // 'an' before a vowel: the orange marker reads "an orange name marker" (G protocol.ts describeLook).
+  return `the player with ${/^[aeiou]/.test(word) ? 'an' : 'a'} ${word} name marker`;
 }
 
 /**
@@ -668,8 +675,10 @@ export interface PublicState {
   handsUp: boolean;
   suspects: number[];
   accusationsRevealed: boolean;
+  /** Set as soon as the win is decided (the lights-on and result states already carry it), as in G. */
   winner: Team | null;
-  finalPlayers: FinalReveal[];
+  /** Every role, only in `game_over`. The key is absent in every other phase (G game.ts publicState). */
+  finalPlayers?: FinalReveal[];
   accusationResult: AccusationResult | null;
   voteResult: VoteResult | null;
   config: GameConfig;
@@ -794,7 +803,18 @@ export interface TableSnapshot {
   config: GameConfig;
   seats: SnapshotSeat[];
   phaseEndsAt: number | null;
-  turn: { speakerSeat: number; endsAt: number; open: boolean; pendingText: string | null } | null;
+  turn: {
+    speakerSeat: number;
+    endsAt: number;
+    open: boolean;
+    /** The text queued for screening: explicit sends, settled drafts and the AI's answer. Never shown to the speaker. */
+    pendingText: string | null;
+    /**
+     * The text of the speaker's last explicit send, or null (G `sentText`). It is the only text the speaker's private
+     * `submitted` and `sentText` show, so a draft that settled or the buzzer rule never makes the box read "Sent".
+     */
+    sentText?: string | null;
+  } | null;
   upcomingSpeakers: number[];
   discussionRound: number;
   blackoutRound: number;

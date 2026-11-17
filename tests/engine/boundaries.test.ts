@@ -122,7 +122,7 @@ describe('ENG-MOD-04 and ENG-MOD-05: the Game grants nothing from the environmen
         ais: 1,
         seed: 109,
         brain: quietBrainFactory(),
-        config: { ...QUIET_CONFIG, startWithDay: true },
+        config: { ...QUIET_CONFIG, startWithDay: true, statusReports: true },
       });
       void driver.run();
       await driver.advanceToPhase('day_status_vote');

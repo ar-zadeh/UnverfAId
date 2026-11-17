@@ -67,8 +67,10 @@ describe.each(MODES)('a full room game: $name', ({ config, humans }) => {
       expect(beforeEnd.length).toBeGreaterThan(5);
       for (const state of beforeEnd) {
         expect(state.pub.players.every((p) => p.revealedRole === null)).toBe(true);
-        expect(state.pub.finalPlayers).toEqual([]);
-        expect(state.pub.winner).toBeNull();
+        // G omits the key until game_over and sets the winner as soon as the win is decided (VIS-01 / CON-07).
+        // This server still sends an empty list until game_over (a known difference); the schema accepts both.
+        expect(state.pub.finalPlayers ?? []).toEqual([]);
+        expect([null, over?.winner]).toContain(state.pub.winner);
         expect(state.priv.role).toBe(beforeEnd[0]?.priv.role);
       }
     }
@@ -147,6 +149,114 @@ describe('reconnect during a game', () => {
     h.send(back, { t: 'join', roomCode: code, name: 'Bob', playerId: bob.playerId, reconnectToken: bob.token });
     const state = back.last('state');
     expect(state?.pub.phase).toBe('game_over');
-    expect(state?.pub.finalPlayers.length).toBe(4);
+    expect(state?.pub.finalPlayers?.length).toBe(4);
   }, 60_000);
+});
+
+/** Every phase the seat's connection was told about, in order, without repeats. */
+function phasesSeen(conn: FakeConnection): string[] {
+  const seen: string[] = [];
+  for (const state of conn.of('state')) {
+    if (seen[seen.length - 1] !== state.pub.phase) seen.push(state.pub.phase);
+  }
+  return seen;
+}
+
+describe.each(MODES)('status reports are a host setting: $name', ({ config, humans }) => {
+  it('left off, which is the default, the whole game never opens a status vote and never spends a report', async () => {
+    const h = createRoomHarness();
+    const { seats } = lobbyFor(h, config, humans);
+    const host = seats[0]?.conn as FakeConnection;
+    expect(host.last('lobby')?.config.statusReports).toBe(false);
+    h.send(host, { t: 'start' });
+    await settle();
+    await playToGameOver(h, host);
+
+    for (const seat of seats) {
+      const phases = phasesSeen(seat.conn);
+      expect(phases, seat.label).not.toContain('day_status_vote');
+      expect(phases, seat.label).toContain('day_discussion');
+      for (const state of seat.conn.of('state')) {
+        expect(state.pub.config.statusReports).toBe(false);
+        expect(state.pub.statusVote).toBeNull();
+        expect(state.pub.latestStatusReport).toBeNull();
+        expect(state.pub.statusReportsRemaining).toBe(2);
+      }
+      const narrated = seat.conn.of('narration').map((message) => message.text).join('\n');
+      expect(narrated).not.toMatch(/status report/i);
+    }
+  }, 60_000);
+
+  it('turned on, Day 1 opens the vote straight after the intro, before any discussion, and every state says so', async () => {
+    const h = createRoomHarness();
+    const { seats } = lobbyFor(h, { ...config, statusReports: true }, humans);
+    const host = seats[0]?.conn as FakeConnection;
+    expect(host.last('lobby')?.config.statusReports).toBe(true);
+    h.send(host, { t: 'start' });
+    await settle();
+    await h.clock.advance(10_000);
+    expect(host.last('state')?.pub.phase).toBe('day_status_vote');
+    expect(host.last('state')?.pub.dayNumber).toBe(1);
+    await playToGameOver(h, host);
+
+    for (const seat of seats) {
+      const phases = phasesSeen(seat.conn);
+      expect(phases.indexOf('day_status_vote'), seat.label).toBeGreaterThan(-1);
+      expect(phases.indexOf('day_status_vote'), seat.label).toBeLessThan(phases.indexOf('day_discussion'));
+      expect(seat.conn.of('state').every((state) => state.pub.config.statusReports), seat.label).toBe(true);
+      expect(seat.conn.of('narration').map((message) => message.text).join('\n'), seat.label).toMatch(/raise your hand if you want a status report/);
+    }
+  }, 60_000);
+});
+
+describe('status reports and reconnects', () => {
+  it('a seat reclaimed during the vote gets the same public state as a peer, with the setting on and no private leak', async () => {
+    const h = createRoomHarness();
+    const { code, seats } = lobbyFor(h, { ...(MODES[0]?.config ?? {}), statusReports: true }, MODES[0]?.humans ?? []);
+    const [host, bob, cara] = seats as [Seat, Seat, Seat];
+    h.send(host.conn, { t: 'start' });
+    await settle();
+    await h.clock.advance(11_000);
+    expect(bob.conn.last('state')?.pub.phase).toBe('day_status_vote');
+    h.send(cara.conn, { t: 'status_vote', raised: true });
+    const before = bob.conn.last('state');
+
+    bob.conn.close(1006, 'lost');
+    await Promise.resolve();
+    await h.clock.advance(1_000);
+    const back = h.open('bob');
+    h.send(back, { t: 'join', roomCode: code, name: 'Bob', playerId: bob.playerId, reconnectToken: bob.token });
+    const snapshot = back.last('state');
+    const peer = host.conn.last('state');
+
+    expect(snapshot?.pub.phase).toBe('day_status_vote');
+    expect(snapshot?.pub.config.statusReports).toBe(true);
+    expect({ ...snapshot?.pub, serverNow: 0 }).toEqual({ ...peer?.pub, serverNow: 0 });
+    expect(snapshot?.priv.role).toBe(before?.priv.role);
+    // Cara's raised hand is public in the vote; Bob's own hand is still down for him.
+    expect(snapshot?.pub.statusVote?.hands).toEqual(peer?.pub.statusVote?.hands);
+    expect(snapshot?.priv.statusVoteRaised).toBe(false);
+    expect(back.frames.join('\n').includes('"isAI"')).toBe(false);
+  });
+
+  it('a seat reclaimed mid-game at a table with the setting off sees no vote and the same public state as a peer', async () => {
+    const h = createRoomHarness();
+    const { code, seats } = lobbyFor(h, MODES[0]?.config ?? {}, MODES[0]?.humans ?? []);
+    const [host, bob] = seats as [Seat, Seat, Seat];
+    h.send(host.conn, { t: 'start' });
+    await settle();
+    await h.clock.advance(11_000);
+    expect(bob.conn.last('state')?.pub.phase).toBe('day_discussion');
+
+    bob.conn.close(1006, 'lost');
+    await Promise.resolve();
+    await h.clock.advance(1_000);
+    const back = h.open('bob');
+    h.send(back, { t: 'join', roomCode: code, name: 'Bob', playerId: bob.playerId, reconnectToken: bob.token });
+    const snapshot = back.last('state');
+    const peer = host.conn.last('state');
+    expect(snapshot?.pub.config.statusReports).toBe(false);
+    expect(snapshot?.pub.statusVote).toBeNull();
+    expect({ ...snapshot?.pub, serverNow: 0 }).toEqual({ ...peer?.pub, serverNow: 0 });
+  });
 });

@@ -2,9 +2,10 @@
 // 06-scene-and-audio: the 3D scene's behaviour through its public view interface, with a stub renderer
 // (no GPU). Covers seating, live-only eliminations, reconnect restore, reduced motion, cut-away lights,
 // keyboard picking, late and failed assets, reset, and disposal.
-import { Bone, BoxGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Skeleton, SkinnedMesh, Uint16BufferAttribute, Vector3, type PerspectiveCamera, type Scene, type TextureLoader } from 'three';
+import { AdditiveBlending, Bone, BoxGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Skeleton, SkinnedMesh, Uint16BufferAttribute, Vector3, type BufferGeometry, type MeshBasicMaterial, type PerspectiveCamera, type Scene, type TextureLoader } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PublicPlayer } from '../../src/shared/protocol.js';
+import { VOTE_LIGHT_COLOR } from '../../src/client/scene/character.js';
 import { GameScene, type SceneRendererLike } from '../../src/client/scene/scene.js';
 import { ELIMINATION_DURATION_MS } from '../../src/client/scene/timeline.js';
 import { surveillanceGoal } from '../../src/client/scene/cameraMath.js';
@@ -66,6 +67,8 @@ interface Rig {
   renderer: StubRenderer;
   host: HTMLElement;
   picks: number[];
+  /** Table-mode button events (build/15): 'react:thumbs_up', 'challenge:true', 'grant:3' or 'grant:null'. */
+  events: string[];
   prefs: { crt: boolean; reducedMotion: boolean };
   clock: { now: number };
   advance(ms: number): void;
@@ -78,11 +81,20 @@ function rig(options: { reduced?: boolean; fetchAvatar?: (url: string) => Promis
   document.body.append(host);
   const renderer = stubRenderer();
   const picks: number[] = [];
+  const events: string[] = [];
   const prefs = { crt: false, reducedMotion: options.reduced === true };
   const clock = { now: 1_000 };
   const scene = new GameScene(
     host,
-    { onPick: (seat) => picks.push(seat), firstPerson: false, preferences: () => prefs, baseUrl: '/' },
+    {
+      onPick: (seat) => picks.push(seat),
+      onReact: (kind) => events.push(`react:${kind}`),
+      onChallenge: (raised) => events.push(`challenge:${raised}`),
+      onGrant: (seat) => events.push(`grant:${seat}`),
+      firstPerson: false,
+      preferences: () => prefs,
+      baseUrl: '/',
+    },
     {
       createRenderer: () => renderer,
       now: () => clock.now,
@@ -95,6 +107,7 @@ function rig(options: { reduced?: boolean; fetchAvatar?: (url: string) => Promis
     renderer,
     host,
     picks,
+    events,
     prefs,
     clock,
     advance(ms) {
@@ -324,6 +337,75 @@ describe('eliminations', () => {
     r.advance(500);
     expect(ghost?.group.position.y).toBeGreaterThan(0.15);
     expect(r.scene.diagnostics().eliminationShot).toBeNull();
+  });
+});
+
+describe('final vote lights (08 section 14)', () => {
+  const voteLight = (r: Rig, seat: number) => r.scene.characters.get(seat)!.group.getObjectByName('vote-light')!;
+
+  it('setVoteLights(1, [0, 3]) lights exactly seats 0 and 3 and sets the target; null lights nobody', () => {
+    const r = rig({ reduced: true });
+    r.scene.setPlayers(players(5), 2, [], 'ai');
+    r.scene.setVoteLights(1, [0, 3]);
+    expect(r.scene.voteTarget).toBe(1);
+    const lit = [...r.scene.characters].filter(([, c]) => c.isVoteLit).map(([seat]) => seat);
+    expect(lit).toEqual([0, 3]);
+    r.advance(32);
+    for (const seat of [0, 1, 2, 3, 4]) {
+      const on = seat === 0 || seat === 3;
+      expect(r.scene.characters.get(seat)!.voteLightLevel, `seat ${seat}`).toBe(on ? 1 : 0);
+      expect(voteLight(r, seat).visible, `seat ${seat}`).toBe(on);
+    }
+    // The drawn light is not something a click can hit.
+    const beam = voteLight(r, 0).children as Mesh[];
+    for (const part of beam) expect(r.scene.characters.get(0)!.pickables()).not.toContain(part);
+
+    r.scene.setVoteLights(null, [0, 3]);
+    expect(r.scene.voteTarget).toBeNull();
+    expect([...r.scene.characters.values()].some((c) => c.isVoteLit)).toBe(false);
+    r.advance(32);
+    for (const seat of [0, 3]) expect(voteLight(r, seat).visible).toBe(false);
+  });
+
+  it('fades the beam in and out, gives the voter a faint glow, and keeps a hover glow white', () => {
+    const r = rig();
+    r.scene.setPlayers(players(5), 2, [], 'ai');
+    const voter = r.scene.characters.get(0)!;
+    r.scene.setVoteLights(1, [0]);
+    r.advance(48);
+    expect(voter.voteLightLevel).toBeGreaterThan(0);
+    expect(voter.voteLightLevel).toBeLessThan(1);
+    r.advance(2_000);
+    expect(voter.voteLightLevel).toBe(1);
+    const beam = voteLight(r, 0).children[0] as Mesh<BufferGeometry, MeshBasicMaterial>;
+    const pool = voteLight(r, 0).children[1] as Mesh<BufferGeometry, MeshBasicMaterial>;
+    expect(beam.material.opacity).toBeCloseTo(0.11, 6);
+    expect(pool.material.opacity).toBeCloseTo(0.45, 6);
+    expect(beam.material.blending).toBe(AdditiveBlending);
+    const body = voter.group
+      .getObjectsByProperty('isMesh', true)
+      .map((m) => (m as Mesh).material)
+      .find((m): m is MeshStandardMaterial => m instanceof MeshStandardMaterial && m.emissiveIntensity > 0 && m.emissive.getHex() === VOTE_LIGHT_COLOR);
+    expect(body?.emissiveIntensity).toBeCloseTo(0.22, 6);
+    voter.setHighlight(true);
+    r.advance(16);
+    expect(body?.emissive.getHex()).toBe(0xffffff);
+    expect(body?.emissiveIntensity).toBe(0.35);
+    voter.setHighlight(false);
+    r.scene.setVoteLights(2, []);
+    r.advance(2_000);
+    expect(voter.voteLightLevel).toBe(0);
+    expect(voteLight(r, 0).visible).toBe(false);
+    expect(body?.emissiveIntensity).toBe(0);
+  });
+
+  it('a player who is out never lights up', () => {
+    const r = rig({ reduced: true });
+    r.scene.setPlayers(players(5, [{ seat: 3, by: 'blackout' }]), 2, [], 'ai');
+    r.scene.setVoteLights(1, [0, 3]);
+    r.advance(32);
+    expect(voteLight(r, 3).visible).toBe(false);
+    expect(voteLight(r, 0).visible).toBe(true);
   });
 });
 
@@ -695,5 +777,149 @@ describe('first person and find me', () => {
     const r = rig();
     r.scene.setPlayers(players(6), null, [], 'ai');
     expect(r.scene.focusSelf()).toBe(false);
+  });
+});
+
+describe('speaker', () => {
+  type Clock = { speakingStarted: number; speakingUntil: number };
+
+  it('a repeat setSpeaker for the same seat extends the phrase and keeps its mouth clock, and another seat stops it', () => {
+    const r = rig();
+    r.scene.setPlayers(players(6), 1, [], 'ai');
+    const speaker = r.scene.characters.get(2) as unknown as Clock;
+    r.scene.setSpeaker(2, 7_000);
+    const started = speaker.speakingStarted;
+    const firstEnd = speaker.speakingUntil;
+    r.advance(2_000);
+    r.scene.setSpeaker(2, 7_000);
+    expect(speaker.speakingStarted).toBe(started);
+    expect(speaker.speakingUntil).toBeGreaterThan(firstEnd);
+    r.scene.setSpeaker(3, 7_000);
+    expect(speaker.speakingUntil).toBe(0);
+    expect((r.scene.characters.get(3) as unknown as Clock).speakingUntil).toBeGreaterThan(0);
+  });
+
+  it('setSpeaker with no talk time spotlights the seat without moving its mouth', () => {
+    const r = rig();
+    r.scene.setPlayers(players(6), 1, [], 'ai');
+    r.scene.setSpeaker(2, 7_000);
+    r.scene.setSpeaker(2, 0);
+    expect((r.scene.characters.get(2) as unknown as Clock).speakingUntil).toBe(0);
+  });
+});
+
+describe('react at the table (build/15)', () => {
+  const strip = (r: Rig, seat: number) => r.scene.characters.get(seat)!.bubbleElement.querySelector('.bubble-actions') as HTMLElement;
+  const shown = (root: Element, selector: string) => [...root.querySelectorAll<HTMLElement>(selector)].filter((e) => !e.hidden);
+
+  it('supports table actions, unlike the flat fallback', () => {
+    expect(rig().scene.supportsTableActions).toBe(true);
+  });
+
+  it('puts the thumbs under the message on display, never under your own, and a new message clears the choice', () => {
+    const r = rig();
+    r.scene.setPlayers(players(4), 0, [], 'ai');
+    r.scene.showBubble(2, 'i was home', 'say');
+    const birch = r.scene.characters.get(2)!;
+    expect(birch.bubbleHtml).toBe('i was home');
+    expect(strip(r, 2).hidden).toBe(true);
+    expect(birch.bubbleElement.classList.contains('with-actions')).toBe(false);
+    r.scene.setBubbleReactions(true);
+    expect(strip(r, 2).hidden).toBe(false);
+    expect(birch.bubbleElement.classList.contains('with-actions')).toBe(true);
+    expect(shown(strip(r, 2), 'button').map((b) => b.dataset.react)).toEqual(['thumbs_up', 'thumbs_down']);
+    // Click a thumb: it is pressed, the other is not, and the event goes out. A frame puts the overlays in the label layer.
+    r.scene.step();
+    shown(strip(r, 2), 'button[data-react="thumbs_down"]')[0]!.click();
+    shown(strip(r, 2), 'button[data-react="thumbs_up"]')[0]!.click();
+    expect(r.events).toEqual(['react:thumbs_down', 'react:thumbs_up']);
+    expect(shown(strip(r, 2), 'button').map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+    // The next message starts with neither thumb chosen, and the thumbs follow it.
+    r.scene.showBubble(3, 'me too', 'say');
+    expect(strip(r, 2).hidden).toBe(true);
+    expect(shown(strip(r, 3), 'button').map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'false']);
+    // Your own message never has them.
+    r.scene.showBubble(0, 'my words', 'say');
+    expect(strip(r, 0).hidden).toBe(true);
+    r.scene.setBubbleReactions(false);
+    r.scene.showBubble(3, 'again', 'say');
+    expect(strip(r, 3).hidden).toBe(true);
+  });
+
+  it('puts ✋ Challenge on the typing bubble, then under the message, with the raised state', () => {
+    const r = rig();
+    r.scene.setPlayers(players(4), 0, [], 'ai');
+    r.scene.setTyping(1);
+    r.scene.setTableChallenge({ offer: { seat: 1, raised: false }, grant: null });
+    const ash = r.scene.characters.get(1)!;
+    const typingStrip = ash.typingElement.querySelector('.bubble-actions') as HTMLElement;
+    expect(typingStrip.hidden).toBe(false);
+    expect(ash.typingElement.classList.contains('with-actions')).toBe(true);
+    const early = typingStrip.querySelector('.bubble-challenge') as HTMLButtonElement;
+    expect(early.hidden).toBe(false);
+    expect(early.textContent).toBe('✋ Challenge');
+    expect(early.dataset.challenge).toBe('up');
+    expect(early.getAttribute('aria-pressed')).toBe('false');
+    expect(early.title).toBe('Raise your hand to answer this message out of turn (C)');
+    r.scene.step();
+    early.click();
+    expect(r.events).toEqual(['challenge:true']);
+    r.scene.setTableChallenge({ offer: { seat: 1, raised: true }, grant: null });
+    expect(early.textContent).toBe('✋ Hand up ✓');
+    expect(early.dataset.challenge).toBe('down');
+    expect(early.getAttribute('aria-pressed')).toBe('true');
+    expect(early.title).toBe('Lower your hand');
+    early.click();
+    expect(r.events).toEqual(['challenge:true', 'challenge:false']);
+    // The call: the message is out and the button sits under it, next to the thumbs.
+    r.scene.setTyping(null);
+    r.scene.setBubbleReactions(true);
+    r.scene.showBubble(1, 'it was not me', 'say');
+    const under = shown(strip(r, 1), 'button');
+    expect(under.map((b) => b.dataset.react ?? b.dataset.challenge)).toEqual(['thumbs_up', 'thumbs_down', 'down']);
+    // Other characters carry none.
+    expect(shown(strip(r, 2), 'button')).toHaveLength(0);
+    r.scene.setTableChallenge({ offer: null, grant: null });
+    expect(shown(strip(r, 1), 'button').map((b) => b.dataset.react)).toEqual(['thumbs_up', 'thumbs_down']);
+    expect(typingStrip.hidden).toBe(true);
+  });
+
+  it('shows Give the floor over each raised hand, marks the chosen one, and sends the grant', () => {
+    const r = rig();
+    r.scene.setPlayers(players(4, [{ seat: 3, by: 'blackout' }]), 0, [], 'ai');
+    r.scene.setTableChallenge({ offer: null, grant: { seats: [1, 2, 3], chosen: null } });
+    const pop = (seat: number) => r.scene.characters.get(seat)!.grantElement;
+    expect(pop(1).hidden).toBe(false);
+    expect(pop(1).querySelector('.grant-pop-text')?.textContent).toBe('✋ Birch wants to challenge you');
+    expect(pop(1).querySelector('button')?.textContent).toBe('Give the floor');
+    expect(pop(1).querySelector('button')?.dataset.grant).toBe('1');
+    // Someone who is out gets no pop-up.
+    expect(pop(3).hidden).toBe(true);
+    expect(pop(0).hidden).toBe(true);
+    r.scene.step();
+    (pop(2).querySelector('button') as HTMLButtonElement).click();
+    expect(r.events).toEqual(['grant:2']);
+    r.scene.setTableChallenge({ offer: null, grant: { seats: [1, 2, 3], chosen: 2 } });
+    expect(pop(2).classList.contains('chosen')).toBe(true);
+    const keep = pop(2).querySelector('button') as HTMLButtonElement;
+    expect(keep.textContent).toBe('✓ Floor given');
+    expect(keep.dataset.grant).toBe('keep');
+    expect(keep.getAttribute('aria-pressed')).toBe('true');
+    expect(keep.title).toBe('Take it back and keep the floor');
+    expect(pop(1).classList.contains('chosen')).toBe(false);
+    keep.click();
+    expect(r.events).toEqual(['grant:2', 'grant:null']);
+    r.scene.setTableChallenge({ offer: null, grant: null });
+    expect([0, 1, 2, 3].every((seat) => pop(seat).hidden)).toBe(true);
+  });
+
+  it('escapes the codename in the pop-up', () => {
+    const r = rig();
+    const named = players(4).map((p) => (p.seat === 1 ? { ...p, codename: '<b>x</b>' } : p));
+    r.scene.setPlayers(named, 0, [], 'ai');
+    r.scene.setTableChallenge({ offer: null, grant: { seats: [1], chosen: null } });
+    const text = r.scene.characters.get(1)!.grantElement.querySelector('.grant-pop-text') as HTMLElement;
+    expect(text.querySelector('b')).toBeNull();
+    expect(text.textContent).toContain('<b>x</b> wants to challenge you');
   });
 });

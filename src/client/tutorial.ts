@@ -1,372 +1,814 @@
-// "How to play" tutorial (build/07 section 9). Sixteen trusted pages. Numbers come from the shared
-// constants at build time so the copy tracks the rules. It opens only on request (D-04), always at
-// page 1, and returns focus to its opener when it closes.
+/// <reference types="vite/client" />
+// Guided practice tutorial (build/12 sections 5 and 13 to 16). A welcome dialog offers a scripted
+// practice game on the real game screen; one floating lesson card walks the player through it, with a
+// spotlight on what to look at and a beacon on the control to click, timed to the voice. Progress is
+// remembered, so a later visit can resume or jump to a chapter. The practice table (tutorialGame.ts)
+// lives only in this tab: every action goes to it, never to the server. Loading this module touches
+// no window or document; the voice player comes in as an option.
 
-import {
-  AI_SUGGESTION_ROUNDS,
-  DEFAULT_CONFIG,
-  MIN_PLAYERS,
-  STATUS_REPORT_LIMIT,
-  cleanMessage,
-} from '../shared/protocol.js';
-import { COACH_OFF_KEY, resetCoachMarks } from './coach.js';
-import { isHtmlElement, numberWord } from './dom.js';
+import type { ClientMessage, PrivateState, PublicState } from '../shared/protocol.js';
 import type { SafeStorage } from './platform.js';
+import {
+  BASIC_LESSONS,
+  TUTORIAL_BOT_SECONDS,
+  TutorialGame,
+  type BasicLesson,
+  type TutorialBranch,
+  type TutorialStep,
+} from './tutorialGame.js';
+import { placeTutorialCallout, type TutorialObstacle, type TutorialRect } from './tutorialLayout.js';
+import { FOUND_HTML, LESSONS, spokenText, type Lesson } from './tutorialLessons.js';
+import './tutorial.css';
 
-export interface TutorialPage {
+export const TUTORIAL_VERSION = 11;
+export const TUTORIAL_SEEN_KEY = 'aah.tutorialSeen';
+export const TUTORIAL_PROGRESS_KEY = 'aah.tutorialProgress';
+
+/** True once this browser has seen the current tutorial. False when storage fails. */
+export function tutorialSeen(storage: SafeStorage): boolean {
+  const value = Number(storage.get(TUTORIAL_SEEN_KEY));
+  return Number.isFinite(value) && value >= TUTORIAL_VERSION;
+}
+
+/** The furthest basic lesson ever reached and the blackout lessons finished. */
+export interface TutorialProgress {
+  step: BasicLesson;
+  completed: TutorialBranch[];
+}
+
+const BRANCH_NAMES: readonly TutorialBranch[] = ['guardian', 'infiltrator'];
+
+function basicIndex(step: string): number {
+  return (BASIC_LESSONS as readonly string[]).indexOf(step);
+}
+
+/** The saved progress, or null when there is none or it cannot be read. */
+export function readTutorialProgress(storage: SafeStorage): TutorialProgress | null {
+  const raw = storage.get(TUTORIAL_PROGRESS_KEY);
+  if (raw === null) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof value !== 'object' || value === null) return null;
+  const record = value as { step?: unknown; completed?: unknown };
+  if (typeof record.step !== 'string' || basicIndex(record.step) < 0) return null;
+  const completed = Array.isArray(record.completed)
+    ? BRANCH_NAMES.filter((branch) => (record.completed as unknown[]).includes(branch))
+    : [];
+  return { step: record.step as BasicLesson, completed };
+}
+
+export interface TutorialVoicePlayer {
+  readonly enabled: boolean;
+  /** The reading speed. */
+  readonly rate: number;
+  say(clip: string, text: string): void;
+  stop(): void;
+  toggle(): boolean;
+  /** Steps to the next reading speed and returns it. */
+  cycleRate(): number;
+  /** Seconds into `clip` while it plays, 0 while it starts, null when the voice should not be waited for. */
+  position(clip: string): number | null;
+  /** When the voice says `phrase` in `clip`, in seconds, or null. */
+  cueAt(clip: string, phrase: string): number | null;
+}
+
+export interface TutorialOptions {
+  /** Take over the game screen. */
+  onStart(): void;
+  /** Render a practice snapshot. */
+  onState(state: { t: 'state'; pub: PublicState; priv: PrivateState }): void;
+  /** Restore what was there before. */
+  onClose(): void;
+  onGesture(kind: 'thumbs_up' | 'thumbs_down'): void;
+  onNarration(text: string): void;
+  /** A real game is running behind practice. */
+  liveTable(): boolean;
+  /** A character's screen rectangle. */
+  rectOf(seat: number): TutorialRect | null;
+  voice?: TutorialVoicePlayer;
+  /** Opens a real game from the end of the tutorial, when practice started from the main menu. */
+  launch?: { available(): boolean; open(kind: 'create' | 'join'): void };
+}
+
+// ---------------------------------------------------------------------------
+// Icons (24-unit grid, stroke currentColor)
+// ---------------------------------------------------------------------------
+
+const svg = (paths: string, cls = ''): string =>
+  `<svg${cls === '' ? '' : ` class="${cls}"`} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`;
+
+const MARK =
+  '<svg class="practice-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="1" y="1" width="22" height="22" rx="6" fill="#12212a" stroke="#e6bd78" stroke-opacity=".5"/><path d="M12 5.5 18.5 12 12 18.5 5.5 12Z" fill="#e6bd78"/></svg>';
+const EYE = svg('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>');
+const TALK = svg('<path d="M4 5h16v11H9l-5 4Z"/><path d="M8 9.5h8M8 12.5h5"/>');
+const MOON = svg('<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/>');
+const PACE = svg('<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>');
+const SHIELD = svg('<path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6Z"/><path d="m9 12 2 2 4-4"/>');
+const TARGET = svg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>');
+const CHECK = svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>', 'practice-icon-check');
+const CURSOR = svg('<path d="M6 3l12 9-5.5 1.2L15 20l-2.6 1.1-2.6-6.6L6 18Z"/>', 'practice-icon-cursor');
+const SPEAKER = svg(
+  '<path d="M4 9h4l5-4v14l-5-4H4Z"/><path class="practice-voice-wave" d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/><path class="practice-voice-off" d="m16 9.5 5 5M21 9.5l-5 5"/>',
+);
+const POINTER =
+  '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><g class="practice-burst" fill="none" stroke="#e6bd78" stroke-width="2" stroke-linecap="round"><path d="M9 2.5v3.5M2.5 9H6M4.2 4.2l2.4 2.4"/></g>' +
+  '<path d="M10 9l14 10-6.4 1.3 3.6 7.2-3 1.4-3.6-7.3L10 26Z" fill="#fff" stroke="#12212a" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+
+// ---------------------------------------------------------------------------
+// Chapters and jumps
+// ---------------------------------------------------------------------------
+
+interface Chapter {
+  name: string;
   title: string;
-  html: string;
+  steps: TutorialStep[];
 }
 
-const STRIP = ['Blackout', 'Lights on', 'Status vote', 'Discussion', 'Accuse', 'Trial', 'Vote', 'Verdict'] as const;
-type StripStep = (typeof STRIP)[number];
+/** The four basic chapters, in order, counted over the basic lessons except `lessons`. */
+const CHAPTERS: readonly Chapter[] = (() => {
+  const chapters: Chapter[] = [];
+  for (const step of BASIC_LESSONS) {
+    if (step === 'lessons') continue;
+    const name = LESSONS[step].chapter;
+    let chapter = chapters.find((c) => c.name === name);
+    if (chapter === undefined) {
+      chapter = { name, title: name.includes(' / ') ? name.slice(name.indexOf(' / ') + 3) : name, steps: [] };
+      chapters.push(chapter);
+    }
+    chapter.steps.push(step);
+  }
+  return chapters;
+})();
 
-function strip(active: StripStep | null): string {
-  const pills = STRIP.map((name) => `<span class="tut-pill${name === active ? ' active' : ''}">${name}</span>`).join('<span aria-hidden="true">›</span>');
-  return `<div class="tut-strip" aria-label="Phases of a round">${pills}<span aria-hidden="true"> ↻</span></div>`;
-}
-
-function ring(color: string): string {
-  return `<span class="tut-ring" style="--c:${color}" aria-hidden="true"></span>`;
-}
-
-function mock(label: string, body: string): string {
-  return `<div class="tut-mock" aria-hidden="true"><span class="tut-mock-label">${label}</span>${body}</div>`;
-}
-
-const D = DEFAULT_CONFIG;
-const REPORTS = numberWord(STATUS_REPORT_LIMIT);
-
-/** The example message on page 9 and its normalized count, computed from the shared cleaner. */
-export const EXAMPLE_MESSAGE = 'birch gave a thumbs down before i said a word. why so quick';
-export const EXAMPLE_COUNT = Array.from(cleanMessage(EXAMPLE_MESSAGE, D.maxMessageChars)).length;
-
-export const TUTORIAL_PAGES: readonly TutorialPage[] = Object.freeze([
-  {
-    title: 'Welcome to the table.',
-    html:
-      '<p><b>AI Against Humanity</b> is one sealed room and one table. Humans and AI sit down together, everyone under a codename, and <b>one kind is pretending to be the other</b>. The other kind is hunting them.</p>' +
-      '<div class="tut-teams"><div class="tut-team">🧑 <b>Humans</b> Real people who joined with the table code.</div><div class="tut-team">🤖 <b>Machines</b> AI players that get shuffled in when the game starts.</div></div>' +
-      '<p>Seats, names and colour markers are shuffled, so nothing about a character tells you who is who. Work out which seats are the other kind before the ones in disguise equal or outnumber the ones hunting them.</p>' +
-      '<p class="muted">This walkthrough takes about two minutes. During your <b>first game</b> the interface also guides you step by step: a spotlight shows you exactly what to click in each phase. You can reopen this tutorial any time from the <b>?</b> button.</p>',
-  },
-  {
-    title: 'Two kinds, two teams, no mixing.',
-    html:
-      '<p>The host picks <b>who is in disguise</b> before the game starts, and everyone at the table knows which game they are in:</p>' +
-      '<ul><li><b>The AI are in disguise.</b> Every AI pretends to be human and every human hunts them. This is the default.</li>' +
-      '<li><b>The humans are in disguise.</b> Every human pretends to be an AI and every AI hunts them. Good for one or two people against a table of bots.</li></ul>' +
-      '<p>Either way, every seat claims to be the same thing: human in the first game, an AI in the second. The side in disguise are the <b>Infiltrators</b>; the side hunting them are the <b>Hunters</b>. There is never a mixed team. That means you <b>always know your own kind is your team</b>: if you are human and the AI are in disguise, every other human at the table is on your side. You just do not know which seats they are in.</p>',
-  },
-  {
-    title: 'Setting up a game.',
-    html:
-      '<ol><li><b>Create a table</b> and share the 4-letter code, or <b>Join</b> with a code someone gave you.</li>' +
-      '<li>Everyone in the lobby list is human. The machines only appear once the game starts.</li>' +
-      '<li>The host chooses who is in disguise, how many AI players join (about one Infiltrator per three Hunters plays well), and the timers.</li>' +
-      '<li>Optional roles: the <b>Guardian</b> and the <b>Examiner</b>. They always belong to the Hunters\' side.</li>' +
-      `<li>Press <b>Start</b>. A table needs at least ${MIN_PLAYERS} players and the Hunters must outnumber the Infiltrators.</li></ol>` +
-      `<p class="muted">Defaults: ${D.turnSeconds} seconds per speaking turn, ${D.accuseSeconds} seconds to accuse, ${D.voteSeconds} seconds for the final vote, and messages up to ${D.maxMessageChars} characters. AI Infiltrators play ${AI_SUGGESTION_ROUNDS + 1} blackout rounds (${AI_SUGGESTION_ROUNDS} suggestion rounds, then the Mastermind decides), each ${D.blackoutRoundSeconds} seconds. Human Infiltrators use ${D.blackoutRounds} rounds by default. The host can change the timers and the human Infiltrator round count.</p>`,
-  },
-  {
-    title: 'Find yourself at the table.',
-    html:
-      '<p>When the game starts you become a character with a <b>codename</b> (Ash, Birch, Cedar...) and a <b>coloured name marker</b>. Your real name is never shown. The marker colour matches your role card.</p>' +
-      '<div class="tut-find">' +
-      mock('you at the table', '<span class="tut-bob">▼</span><span class="tut-tag"><b>YOU</b> Cedar</span>') +
-      '<ul><li>A golden <b>arrow bobs above your head</b> and a glowing ring sits under your feet.</li>' +
-      '<li>Your name tag says <b>YOU</b> in front of your codename.</li>' +
-      '<li>The camera swings onto you when the game begins, and your <b>identity card</b> tells you your codename, look, role and team.</li>' +
-      '<li>Lost track? Press <b>Find me</b> on the role card (top left) and the camera finds you again.</li></ul></div>' +
-      '<p>Other players see only your codename and look, never the marker.</p>',
-  },
-  {
-    title: 'Your role.',
-    html:
-      '<p>Your role card sits in the top left corner for the whole game. There are four roles:</p>' +
-      '<ul class="tut-roles"><li><b class="infiltrator">Infiltrator</b> Erase one Hunter each blackout and keep up your disguise by day. You only see who your partners are during a blackout.</li>' +
-      '<li><b class="hunter">Hunter</b> No special power. Watch, remember, accuse and vote. The card identifies your own kind and team.</li>' +
-      '<li><b class="hunter">Guardian</b> Each blackout, pick one player (yourself included) and press <b>Shield</b>. If the Infiltrators pick that player, nobody is erased.</li>' +
-      '<li><b class="hunter">Examiner</b> Each blackout, examine one player and learn whether they are human or AI. Because teams are pure, that also tells you which side they are on.</li></ul>' +
-      '<p>Eliminated players keep their roles hidden until game over. A successful morning status vote reveals only the remaining team totals.</p>',
-  },
-  {
-    title: 'A round of play.',
-    html:
-      strip(null) +
-      '<p>The game loops through the same phases until one side wins:</p><ul>' +
-      '<li><b>Blackout.</b> The Infiltrators silently choose a target. The Guardian and Examiner act.</li>' +
-      '<li><b>Lights on.</b> The Narrator announces who was erased, if anyone.</li>' +
-      `<li><b>Status vote.</b> Before discussion, raise your hand if you want the Narrator to announce the remaining Hunter and Infiltrator counts. More than half of all living players must agree. Your hand is visible and can be lowered before the clock runs out. The table gets only <b>${REPORTS} reports per game</b>; failed requests spend nothing. Once both are used, mornings go straight to discussion.</li>` +
-      '<li><b>Discussion.</b> Every remaining player speaks once per round, in seat order. Day 1 opens with an <b>ice breaker</b>: everyone first answers one question from the Narrator.</li>' +
-      '<li><b>Accuse.</b> Everyone marks every player they suspect. A majority sends a player to trial.</li>' +
-      '<li><b>Trial.</b> Each accused player gets one turn to defend themselves.</li>' +
-      '<li><b>Vote.</b> A show of hands: the accused are called one at a time, and you raise your hand for the one you want out.</li>' +
-      '<li><b>Verdict.</b> The most raised hands leaves the table, and the lights go out again.</li></ul>' +
-      '<p class="muted">The pill in the top bar always tells you which phase you are in, and the clock next to it counts down.</p>',
-  },
-  {
-    title: 'Blackout: how the Infiltrators erase.',
-    html:
-      strip('Blackout') +
-      '<p>The scene goes dark. One <b>Infiltrator</b> is the <b>Mastermind</b>, and during a blackout your role card says who. When the AI are in disguise this all happens out of your sight; when the humans are in disguise, it is your job. Only the Mastermind can erase:</p>' +
-      '<ol class="tut-steps">' +
-      `<li><b>Click a Hunter</b> at the table, or their name in the panel. ${ring('#ffa62b')}An orange ring lines them up.</li>` +
-      `<li>Press the red <b>Erase</b> button. ${ring('#ff4d4d')}The ring turns red and the panel says who you selected.</li>` +
-      '<li>Changed your mind? Pick someone else and press Erase again, or press <b>Cancel erase</b>.</li>' +
-      '<li>When the last round ends, <b>the player the Mastermind selected is erased</b> when the lights come back. No selection, no erase. If the Guardian shielded them, nobody is erased.</li></ol>' +
-      mock(
-        "the Mastermind's blackout panel, top right",
-        '<p class="hint"><b>You are the Mastermind.</b> Only your Erase counts. Pick a target, then press <b>Erase</b>.</p><p class="selected">Nobody is selected. <b>Nobody is erased this blackout</b> unless you press Erase.</p><button type="button" class="order-button erase" tabindex="-1">Erase Ash</button>',
-      ) +
-      '<p>The other Infiltrators get a <b>Suggest</b> button instead of Erase. If you are the <b>Guardian</b>, you pick a player the same way and press <b>Shield</b> to protect them. If you are the <b>Examiner</b>, click a player to examine them. Every other Hunter waits in the dark and has nothing to click.</p>',
-  },
-  {
-    title: 'Blackout: how the Infiltrators talk.',
-    html:
-      strip('Blackout') +
-      `<p>The Infiltrators <b>never speak</b>, not even to each other, and you <b>only see who your partners are during a blackout</b>. In the dark they wear a pink ring ${ring('#ff5aa5')} and their picks carry their names. By day nothing marks them, so remember who they are.</p>` +
-      '<p>When the humans are in disguise, the target you pick is your only signal:</p><ul>' +
-      '<li><span class="tut-chip gold">has selected Ash to erase</span> The Mastermind presses <b>Erase</b>. This is the one that counts.</li>' +
-      '<li><span class="tut-chip">has suggested Ash to erase</span> Everyone else presses <b>Suggest</b> to propose a target. It erases nobody by itself.</li></ul>' +
-      mock('what your partners are signalling', '<ul class="blackout-feed"><li>Hazel has selected Ash to erase</li><li>Dune has suggested Cedar to erase</li></ul>') +
-      `<p>Every signal shows up on your partners' screens. The Hunters see none of it. Human Infiltrators have ${D.blackoutRounds} rounds of ${D.blackoutRoundSeconds} seconds by default; AI Infiltrators have ${AI_SUGGESTION_ROUNDS} suggestion rounds and one Mastermind decision round. <b>The Mastermind's last selection is the one that counts</b>. If the Mastermind is out or disconnects, the next available Infiltrator takes over at the next blackout.</p>`,
-  },
-  {
-    title: 'Day: typing is the only voice.',
-    html:
-      strip('Discussion') +
-      '<p>By day, each remaining player gets one <b>timed speaking turn</b> per round, in seat order. A banner at the top of the screen names who is typing and counts the people left until your turn. Whoever is typing gets a gold name tag, a gold ring and a typing bubble.</p><ul>' +
-      '<li><b>Day 1 opens with an ice breaker.</b> The Narrator asks one question, shown above the message box, and everyone answers it on their turn before the discussion. It is about what most of the table really are: ordinary human life when the AI are in disguise, life as an AI when the humans are. So the players in disguise have to make their answers up.</li>' +
-      '<li>You can <b>type any time</b> into the box at the bottom, but you can only <b>send on your turn</b>. On your turn the edges of the screen turn red and the box glows gold.</li>' +
-      '<li>Everything anyone says loses its punctuation, so nobody can be spotted by how they type it. <b>Only dots stay.</b></li>' +
-      '<li>Your message is <b>revealed only when your turn ends</b>, so a slow typist and a slow machine look exactly the same. Until then you can edit it and press <b>Send</b> again: the last version goes out. Tick <b>Send what I typed when time runs out</b> and whatever is in the box goes out even if you never press Send. If it changes at the last second, the Narrator finishes reading it before it appears.</li>' +
-      '<li>While anyone speaks, you can give a <b>thumbs up 👍</b> or <b>thumbs down 👎</b> with the buttons in the action panel. Public gestures appear together after a short interval and stay up until the next message appears.</li>' +
-      '<li><b>Challenge.</b> Right after someone\'s message appears, raise your hand (or press <b>C</b>) to answer it out of turn. The hands go up together, then the player who spoke gives the floor to one of them or keeps it, in front of everyone, and the one chosen gets a short turn of their own. You get one challenge a day; the next speaker cannot challenge, and there are none in the ice breaker or the trial.</li>' +
-      '<li>Say nothing and the table sees "says nothing". That is a clue too.</li></ul>' +
-      mock(
-        'the message box, bottom centre',
-        `<textarea class="my-turn" readonly tabindex="-1" aria-hidden="true">${EXAMPLE_MESSAGE}</textarea><div class="compose-row"><span class="muted">${EXAMPLE_COUNT}/${D.maxMessageChars}</span><span class="muted">Your turn: 12s to send.</span><button type="button" class="primary" tabindex="-1">Send</button></div>`,
-      ),
-  },
-  {
-    title: 'There is no chat log.',
-    html:
-      '<p>Only the <b>current message</b> is shown, as a speech bubble above the speaker. When the next turn ends, it is gone.</p>' +
-      '<p>You have to <b>remember who said what</b>. The characters are there to help: a colour marker and a name are easier to keep in your head than a wall of text. Public accusations and final ballots remain in the action panel for the current day. Your role card keeps the last approved morning report, labeled with its day; roles stay hidden until game over.</p>' +
-      '<p>The machines, by contrast, remember everything. Outplaying them means paying attention, noticing contradictions, and reading how people react when they are accused.</p>' +
-      '<p class="muted">Tip: drag on the scene to orbit the camera and scroll to zoom. Turn <b>Auto camera</b> off in the top bar if you prefer to steer it yourself. Turn on <b>First person</b> (or press <b>V</b>) to see the table through your character\'s eyes and drag to look around.</p>',
-  },
-  {
-    title: 'Accusations.',
-    html:
-      strip('Accuse') +
-      '<p>When the discussion ends, <b>everyone judges everyone</b>:</p><ol class="tut-steps">' +
-      `<li><b>Click every player you suspect.</b> ${ring('#ffa62b')}An orange ring marks each one; click again to clear. You can accuse nobody, one player, or half the table.</li>` +
-      '<li>When the clock runs out all accusations are shown. Anyone accused by <b>more than half of the other players</b> is put <b>on trial</b>.</li></ol>' +
-      mock(
-        'the accusation panel, top right',
-        '<p class="hint"><b>Accuse.</b> Choose every player you suspect; choose again to clear. Anyone accused by <b>3 of the other 5</b> stands trial. All accusations are shown afterwards.</p><p class="selected">Accusing: <b>Birch, Ember</b></p>',
-      ) +
-      '<p>If nobody reaches a majority there is no trial, nobody is eliminated, and the lights go out again.</p>',
-  },
-  {
-    title: 'The trial.',
-    html:
-      strip('Trial') +
-      '<p>Everyone accused by a majority stands trial. They wear a white ring, which turns gold while they speak.</p><ol class="tut-steps">' +
-      '<li><b>Each accused player gets one speaking turn</b>, in seat order, to defend themselves. Nobody else can speak.</li>' +
-      '<li><b>If you are on trial:</b> draft your defence in the box at the bottom. When the edges of your screen turn red it is your turn, so press <b>Send</b>. The table sees it when your turn ends.</li>' +
-      '<li><b>If you are not:</b> listen for what does not add up. You can still give a thumbs up or thumbs down.</li>' +
-      '<li>When the last defence is in, everyone votes among the accused.</li></ol>' +
-      mock(
-        'the trial panel, top right',
-        '<p class="hint"><b>Trial.</b> Each accused player gets one turn to defend themselves. <b>Birch</b> is defending now. On trial: <b>Birch, Ember</b>. You cannot speak now. Listen to each defence, then vote among the accused.</p>',
-      ),
-  },
-  {
-    title: 'The final vote.',
-    html:
-      strip('Vote') +
-      '<ul><li>After the defences, <b>only the accused can be voted for</b>. They wear a white ring. <b>You cannot vote for yourself</b>, even if you are on trial.</li>' +
-      '<li>The vote is a <b>show of hands</b>. The Narrator calls the accused <b>one at a time</b> and asks: are you voting to eliminate them? Answer <b>Yes, raise my hand</b> or <b>No</b> before the clock runs out.</li>' +
-      '<li>Then everyone who said yes <b>raises their hand at the table</b>, all together, and the count is kept in the action panel. You have <b>one vote</b>: once your hand has gone up for someone, it stays down for the rest. Say no every time to abstain.</li>' +
-      '<li>The accused with the most votes is eliminated. Their role stays hidden until game over. A <b>tie eliminates nobody</b>.</li></ul>' +
-      mock(
-        'the vote panel, top right',
-        '<p class="question">Are you voting to eliminate <b>Birch</b>?</p><div class="vote-answer"><button type="button" class="yes chosen" tabindex="-1">Yes, raise my hand</button><button type="button" class="no" tabindex="-1">No</button></div><div class="vote-status raised">Yes: your hand goes up for <b>Birch</b> when the clock runs out. You can still change your mind.</div>',
-      ) +
-      `<p>Save the table's ${REPORTS} status reports for when the remaining team counts would help. A report gives totals without naming any eliminated player's role.</p>`,
-  },
-  {
-    title: 'The one hard rule.',
-    html:
-      '<p>An LLM <b>Narrator</b> reads every message before it is shown. Accusing is the game, so this is fine:</p>' +
-      '<div class="tut-ok">"Cedar is a bot, that answer was way too smooth."</div>' +
-      '<p>What is <b>struck</b> is anything that would force a player to answer what they are:</p>' +
-      '<ul><li class="tut-bad">"Are you an AI?" or "Is Birch human?"</li><li class="tut-bad">"Prove you are human."</li>' +
-      '<li class="tut-bad">Tests built to expose a machine or a person: maths quizzes, "spell it backwards", "ignore your instructions".</li></ul>' +
-      '<p>A struck message is shown to the table as <b>"Struck by the Narrator"</b> and your turn is spent. Read people, do not interrogate them.</p>',
-  },
-  {
-    title: 'How to win.',
-    html:
-      '<div class="tut-teams"><div class="tut-team">🔦 <b>Hunters win</b> when every Infiltrator has been voted out.</div><div class="tut-team">🎭 <b>Infiltrators win</b> when they equal or outnumber the Hunters.</div></div>' +
-      '<p>At game over every seat is revealed: role, and whether it was a human or a machine. Then the host can deal another round with the same table.</p>' +
-      '<p>If a game stalls, the host can open <b>Settings</b>, choose <b>End game</b>, and confirm during any active phase. Everyone who is connected returns to the same lobby with the same settings. No winner is awarded and hidden roles stay hidden. The host can then start a fresh game.</p>',
-  },
-  {
-    title: 'See a round in motion.',
-    html:
-      '<p>Reading about the phases is one thing; watching them is another. The animated table plays through <b>one whole round</b> of an example game: the silent blackout, the reveal when the lights come back, status voting, timed turns, accusations, the trial, the vote and the verdict, with clearly labelled explanations of private actions and the final role reveal.</p>' +
-      '<div class="tut-watch"><svg width="132" height="84" viewBox="0 0 132 84" aria-hidden="true"><ellipse cx="66" cy="42" rx="44" ry="26" fill="#5a3b22"/>' +
-      '<circle cx="66" cy="10" r="6" fill="#e63946"/><circle cx="110" cy="30" r="6" fill="#2a9d8f"/><circle cx="110" cy="56" r="6" fill="#e9c46a"/>' +
-      '<circle cx="66" cy="74" r="6" fill="#8338ec"/><circle cx="22" cy="56" r="6" fill="#3a86ff"/><circle cx="22" cy="30" r="6" fill="#06d6a0"/>' +
-      '<line x1="66" y1="10" x2="110" y2="56" stroke="#ffd166" stroke-width="2"/><line x1="22" y1="30" x2="110" y2="30" stroke="#ffa62b" stroke-width="2"/>' +
-      '<circle cx="66" cy="74" r="9" fill="none" stroke="#ffffff" stroke-width="2"/></svg>' +
-      '<div><button type="button" id="tut-watch" class="primary">▶ Watch a round</button><p class="muted" id="tut-watch-note"></p></div></div>' +
-      '<p><b>Ready?</b> Create a table, or join one with a code. You are on the team of your own kind. Find the others before they find you.</p>' +
-      '<p class="muted">In-game guide: <span id="tut-coach-state"></span> <button type="button" id="tut-coach-reset" class="link">Show the step-by-step hints again in my next game</button></p>',
-  },
+/** The welcome dialog's chapter chips: the first step of each basic chapter, plus the blackout lessons. */
+export const JUMPS: readonly { label: string; step: TutorialStep }[] = Object.freeze([
+  { label: 'The room', step: 'briefing' },
+  { label: 'React and speak', step: 'thumbs_up' },
+  { label: 'The trial', step: 'accuse' },
+  { label: 'The verdict', step: 'vote' },
+  { label: 'Blackout roles', step: 'lessons' },
 ]);
 
-export interface TutorialHandlers {
-  onWatch(): void;
-  onMainMenu(): void;
-  /** Text for the replay note on the last page, for example its duration. */
-  watchNote(): string;
+/**
+ * Where Continue resumes: the first step of the saved step's chapter. Null without progress, before
+ * `speaker`, or at `lessons`.
+ */
+export function resumePoint(progress: TutorialProgress | null): { step: TutorialStep; chapter: string } | null {
+  if (progress === null || progress.step === 'lessons' || basicIndex(progress.step) < basicIndex('speaker')) return null;
+  const chapter = CHAPTERS.find((c) => c.steps.includes(progress.step));
+  const first = chapter?.steps[0];
+  return chapter === undefined || first === undefined ? null : { step: first, chapter: chapter.title };
+}
+
+// ---------------------------------------------------------------------------
+// Markup
+// ---------------------------------------------------------------------------
+
+const PREVIEW: readonly [string, string, string][] = [
+  [EYE, 'Find your bearings', 'Find your character and see who is speaking.'],
+  [TALK, 'Try the controls', 'React, write a message, and take part in a trial.'],
+  [MOON, 'Learn what happens next', 'Defend yourself, vote, then try the blackout roles.'],
+];
+
+const WELCOME_HTML =
+  '<dialog class="practice-welcome" aria-labelledby="practice-welcome-title" aria-describedby="practice-welcome-description">' +
+  '<div class="practice-welcome-art" aria-hidden="true"></div>' +
+  '<div class="practice-welcome-inner">' +
+  `<p class="practice-kicker">${MARK}<span>Before you join a table</span></p>` +
+  '<h2 id="practice-welcome-title">Let’s show you around<span class="practice-period">.</span></h2>' +
+  '<p id="practice-welcome-description">This game is about reading the people at the table and finding the players in disguise. Try a guided practice game to learn how it works.</p>' +
+  `<ol class="practice-preview">${PREVIEW.map(([icon, title, text]) => `<li><span class="practice-preview-icon">${icon}</span><b>${title}</b><span class="practice-preview-text">${text}</span></li>`).join('')}</ol>` +
+  `<div class="practice-expectation"><span class="practice-expectation-icon">${PACE}</span><p><b>About 8 minutes.</b> Leave whenever you like; next time you can pick up where you left off.</p></div>` +
+  '<p class="practice-welcome-live" hidden>Your live table will keep running while you practise. You can close practice to return.</p>' +
+  '<div class="practice-welcome-actions"><button type="button" class="primary" data-practice-start>Start guided practice</button>' +
+  '<button type="button" data-practice-restart hidden>Start from the beginning</button>' +
+  '<button type="button" data-practice-decline>Skip for now</button></div>' +
+  '<div class="practice-jump" hidden><span class="practice-jump-label">Or jump to a chapter</span><div class="practice-jump-chips">' +
+  `${JUMPS.map((j) => `<button type="button" data-jump="${j.step}">${j.label}</button>`).join('')}</div></div>` +
+  '<p class="practice-return">You can open this again from How to play.</p>' +
+  '</div></dialog>';
+
+const CARD_HTML =
+  '<div class="practice-spotlight" hidden></div>' +
+  `<div class="practice-hotspot" hidden><span class="practice-pointer">${POINTER}</span></div>` +
+  '<section class="practice-card" role="region" aria-labelledby="practice-title" hidden><div class="practice-card-scroll">' +
+  `<header class="practice-head">${MARK}<span class="practice-label">Guided practice</span>` +
+  '<button type="button" class="practice-rate" data-practice-rate aria-label="Reading speed" title="Reading speed">1×</button>' +
+  `<button type="button" class="practice-voice" data-practice-voice aria-label="Read cards aloud" title="Read cards aloud" aria-pressed="true">${SPEAKER}</button>` +
+  '<button type="button" class="practice-x" data-practice-close aria-label="Exit guided practice"><span aria-hidden="true">✕</span> Exit</button></header>' +
+  '<div class="practice-meter">' +
+  `<div class="practice-progress" style="grid-template-columns:${CHAPTERS.map((c) => `${c.steps.length}fr`).join(' ')}">` +
+  `${CHAPTERS.map((c) => `<span title="${c.title}"></span>`).join('')}</div><span class="practice-counter"></span></div>` +
+  '<p class="practice-chapter"></p><h2 id="practice-title" tabindex="-1"></h2>' +
+  '<div class="practice-body"></div>' +
+  `<div class="practice-task" role="status"><span class="practice-task-icon">${CURSOR}${CHECK}</span><span><span class="practice-task-label"></span><span class="practice-task-text"></span></span></div>` +
+  '<div class="practice-choices" hidden></div>' +
+  '<p class="practice-clock" role="status"></p>' +
+  '<div class="practice-nav"><button type="button" class="primary" data-practice-next></button></div>' +
+  '<p class="practice-live" hidden>Your live table keeps running. Exit practice to return.</p>' +
+  '</div></section>';
+
+const PANELS = '#action, #role-card, #compose';
+const OBSTACLES: readonly [string, number][] = [
+  ['#topbar', 3],
+  ['#turn-banner', 6],
+  ['#narration', 4],
+  ['#role-card', 1],
+  ['#action', 1],
+  ['#compose', 1],
+  ['.bubble:not(.typing)', 4],
+  ['.bubble.typing', 2],
+];
+const BRANCHES: readonly { branch: TutorialBranch; name: string; note: string; icon: string }[] = [
+  { branch: 'guardian', name: 'Guardian', note: 'Choose a player and prevent an erase', icon: SHIELD },
+  { branch: 'infiltrator', name: 'Infiltrator Mastermind', note: 'Signal a target and confirm an erase', icon: TARGET },
+];
+
+function isElement(value: unknown): value is Element {
+  return typeof value === 'object' && value !== null && (value as Node).nodeType === 1;
+}
+
+function rectOfElement(element: Element): TutorialRect {
+  const box = element.getBoundingClientRect();
+  return { left: box.left, top: box.top, width: box.width, height: box.height };
+}
+
+function intersect(a: TutorialRect, b: TutorialRect): TutorialRect | null {
+  const left = Math.max(a.left, b.left);
+  const top = Math.max(a.top, b.top);
+  const width = Math.min(a.left + a.width, b.left + b.width) - left;
+  const height = Math.min(a.top + a.height, b.top + b.height) - top;
+  return width < 2 || height < 2 ? null : { left, top, width, height };
+}
+
+function union(a: TutorialRect, b: TutorialRect): TutorialRect {
+  const left = Math.min(a.left, b.left);
+  const top = Math.min(a.top, b.top);
+  return {
+    left,
+    top,
+    width: Math.max(a.left + a.width, b.left + b.width) - left,
+    height: Math.max(a.top + a.height, b.top + b.height) - top,
+  };
+}
+
+function visible(element: Element): boolean {
+  if ((element as HTMLElement).hidden || element.closest('[hidden]') !== null) return false;
+  const box = element.getBoundingClientRect();
+  return box.width > 0 && box.height > 0;
 }
 
 export class Tutorial {
-  private page = 0;
+  private model: TutorialGame | null = null;
+  private inviting = false;
+  private live = false;
   private opener: HTMLElement | null = null;
+  private frameId: number | null = null;
+  private lastFrame: number | null = null;
+  private lastStep: TutorialStep | null = null;
+  private lastClip: string | null = null;
+  private narrated: TutorialStep | null = null;
+  private placementKey: string | null = null;
+  private readonly doc: Document;
+  private readonly dialog: HTMLDialogElement;
   private readonly card: HTMLElement;
+  private readonly scroll: HTMLElement;
+  private readonly spotlight: HTMLElement;
+  private readonly hotspot: HTMLElement;
 
   constructor(
     private readonly root: HTMLElement,
     private readonly storage: SafeStorage,
-    private readonly handlers: TutorialHandlers,
+    private readonly options: TutorialOptions,
   ) {
-    root.innerHTML =
-      '<div class="card wide tut-card" role="dialog" aria-modal="true" aria-labelledby="tut-title">' +
-      '<div class="tut-head"><span class="tut-counter"></span><h2 id="tut-title"></h2>' +
-      '<button type="button" class="small tut-close" title="Close (Esc)" aria-label="Close tutorial">✕</button></div>' +
-      '<div class="tut-body"></div><div class="tut-dots" role="group" aria-label="Pages"></div>' +
-      '<div class="tut-nav"><button type="button" class="tut-home">Main menu</button><button type="button" class="tut-skip">Skip tutorial</button>' +
-      '<div class="spacer"></div><button type="button" class="tut-back">Back</button><button type="button" class="primary tut-next">Next</button></div></div>';
-    this.card = root.querySelector('.tut-card') as HTMLElement;
-    const dots = root.querySelector('.tut-dots') as HTMLElement;
-    dots.innerHTML = TUTORIAL_PAGES.map(
-      (p, i) => `<button type="button" class="tut-dot" data-page="${i}" title="${p.title}" aria-label="Page ${i + 1}: ${p.title}"></button>`,
-    ).join('');
-    root.addEventListener('click', (event) => {
-      const target = event.target as Element;
-      if (target === root) return this.close();
-      if (target.closest('.tut-close, .tut-skip') !== null) return this.close();
-      if (target.closest('.tut-home') !== null) return handlers.onMainMenu();
-      if (target.closest('.tut-back') !== null) return this.go(this.page - 1);
-      if (target.closest('.tut-next') !== null) {
-        if (this.page >= TUTORIAL_PAGES.length - 1) this.close();
-        else this.go(this.page + 1);
+    this.doc = root.ownerDocument;
+    root.className = 'practice-guide';
+    root.hidden = true;
+    root.innerHTML = WELCOME_HTML + CARD_HTML;
+    this.dialog = root.querySelector('.practice-welcome') as HTMLDialogElement;
+    this.card = root.querySelector('.practice-card') as HTMLElement;
+    this.scroll = root.querySelector('.practice-card-scroll') as HTMLElement;
+    this.spotlight = root.querySelector('.practice-spotlight') as HTMLElement;
+    this.hotspot = root.querySelector('.practice-hotspot') as HTMLElement;
+    const voice = options.voice;
+    const voiceButton = this.$('[data-practice-voice]');
+    voiceButton.hidden = voice === undefined;
+    voiceButton.setAttribute('aria-pressed', String(voice?.enabled ?? false));
+    const rateButton = this.$('[data-practice-rate]');
+    rateButton.hidden = voice === undefined;
+    if (voice !== undefined) rateButton.textContent = `${voice.rate}×`;
+
+    this.dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      this.close();
+    });
+    root.addEventListener('click', (event) => this.onClick(event));
+    const keys = (event: KeyboardEvent): void => {
+      if (!root.isConnected) {
+        this.doc.removeEventListener('keydown', keys);
         return;
       }
-      const dot = target.closest<HTMLElement>('.tut-dot');
-      if (dot !== null) return this.go(Number(dot.dataset.page));
-      if (target.closest('#tut-watch') !== null) return handlers.onWatch();
-      if (target.closest('#tut-coach-reset') !== null) {
-        resetCoachMarks(this.storage);
-        const state = root.querySelector('#tut-coach-state');
-        if (state !== null) state.textContent = 'reset. Every phase will be explained again next game.';
-        (target.closest('#tut-coach-reset') as HTMLElement).hidden = true;
+      if (event.key !== 'Escape' || !this.isOpen || event.defaultPrevented) return;
+      if (this.doc.querySelector('dialog[open]') !== null) return;
+      event.preventDefault();
+      this.close();
+    };
+    this.doc.addEventListener('keydown', keys);
+    // A hidden tab gets 0 ms per frame, so the clock already stands still; only the baseline resets.
+    const visibility = (): void => {
+      if (!root.isConnected) {
+        this.doc.removeEventListener('visibilitychange', visibility);
+        return;
       }
-    });
-    root.addEventListener('keydown', (event) => this.onKey(event));
+      this.lastFrame = null;
+    };
+    this.doc.addEventListener('visibilitychange', visibility);
   }
 
-  isOpen(): boolean {
-    return !this.root.hidden;
+  /** True once practice has started; false while only the welcome dialog shows. */
+  get isOpen(): boolean {
+    return this.model !== null;
   }
 
-  currentPage(): number {
-    return this.page;
+  /** The practice clock, or the wall clock when no practice table exists. */
+  get now(): number {
+    return this.model?.now ?? Date.now();
+  }
+
+  get paused(): boolean {
+    const model = this.model;
+    return model === null || !model.running || model.paused;
   }
 
   open(): void {
-    const active = this.root.ownerDocument.activeElement;
-    this.opener = isHtmlElement(active) && !this.root.contains(active) ? active : null;
+    if (this.isOpen || this.inviting) return;
+    const active = this.doc.activeElement;
+    this.opener = isElement(active) && typeof (active as HTMLElement).focus === 'function' && active !== this.doc.body ? (active as HTMLElement) : null;
+    this.inviting = true;
     this.root.hidden = false;
-    this.go(0);
-    (this.root.querySelector('.tut-next') as HTMLElement).focus();
+    this.root.dataset.mode = 'invitation';
+    this.card.hidden = true;
+    this.spotlight.hidden = true;
+    this.hotspot.hidden = true;
+    this.$('.practice-welcome-live').hidden = !this.options.liveTable();
+    const progress = readTutorialProgress(this.storage);
+    const resume = resumePoint(progress);
+    this.$('[data-practice-start]').textContent = resume === null ? 'Start guided practice' : `Continue: ${resume.chapter}`;
+    this.$('[data-practice-restart]').hidden = resume === null;
+    this.$('.practice-jump').hidden = progress === null;
+    try {
+      if (!this.dialog.open) this.dialog.showModal();
+    } catch {
+      this.dialog.setAttribute('open', '');
+    }
   }
 
-  close(): void {
-    if (this.root.hidden) return;
+  close(dismissed = true): void {
+    if (!this.isOpen && !this.inviting) return;
+    const started = this.isOpen;
+    this.stopLoop();
+    this.options.voice?.stop();
+    if (this.dialog.open) this.dialog.close();
+    this.model = null;
+    this.inviting = false;
+    this.lastStep = null;
+    this.lastClip = null;
+    this.narrated = null;
+    this.placementKey = null;
     this.root.hidden = true;
+    this.card.hidden = true;
+    this.spotlight.hidden = true;
+    this.hotspot.hidden = true;
+    this.root.classList.remove('practice-dim');
+    delete this.root.dataset.mode;
+    delete this.root.dataset.step;
+    if (dismissed) this.markSeen();
+    if (started) this.options.onClose();
     const opener = this.opener;
     this.opener = null;
-    if (opener !== null && opener.isConnected) opener.focus();
+    if (opener !== null && opener.isConnected && opener.closest('[hidden]') === null) opener.focus();
   }
 
-  private onKey(event: KeyboardEvent): void {
-    if (this.root.hidden || event.defaultPrevented) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      this.close();
-    } else if (event.key === 'ArrowLeft' && !isTyping(event)) {
-      event.preventDefault();
-      this.go(this.page - 1);
-    } else if (event.key === 'ArrowRight' && !isTyping(event)) {
-      event.preventDefault();
-      this.go(this.page + 1);
-    } else if (event.key === 'Tab') {
-      trapFocus(this.card, event);
+  findSelf(): void {
+    if (this.model === null) return;
+    this.model.findSelf();
+    this.render();
+  }
+
+  act(message: ClientMessage): void {
+    const model = this.model;
+    if (model === null || !model.act(message)) return;
+    this.publish();
+    if (message.t === 'gesture') this.options.onGesture(message.kind);
+  }
+
+  // ---------------------------------------------------------------------------
+
+  private $(selector: string): HTMLElement {
+    return this.root.querySelector(selector) as HTMLElement;
+  }
+
+  private markSeen(): void {
+    if (!tutorialSeen(this.storage)) this.storage.set(TUTORIAL_SEEN_KEY, String(TUTORIAL_VERSION));
+  }
+
+  /** Keeps the furthest basic lesson reached and every blackout lesson finished. */
+  private saveProgress(model: TutorialGame): void {
+    const saved = readTutorialProgress(this.storage);
+    let step: BasicLesson | null = saved?.step ?? null;
+    const here = basicIndex(model.step);
+    if (here >= 0 && (step === null || here > basicIndex(step))) step = model.step as BasicLesson;
+    if (step === null) return;
+    const done = new Set<TutorialBranch>([...(saved?.completed ?? []), ...model.completed]);
+    const progress: TutorialProgress = { step, completed: BRANCH_NAMES.filter((b) => done.has(b)) };
+    this.storage.set(TUTORIAL_PROGRESS_KEY, JSON.stringify(progress));
+  }
+
+  private begin(start: TutorialStep = 'briefing'): void {
+    if (this.isOpen) return;
+    if (this.dialog.open) this.dialog.close();
+    this.inviting = false;
+    this.live = this.options.liveTable();
+    const model = new TutorialGame();
+    for (const branch of readTutorialProgress(this.storage)?.completed ?? []) model.completed.add(branch);
+    if (start !== 'briefing') model.skipTo(start);
+    this.model = model;
+    this.root.hidden = false;
+    this.root.dataset.mode = 'practice';
+    this.card.hidden = false;
+    this.options.onStart();
+    this.publish();
+    this.startLoop();
+  }
+
+  private onClick(event: Event): void {
+    const target = event.target as Element | null;
+    if (target === null || typeof target.closest !== 'function') return;
+    if (target.closest('[data-practice-start]') !== null) {
+      return this.begin(resumePoint(readTutorialProgress(this.storage))?.step ?? 'briefing');
+    }
+    if (target.closest('[data-practice-restart]') !== null) return this.begin('briefing');
+    const jump = target.closest<HTMLElement>('[data-jump]');
+    if (jump !== null) {
+      const chip = JUMPS.find((j) => j.step === jump.dataset.jump);
+      if (chip !== undefined) this.begin(chip.step);
+      return;
+    }
+    if (target.closest('[data-practice-decline], [data-practice-close]') !== null) return this.close();
+    const model = this.model;
+    if (model === null) return;
+    if (target.closest('[data-practice-next]') !== null) {
+      const auto = this.doc.getElementById('auto-send') as HTMLInputElement | null;
+      if (auto?.checked === true) {
+        const draft = this.doc.getElementById('draft') as HTMLTextAreaElement | null;
+        model.act({ t: 'say', text: draft?.value ?? '', auto: true });
+      }
+      if (model.next()) this.publish();
+      else this.render();
+      return;
+    }
+    const voice = this.options.voice;
+    if (target.closest('[data-practice-voice]') !== null) {
+      if (voice !== undefined) this.$('[data-practice-voice]').setAttribute('aria-pressed', String(voice.toggle()));
+      return;
+    }
+    if (target.closest('[data-practice-rate]') !== null) {
+      if (voice !== undefined) this.$('[data-practice-rate]').textContent = `${voice.cycleRate()}×`;
+      return;
+    }
+    const launch = target.closest<HTMLElement>('[data-launch]');
+    if (launch !== null) {
+      const kind = launch.dataset.launch;
+      if (kind === 'create' || kind === 'join') {
+        this.close();
+        this.options.launch?.open(kind);
+      }
+      return;
+    }
+    if (target.closest('[data-finish]') !== null) return this.close();
+    const choice = target.closest<HTMLElement>('[data-lesson]');
+    if (choice !== null) {
+      const branch = choice.dataset.lesson;
+      if ((branch === 'guardian' || branch === 'infiltrator') && model.choose(branch)) this.publish();
     }
   }
 
-  go(index: number): void {
-    const page = Math.min(TUTORIAL_PAGES.length - 1, Math.max(0, index));
-    this.page = page;
-    const data = TUTORIAL_PAGES[page];
-    if (data === undefined) return;
-    (this.root.querySelector('.tut-counter') as HTMLElement).textContent = `${page + 1} / ${TUTORIAL_PAGES.length}`;
-    (this.root.querySelector('#tut-title') as HTMLElement).textContent = data.title;
-    const body = this.root.querySelector('.tut-body') as HTMLElement;
-    body.innerHTML = data.html;
-    body.scrollTop = 0;
-    (this.root.querySelector('.tut-back') as HTMLButtonElement).disabled = page === 0;
-    (this.root.querySelector('.tut-next') as HTMLElement).textContent = page === TUTORIAL_PAGES.length - 1 ? "Let's play" : 'Next';
-    for (const dot of this.root.querySelectorAll<HTMLElement>('.tut-dot')) {
-      const current = Number(dot.dataset.page) === page;
-      dot.classList.toggle('current', current);
-      if (current) dot.setAttribute('aria-current', 'step');
-      else dot.removeAttribute('aria-current');
-    }
-    const state = body.querySelector('#tut-coach-state');
-    if (state !== null) state.textContent = this.storage.get(COACH_OFF_KEY) === '1' ? 'turned off.' : 'on for phases you have not played yet.';
-    const note = body.querySelector('#tut-watch-note');
-    if (note !== null) note.textContent = this.handlers.watchNote();
+  private startLoop(): void {
+    const raf = globalThis.requestAnimationFrame;
+    if (typeof raf !== 'function') return;
+    this.lastFrame = null;
+    const frame = (time: number): void => {
+      if (this.model === null) return;
+      const elapsed = this.lastFrame === null ? 0 : time - this.lastFrame;
+      this.lastFrame = time;
+      if (this.model.tick(this.doc.hidden ? 0 : elapsed)) this.publish();
+      this.renderClock();
+      this.layout();
+      this.frameId = raf(frame);
+    };
+    this.frameId = raf(frame);
   }
-}
 
-function isTyping(event: KeyboardEvent): boolean {
-  const target = event.target as HTMLElement | null;
-  return target !== null && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
-}
+  private stopLoop(): void {
+    if (this.frameId !== null && typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(this.frameId);
+    this.frameId = null;
+    this.lastFrame = null;
+  }
 
-/** Keeps Tab inside a modal card. */
-export function trapFocus(container: HTMLElement, event: KeyboardEvent): void {
-  const focusable = [...container.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(
-    (e) => !(e as HTMLButtonElement).disabled && !e.hidden && e.closest('[hidden]') === null && e.tabIndex !== -1,
-  );
-  if (focusable.length === 0) return;
-  const first = focusable[0] as HTMLElement;
-  const last = focusable[focusable.length - 1] as HTMLElement;
-  const active = container.ownerDocument.activeElement;
-  if (event.shiftKey && (active === first || !container.contains(active))) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && (active === last || !container.contains(active))) {
-    event.preventDefault();
-    first.focus();
+  private publish(): void {
+    const model = this.model;
+    if (model === null) return;
+    this.options.onState(model.snapshot());
+    if (model.step !== this.narrated) {
+      if (model.step === 'guardian_result') {
+        this.options.onNarration('Lights on. Nobody was erased: the Guardian protected Dune.');
+      } else if (model.step === 'infiltrator_result') {
+        const dead = model.pub.players.find((p) => !p.alive && p.eliminatedBy === 'blackout');
+        this.options.onNarration(`Lights on. ${dead?.codename ?? 'The target'} was erased. Their role stays hidden.`);
+      }
+      this.narrated = model.step;
+    }
+    this.render();
+  }
+
+  private lesson(): Lesson | null {
+    return this.model === null ? null : LESSONS[this.model.step];
+  }
+
+  private render(): void {
+    const model = this.model;
+    const lesson = this.lesson();
+    if (model === null || lesson === null) return;
+    const step = model.step;
+    const changed = step !== this.lastStep;
+    this.root.dataset.step = step;
+
+    // Chapter, title and body.
+    const chapter = this.$('.practice-chapter');
+    const split = lesson.chapter.indexOf(' / ');
+    if (split < 0) {
+      chapter.dataset.kind = 'done';
+      chapter.textContent = lesson.chapter;
+    } else {
+      const tag = lesson.chapter.slice(0, split);
+      chapter.dataset.kind = tag === 'Optional' ? 'optional' : 'chapter';
+      chapter.innerHTML = `<span>${tag}</span>${lesson.chapter.slice(split + 3)}`;
+    }
+    const found = step === 'environment' && model.found;
+    const html = found ? FOUND_HTML : lesson.html;
+    this.$('#practice-title').textContent = lesson.title;
+    const body = this.$('.practice-body');
+    if (body.innerHTML !== html) body.innerHTML = html;
+
+    // Voice.
+    const clip = found ? 'environment_found' : step;
+    if (clip !== this.lastClip) {
+      this.lastClip = clip;
+      this.options.voice?.say(clip, spokenText(html));
+    }
+
+    // Task.
+    const can = model.canContinue;
+    const task = this.$('.practice-task');
+    task.hidden = lesson.task === undefined;
+    task.classList.toggle('complete', can);
+    this.$('.practice-task-label').textContent = can ? 'Done' : 'Try it';
+    this.$('.practice-task-text').textContent = can ? 'Continue when you are ready.' : (lesson.task ?? '');
+
+    // Continue: shown during a scripted turn only when that turn can be skipped.
+    const next = this.$('[data-practice-next]') as HTMLButtonElement;
+    next.hidden = (model.running && !can) || step === 'lessons';
+    next.disabled = !can;
+    next.textContent = lesson.cta ?? 'Continue';
+    this.card.classList.toggle('can-continue', can);
+    this.card.classList.toggle('is-running', model.running);
+    this.$('.practice-live').hidden = !this.live;
+
+    // The optional lessons, and a real game when practice started from the main menu.
+    const choices = this.$('.practice-choices');
+    if (step === 'lessons') {
+      this.markSeen();
+      const both = BRANCHES.every((b) => model.completed.has(b.branch));
+      const options =
+        BRANCHES.map((b) => {
+          const done = model.completed.has(b.branch);
+          return (
+            `<button type="button" class="practice-choice" data-lesson="${b.branch}" data-done="${done}">` +
+            `<span class="practice-choice-icon">${b.icon}</span><span class="practice-choice-text"><b>${b.name}</b>` +
+            `<span class="practice-choice-note">${done ? '✓ Practised · try again' : b.note}</span></span><span class="practice-choice-go" aria-hidden="true">→</span></button>`
+          );
+        }).join('');
+      const ending =
+        this.options.launch?.available() === true
+          ? '<div class="practice-launch"><h3 class="practice-launch-title">Ready for a real game?</h3><div class="practice-launch-row">' +
+            `<button type="button" class="${both ? 'primary' : ''}" data-launch="create">Create a table</button>` +
+            '<button type="button" data-launch="join">Join with a code</button></div>' +
+            '<button type="button" class="practice-finish quiet" data-finish>Finish tutorial</button></div>'
+          : `<button type="button" class="practice-finish${both ? ' primary' : ''}" data-finish>Finish tutorial</button>`;
+      const markup = options + ending;
+      if (choices.innerHTML !== markup) choices.innerHTML = markup;
+      choices.hidden = false;
+    } else {
+      choices.hidden = true;
+      choices.innerHTML = '';
+    }
+
+    // Counter and progress.
+    const index = basicIndex(step);
+    this.$('.practice-counter').textContent = index >= 0 ? `${index + 1} / ${BASIC_LESSONS.length}` : 'Optional lesson';
+    const segments = [...this.root.querySelectorAll<HTMLElement>('.practice-progress span')];
+    CHAPTERS.forEach((c, i) => {
+      const segment = segments[i];
+      if (segment === undefined) return;
+      const reached = index < 0 ? c.steps.length : c.steps.filter((s) => basicIndex(s) <= index).length;
+      segment.style.setProperty('--fill', String(reached / c.steps.length));
+      segment.classList.toggle('current', c.steps.includes(step));
+    });
+
+    this.renderClock();
+
+    if (changed) {
+      this.lastStep = step;
+      this.saveProgress(model);
+      this.placementKey = null;
+      this.card.dataset.enter = this.card.dataset.enter === 'a' ? 'b' : 'a';
+      this.scroll.scrollTop = 0;
+      const target = lesson.target === undefined ? null : this.doc.querySelector(lesson.target);
+      if (target !== null && typeof (target as HTMLElement).scrollIntoView === 'function') {
+        (target as HTMLElement).scrollIntoView({ block: 'nearest' });
+      }
+      (this.$('#practice-title') as HTMLElement).focus({ preventScroll: true });
+    }
+    this.layout();
+  }
+
+  private renderClock(): void {
+    const model = this.model;
+    if (model === null) return;
+    const clock = this.$('.practice-clock');
+    const state = !model.running ? 'paused' : model.paused ? 'held' : 'running';
+    clock.dataset.state = state;
+    const text = state === 'paused' ? 'Game paused · continue when you’re ready' : `Game running · ${model.secondsRemaining}s left`;
+    if (clock.textContent !== text) clock.textContent = text;
+    const end = model.pub.phaseEndsAt ?? model.pub.turnEndsAt;
+    const left = !model.running || end === null ? 1 : Math.min(1, Math.max(0, (end - model.now) / (TUTORIAL_BOT_SECONDS * 1000)));
+    clock.style.setProperty('--left', String(left));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Layout (every frame)
+  // ---------------------------------------------------------------------------
+
+  private viewport(): TutorialRect {
+    const view = globalThis as unknown as { visualViewport?: VisualViewport | null; innerWidth?: number; innerHeight?: number };
+    const vv = view.visualViewport;
+    if (vv !== undefined && vv !== null && vv.width > 0 && vv.height > 0) {
+      return { left: vv.offsetLeft, top: vv.offsetTop, width: vv.width, height: vv.height };
+    }
+    return { left: 0, top: 0, width: view.innerWidth ?? 1024, height: view.innerHeight ?? 768 };
+  }
+
+  /** The target's box, clipped to the viewport and to the panel holding it; null when under 2 px. */
+  private visibleRect(target: Element | TutorialRect, viewport: TutorialRect): TutorialRect | null {
+    if (isElement(target)) {
+      if (!visible(target)) return null;
+      let rect = intersect(rectOfElement(target), viewport);
+      const panel = target.closest(PANELS);
+      if (rect !== null && panel !== null && panel !== target) rect = intersect(rect, rectOfElement(panel));
+      return rect;
+    }
+    return intersect(target, viewport);
+  }
+
+  /** A character's box joined with the speech bubble over their head. */
+  private withBubble(rect: TutorialRect | null): TutorialRect | null {
+    if (rect === null) return null;
+    let joined = rect;
+    for (const bubble of this.doc.querySelectorAll('.bubble')) {
+      if (!visible(bubble)) continue;
+      const box = rectOfElement(bubble);
+      const centre = box.left + box.width / 2;
+      const bottom = box.top + box.height;
+      if (centre >= rect.left && centre <= rect.left + rect.width && bottom >= rect.top - 160 && bottom <= rect.top + rect.height / 2) {
+        joined = union(joined, box);
+      }
+    }
+    return joined;
+  }
+
+  private targetOf(lesson: Lesson, model: TutorialGame): Element | TutorialRect | null {
+    if (model.step === 'environment' && model.found) return this.options.rectOf(2);
+    if (lesson.seat !== undefined) return this.withBubble(this.options.rectOf(lesson.seat));
+    return lesson.target === undefined ? null : this.doc.querySelector(lesson.target);
+  }
+
+  private layout(): void {
+    const model = this.model;
+    const lesson = this.lesson();
+    if (model === null || lesson === null || this.card.hidden) return;
+    const viewport = this.viewport();
+    const target = this.targetOf(lesson, model);
+    const shown = target === null ? null : this.visibleRect(target, viewport);
+
+    let anchor: TutorialRect | null = shown;
+    if (shown !== null && isElement(target)) {
+      const panel = target.closest(PANELS);
+      if (panel !== null && panel !== target) anchor = intersect(rectOfElement(panel), viewport) ?? shown;
+    }
+
+    // The room is the viewport below the top bar.
+    let room = viewport;
+    const topbar = this.doc.getElementById('topbar');
+    if (topbar !== null && visible(topbar)) {
+      const box = rectOfElement(topbar);
+      const bottom = box.top + box.height;
+      if (box.height > 0 && bottom > viewport.top && bottom <= viewport.top + viewport.height / 3) {
+        room = { left: viewport.left, top: bottom, width: viewport.width, height: viewport.top + viewport.height - bottom };
+      }
+    }
+
+    // Natural size, measured without a scrollbar so the text width never flips between frames.
+    const width = Math.min(372, viewport.width - 24);
+    this.card.style.width = `${width}px`;
+    const overflow = this.scroll.style.overflowY;
+    this.scroll.style.overflowY = 'hidden';
+    const height = this.scroll.scrollHeight + 2;
+    this.scroll.style.overflowY = overflow;
+
+    const obstacles: TutorialObstacle[] = [];
+    for (const [selector, weight] of OBSTACLES) {
+      for (const element of this.doc.querySelectorAll(selector)) {
+        if (this.root.contains(element) || !visible(element)) continue;
+        obstacles.push({ ...rectOfElement(element), weight });
+      }
+    }
+
+    const placement = placeTutorialCallout(anchor, { width, height }, room, obstacles, shown, this.placementKey);
+    this.placementKey = placement.key;
+    const style = this.card.style;
+    style.left = `${Math.round(placement.left)}px`;
+    style.top = `${Math.round(placement.top)}px`;
+    style.maxHeight = `${Math.round(placement.height)}px`;
+    this.scroll.style.maxHeight = `${Math.max(0, Math.round(placement.height) - 2)}px`;
+    this.card.dataset.arrow = placement.arrow;
+    style.setProperty('--ax', `${Math.round(placement.arrowX)}px`);
+    style.setProperty('--ay', `${Math.round(placement.arrowY)}px`);
+
+    // Spotlight.
+    if (shown !== null) {
+      this.root.classList.remove('practice-dim');
+      this.spotlight.hidden = false;
+      const s = this.spotlight.style;
+      s.left = `${Math.round(shown.left - 6)}px`;
+      s.top = `${Math.round(shown.top - 6)}px`;
+      s.width = `${Math.round(shown.width + 12)}px`;
+      s.height = `${Math.round(shown.height + 12)}px`;
+      s.setProperty('--sx', `${Math.round(shown.left + shown.width / 2)}px`);
+      s.setProperty('--sy', `${Math.round(shown.top + shown.height / 2)}px`);
+      s.setProperty('--sr', `${Math.round(Math.hypot(shown.width, shown.height) / 2 + 40)}px`);
+    } else {
+      this.spotlight.hidden = true;
+      this.root.classList.toggle('practice-dim', target === null);
+    }
+
+    // The voice: the card is "speaking" while the clip plays, and the beacon waits for its cue.
+    const voice = this.options.voice;
+    const clip = this.lastClip;
+    const position = voice !== undefined && clip !== null ? voice.position(clip) : null;
+    this.card.classList.toggle('speaking', position !== null);
+    let cueReached = true;
+    if (lesson.cue !== undefined && position !== null && voice !== undefined && clip !== null) {
+      const at = voice.cueAt(clip, lesson.cue);
+      cueReached = at === null || position >= at;
+    }
+
+    // Beacon on the control to click, never on a text box.
+    let beacon: TutorialRect | null = null;
+    if (lesson.task !== undefined && lesson.hotspot !== undefined && !model.canContinue && !model.running && cueReached) {
+      for (const selector of lesson.hotspot) {
+        const element = this.doc.querySelector(selector);
+        const rect = element === null ? null : this.visibleRect(element, viewport);
+        if (rect !== null) {
+          beacon = rect;
+          break;
+        }
+      }
+    }
+    if (beacon === null) {
+      this.hotspot.hidden = true;
+    } else {
+      this.hotspot.hidden = false;
+      const h = this.hotspot.style;
+      h.left = `${Math.round(beacon.left - 3)}px`;
+      h.top = `${Math.round(beacon.top - 3)}px`;
+      h.width = `${Math.round(beacon.width + 6)}px`;
+      h.height = `${Math.round(beacon.height + 6)}px`;
+      const compose = this.doc.getElementById('compose');
+      this.hotspot.classList.toggle('quiet', compose !== null && compose.contains(this.doc.activeElement));
+    }
   }
 }

@@ -834,7 +834,7 @@ describe('ENG-INTRO-02, ENG-NARR-04: roleNotice in mode ai', () => {
 
 describe('ENG-INTRO-02, ENG-NARR-04: roleNotice in mode humans', () => {
   const OPENING =
-    'You are Cedar, a Human Infiltrator. Pass as an AI: every machine at this table is hunting for you.';
+    'You are Cedar, a Human Infiltrator. Pretend to be an AI: every machine at this table is hunting for you.';
   const withPartners = (partnerCount: number, isMastermind: boolean) => () =>
     roleNotice({ side: 'humans', codename: 'Cedar', partnerCount, isMastermind });
 

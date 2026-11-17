@@ -619,6 +619,7 @@ const CONFIG_KEYS = [
   'enableGuardian',
   'enableExaminer',
   'startWithDay',
+  'statusReports',
   'icebreaker',
   'challenges',
   'challengeSeconds',
@@ -641,6 +642,7 @@ const BOOLEAN_KEYS = [
   'enableGuardian',
   'enableExaminer',
   'startWithDay',
+  'statusReports',
   'icebreaker',
   'challenges',
 ] as const;
@@ -719,6 +721,7 @@ function configOracle(partial: unknown, base: GameConfig): GameConfig {
     enableGuardian: booleanFrom('enableGuardian'),
     enableExaminer: booleanFrom('enableExaminer'),
     startWithDay: booleanFrom('startWithDay'),
+    statusReports: booleanFrom('statusReports'),
     icebreaker: booleanFrom('icebreaker'),
     challenges: booleanFrom('challenges'),
     challengeSeconds: numberFrom(

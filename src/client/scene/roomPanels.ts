@@ -11,21 +11,21 @@ export const RED = '#ff4d3a';
 /** Height-map level of a flat face. */
 export const REST = 0.5;
 
-/** Text painted into the scene. Keep it centralised so every sign agrees with the Narrator vocabulary. */
+/** Text painted into the scene, kept in one place. These are the reference game's signs, word for word. */
 export const SIGNS = {
-  controlRoom: 'CONTROL ROOM',
-  backStencil: ['LEVEL B4', 'TABLE CHAMBER'],
+  controlRoom: 'SWITCH ROOM',
+  backStencil: ['SECTOR G', 'COUNCIL CHAMBER'],
   backStencilSmall: ['B4'],
-  frontStencil: ['SESSION IN PROGRESS', 'ACCESS RESTRICTED'],
+  frontStencil: ['SILENCE PROTOCOL', 'IN EFFECT'],
   sideDoor: 'NO RE-ENTRY',
-  tapePlate: 'NARRATOR',
-  tapePlateSub: 'SESSION CONTROL',
+  tapePlate: 'WARDEN',
+  tapePlateSub: 'COUNCIL MAINFRAME',
   tapeBay: 'MAGNETIC TAPE UNIT',
-  seatScreen: ['PLAYER TERMINAL', 'LINK ........ SEALED', 'CHAT HISTORY NONE', 'MEMORY ...... NONE', '', '> AWAITING TURN'],
+  seatScreen: ['COUNCIL TERMINAL', 'LINK ........ SEALED', 'SILENCE PROTOCOL ON', 'MEMORY ...... NONE', '', '> AWAITING TURN'],
   keypad: 'LOCKED',
   breaker: ['MAIN BUS  480V', 'DANGER', 'HIGH VOLTAGE'],
   trolley: 'SOUND MONITOR',
-  rackLabels: ['BUS', 'SYNC', 'CLOCK', 'RELAY', 'CORE', 'LINE', 'GATE', 'PHASE', 'CARRIER', 'STORE', 'SENSE', 'DRIVE'],
+  rackLabels: ['BUS A', 'BUS B', 'SYNC', 'CLOCK', 'RELAY', 'CORE 1', 'CORE 2', 'LINE', 'GATE', 'PHASE', 'CARRIER', 'STORE', 'SENSE', 'DRIVE'],
 } as const;
 
 type Ctx = CanvasRenderingContext2D;

@@ -1400,6 +1400,9 @@ export class Game {
     const scale = this.pauseScale();
     const endsAt = this.startedAt + pauseMs(INTRO_MS, scale);
     this.table.phaseEndsAt = endsAt;
+    // State first, then the Narrator's welcome, then the role notices (G intro order). The client builds its HUD on
+    // the first state, so a narration that came first would be dropped on the first game of a page session.
+    this.push();
 
     const line = introText({
       side: config.infiltratorSide,
@@ -1424,7 +1427,6 @@ export class Game {
       }
     }
 
-    this.push();
     await this.waitUntil(endsAt);
   }
 
@@ -1476,10 +1478,10 @@ export class Game {
   // -------------------------------------------------------------------------------------------
 
   /**
-   * The run loop after the intro. A day-first game repeats: day number up, status vote (while a report
-   * remains), discussion, accusations, then the result (no trial, or trial and final vote), then blackout
-   * and lights on. A blackout-first game starts with blackout and lights on. A decided game ends in
-   * `over()`. Each slot takes its own phase, and the loop keeps no other state.
+   * The run loop after the intro. A day-first game repeats: day number up, status vote (only when the host
+   * turned `statusReports` on, and while a report remains), discussion, accusations, then the result (no trial,
+   * or trial and final vote), then blackout and lights on. A blackout-first game starts with blackout and
+   * lights on. A decided game ends in `over()`. Each slot takes its own phase, and the loop keeps no other state.
    */
   private async loop(): Promise<void> {
     if (!this.table.config.startWithDay) {
@@ -1491,8 +1493,11 @@ export class Game {
     }
     for (;;) {
       this.table.dayNumber += 1;
+      this.table.discussionRound = 0;
       this.log.addPhase('day', this.table.dayNumber);
-      if (this.table.statusReportsRemaining > 0) {
+      // Status reports are a host setting and are off by default (build/03 section 5). With the setting off the
+      // table never enters `day_status_vote`, so no hand, no AI ask and no report is ever spent.
+      if (this.table.config.statusReports && this.table.statusReportsRemaining > 0) {
         await this.statusVote();
       }
       await this.discussion();
@@ -1762,7 +1767,7 @@ export class Game {
     }
     for (let round = 1; round <= totalRounds; round += 1) {
       schedule.round = round;
-      schedule.order = speakingOrder(this.livingNumbers(), day);
+      schedule.order = this.dayOrder(day);
       this.table.discussionRound = round;
       for (const [index, seat] of schedule.order.entries()) {
         if (this.table.seats[seat]?.alive !== true) {
@@ -1794,7 +1799,7 @@ export class Game {
     this.announce(icebreakerStart({ day: schedule.day, question }, this.services.rng));
 
     schedule.round = 0;
-    schedule.order = speakingOrder(this.livingNumbers(), schedule.day);
+    schedule.order = this.dayOrder(schedule.day);
     for (const [index, seat] of schedule.order.entries()) {
       if (this.table.seats[seat]?.alive !== true) {
         continue;
@@ -1967,8 +1972,10 @@ export class Game {
         acceptBoolean,
         seat,
       ).then((raised) => {
-        if (raised === true && this.table.challenge?.stage === 'call' && this.setCallHand(seat, true)) {
-          this.push();
+        // An AI's hand is stored silently and stays hidden until the grant (G game.ts runChallenge). A broadcast here
+        // would tell anyone watching the socket which named player is an AI.
+        if (raised === true && this.table.challenge?.stage === 'call') {
+          this.setCallHand(seat, true);
         }
       });
     }
@@ -2137,6 +2144,17 @@ export class Game {
     return this.table.config.turnSeconds * 1000;
   }
 
+  /**
+   * Day `day`'s speaking order over the living seats (ENG-RULE-01). When the humans are in disguise the start moves
+   * forward to the next AI seat, so an AI opens the ice breaker and every discussion round (build/14 section 3).
+   * While that game runs a living AI always exists: the humans win the moment they equal the AI.
+   */
+  private dayOrder(day: number): number[] {
+    const canOpen =
+      this.table.config.infiltratorSide === 'humans' ? (seat: number) => this.table.seats[seat]?.isAI === true : undefined;
+    return speakingOrder(this.livingNumbers(), day, canOpen);
+  }
+
   /** The living seat numbers, ascending. */
   private livingNumbers(): number[] {
     return this.livingSeats().map((seat) => seat.seat);
@@ -2184,7 +2202,7 @@ export class Game {
       explicitSends: 0,
     };
     this.turn = run;
-    this.table.turn = { speakerSeat: seat, endsAt, open: true, pendingText: null };
+    this.table.turn = { speakerSeat: seat, endsAt, open: true, pendingText: null, sentText: null };
     this.table.reviewing = false;
     this.table.earlyChallengeHands = [];
     if (kind === 'challenge' && this.table.challenge !== null) {
@@ -2242,7 +2260,7 @@ export class Game {
     const living = new Set(this.livingNumbers());
     const rest = schedule.order.slice(schedule.index + 1).filter((seat) => living.has(seat));
     for (let round = schedule.round + 1; round <= schedule.totalRounds; round += 1) {
-      rest.push(...speakingOrder(this.livingNumbers(), schedule.day));
+      rest.push(...this.dayOrder(schedule.day));
     }
     return rest;
   }
@@ -2293,6 +2311,10 @@ export class Game {
     this.cancelDraft(run);
     run.explicitSends += 1;
     this.queue(run, text, 'explicit');
+    if (this.table.turn !== null) {
+      // The speaker's own "Sent" state comes from explicit sends only (G sentText). Drafts and the AI never set it.
+      this.table.turn.sentText = text;
+    }
     const memberId = this.humanOf(run.seat);
     if (memberId === null) {
       return;
@@ -2317,9 +2339,9 @@ export class Game {
   }
 
   /**
-   * A draft that stayed unchanged for `DRAFT_SETTLE_MS` (ENG-TURN-05). It queues silently, and only the
-   * speaker's private state changes. A draft that settles after input closed stays unsettled, so the
-   * buzzer rule applies to it.
+   * A draft that stayed unchanged for `DRAFT_SETTLE_MS` (ENG-TURN-05). It queues silently and sends nothing,
+   * not even to the speaker: the speaker's `submitted` and `sentText` come from explicit sends only (G queueDraft).
+   * A draft that settles after input closed stays unsettled, so the buzzer rule applies to it.
    */
   private settleDraft(run: TurnRun, draft: Draft): void {
     if (run.draft !== draft || !this.inputOpen(run)) {
@@ -2327,10 +2349,6 @@ export class Game {
     }
     run.draft = null;
     this.queue(run, draft.text, 'draft');
-    const memberId = this.humanOf(run.seat);
-    if (memberId !== null) {
-      this.pushStateTo(memberId);
-    }
   }
 
   /** Cancels the run's unsettled draft and its settle timer. A no-op when no draft is waiting. */
@@ -2767,6 +2785,7 @@ export class Game {
   private async trial(): Promise<void> {
     this.enterPhase('day_trial');
     this.table.phaseEndsAt = null;
+    this.table.discussionRound = 0;
     const accused = [...this.table.suspects].sort((a, b) => a - b);
     const names = accused.map((seat) => this.codenameOf(seat));
     const schedule: Schedule = {

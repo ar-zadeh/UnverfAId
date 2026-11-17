@@ -94,6 +94,7 @@ const configArb = fc
     enableGuardian: optional(boolArb),
     enableExaminer: optional(boolArb),
     startWithDay: optional(boolArb),
+    statusReports: optional(boolArb),
     icebreaker: optional(boolArb),
     challenges: optional(boolArb),
     aiModels: optional(
@@ -243,6 +244,7 @@ const CONFIG_KEYS: readonly string[] = [
   'enableGuardian',
   'enableExaminer',
   'startWithDay',
+  'statusReports',
   'icebreaker',
   'challenges',
   'challengeSeconds',

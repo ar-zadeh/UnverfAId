@@ -1,0 +1,441 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.1 Point the steering at 02-rules-engine": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521263029
+      },
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521271869
+      },
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521351282
+      }
+    ],
+    "2.1 Timing module": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521263114
+      },
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521365420
+      },
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794526422376
+      }
+    ],
+    "2.2 Services interfaces": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521263179
+      },
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521365474
+      },
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794526422480
+      }
+    ],
+    "2.3 Fake clock": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521263254
+      }
+    ],
+    "3.1 Configuration merging": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521263338
+      },
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521365540
+      },
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794526422557
+      }
+    ],
+    "3.2 Seat assignment": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521263429
+      }
+    ],
+    "3.3 Counting rules": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521263497
+      }
+    ],
+    "3.4 Rule property tests": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521263581
+      }
+    ],
+    "3.5 Fixed narration": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521263673
+      },
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521365603
+      },
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794526422646
+      }
+    ],
+    "3.6 Narration property test": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521263758
+      }
+    ],
+    "3.7 Built-in questions and history": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521263829
+      }
+    ],
+    "3.8 Question history property test": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521263925
+      }
+    ],
+    "4.1 Transcript": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521264013
+      },
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521365662
+      },
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794526423065
+      }
+    ],
+    "4.2 Transcript property test": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521264091
+      }
+    ],
+    "4.3 MockBrain and neutral personas": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521264158
+      }
+    ],
+    "4.4 MockModerator": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521264224
+      },
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794526432982
+      }
+    ],
+    "4.5 Recording host": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521264294
+      }
+    ],
+    "5. Checkpoint: foundations": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521264346
+      }
+    ],
+    "6.1 Game shell, state, snapshot, and pushes": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521264406
+      }
+    ],
+    "6.2 Tokens, work, waiting, segments, and abort": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521264462
+      }
+    ],
+    "6.3 Handle skeleton, eliminated-player rejection, and Audience": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521264513
+      }
+    ],
+    "6.4 Game driver core and engine doubles": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521264574
+      }
+    ],
+    "7.1 Setup, intro, and the run loop": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521264641
+      }
+    ],
+    "7.2 Morning status vote": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521264694
+      }
+    ],
+    "7.3 Hidden-count leakage property test": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521264753
+      }
+    ],
+    "8.1 Speaking turns, drafts, and discussion rounds": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521264834
+      }
+    ],
+    "8.2 Screening and Message_Reveal": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521264908
+      }
+    ],
+    "8.3 Speech latency masking property test": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521264963
+      }
+    ],
+    "8.4 Ice breaker": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521265105
+      }
+    ],
+    "8.5 Reaction segments and linger": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521265212
+      }
+    ],
+    "8.6 Reaction batching property test": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521265341
+      }
+    ],
+    "8.7 Challenges": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521265430
+      }
+    ],
+    "9.1 Accusations": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521265494
+      }
+    ],
+    "9.2 Trial": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521265561
+      }
+    ],
+    "9.3 Final vote": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521265649
+      }
+    ],
+    "10.1 Blackout core: Mastermind, human picks, and signals": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521265753
+      }
+    ],
+    "10.2 Blackout AI rounds and the Guardian and Examiner powers": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521265819
+      }
+    ],
+    "10.3 Lights on, the erase, and the win check": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521265873
+      }
+    ],
+    "10.4 Game over and abort semantics": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521265938
+      }
+    ],
+    "10.5 AI orchestration review": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521265997
+      }
+    ],
+    "11. Checkpoint: engine complete": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521266056
+      }
+    ],
+    "12.1 Engine oracles": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521266112
+      }
+    ],
+    "12.2 Scripted human players": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521266174
+      }
+    ],
+    "12.3 Failing-control helpers": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521266228
+      }
+    ],
+    "12.4 Complete games": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521266279
+      }
+    ],
+    "12.5 Whole-game properties": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521266408
+      }
+    ],
+    "12.6 Whole-game privacy": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521266465
+      }
+    ],
+    "12.7 Deadlines and clock lag": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521266520
+      }
+    ],
+    "12.8 Cancellation and stale work": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521266578
+      }
+    ],
+    "12.9 Module boundaries and ambient-global isolation": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521266637
+      }
+    ],
+    "13. Checkpoint: engine gate": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521266686
+      }
+    ],
+    "14.1 Write the Completion_Record": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521266740
+      }
+    ],
+    "1. Activate the spec": [
+      {
+        "executionId": "7d48106c-c26c-4238-bccd-5cff06f9f5a7",
+        "chatSessionId": "sess_587f7d91-233c-4b89-9e62-729f8e1e47e2",
+        "timestamp": 1794521351330
+      }
+    ]
+  }
+}

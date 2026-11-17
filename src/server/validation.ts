@@ -44,6 +44,7 @@ const CONFIG_KEYS: readonly (keyof GameConfig)[] = Object.freeze([
   'enableGuardian',
   'enableExaminer',
   'startWithDay',
+  'statusReports',
   'icebreaker',
   'challenges',
   'challengeSeconds',

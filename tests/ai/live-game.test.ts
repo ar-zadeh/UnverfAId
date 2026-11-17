@@ -19,8 +19,8 @@ const GENERATED = [
 ];
 
 const MODES: { name: string; config: Partial<GameConfig>; humans: string[] }[] = [
-  { name: 'AI in disguise', config: { infiltratorSide: 'ai', humanCount: 3, aiCount: 1 }, humans: ['alice', 'bob', 'cara'] },
-  { name: 'humans in disguise', config: { infiltratorSide: 'humans', humanCount: 1, aiCount: 3 }, humans: ['alice'] },
+  { name: 'AI in disguise', config: { infiltratorSide: 'ai', humanCount: 3, aiCount: 1, statusReports: true }, humans: ['alice', 'bob', 'cara'] },
+  { name: 'humans in disguise', config: { infiltratorSide: 'humans', humanCount: 1, aiCount: 3, statusReports: true }, humans: ['alice'] },
 ];
 
 function userPrompt(request: RecordedRequest): string {

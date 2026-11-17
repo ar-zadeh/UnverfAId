@@ -514,7 +514,7 @@ describe('ENG-SVC-06 stubs in task 6.1', () => {
     expect(game.phase).toBe('intro');
 
     await clock.advance(1);
-    expect(game.phase).toBe('day_status_vote');
+    expect(game.phase).toBe('day_discussion');
     expect(settled).toBe(false);
     expect(game.run()).toBe(outcome);
 

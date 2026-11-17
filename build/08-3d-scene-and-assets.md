@@ -186,20 +186,20 @@ Clicking a character is how a player targets someone in the blackout and accuses
 
 ### 2.7 The CRT effect
 
-The "CRT screen" setting (`preferences.crt`, default **on**, stored in `aah.preferences`; Settings row `#settings-crt`) gives the picture the look of a surveillance monitor. Two independent parts:
+The "CRT screen" setting (`preferences.crt`, default **on**, stored in `aah.preferences`; Settings row `#settings-crt`) gives the picture the look of a surveillance monitor. On a device without a graphics card it is always off (D-12, `gpu.ts`): the App passes `crt: false` to the scene and does not set `html.crt-on`. Two independent parts:
 
 1. **`CrtPipeline`** renders the 3D scene small and grades it:
-   - An `EffectComposer` built on `new WebGLRenderTarget(1, 1, { type: HalfFloatType, minFilter: NearestFilter, magFilter: NearestFilter })`. Nearest filtering keeps the enlarged pixels square.
+   - An `EffectComposer` built on `new WebGLRenderTarget(1, 1, { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, samples: 4 })`. Linear filtering enlarges the picture smoothly, so edges and colour gradients do not show square pixels. The composer clones the target for its second buffer, so both buffers get the same filtering and samples.
    - Passes in order: `RenderPass(scene, view)`, `OutputPass()` (tone mapping and sRGB come first because the palette and dither work on display colours), `ShaderPass(CrtShader)`, `ShaderPass(CopyShader)` to the screen.
-   - `setSize(w, h)` uses `internalSize(w, h)`: `scale = min(1, SCAN_LINES / min(w, h))` with `SCAN_LINES = 480`, size `max(1, round(w·scale)) × max(1, round(h·scale))`. A screen already smaller than 480 lines is never enlarged. The shader's `texel` uniform is set to `(1/width, 1/height)` of that size. Set the composer pixel ratio to 1 for the internal target or compensate explicitly. Verify real target dimensions at DPR 2 and compute `texel` from them; display DPR must not double internal resolution.
-   - The render target has no multisampling, so the CRT picture is not antialiased; with the setting off, `renderer.render(scene, view)` draws straight to the antialiased canvas.
-2. **`#crt-overlay`** (styles.css) is a DOM layer over the whole game screen, shown when `<html>` has class `crt-on` (menu.ts toggles it from the same preference). It adds static scanlines and darkened corners over the scene, leaving the HUD crisp:
+   - `setSize(w, h)` uses `internalSize(w, h)`: `scale = min(1, SCAN_LINES / min(w, h))` with `SCAN_LINES = 720`, size `max(1, round(w·scale)) × max(1, round(h·scale))`. A screen already smaller than 720 lines is never enlarged. The shader's `texel` uniform is set to `(1/width, 1/height)` of that size. Set the composer pixel ratio to 1 for the internal target or compensate explicitly. Verify real target dimensions at DPR 2 and compute `texel` from them; display DPR must not double internal resolution.
+   - The render target is multisampled (4 samples), so the edges of the 3D picture are antialiased before grading; with the setting off, `renderer.render(scene, view)` draws straight to the antialiased canvas.
+2. **`#crt-overlay`** (styles.css) is a DOM layer over the whole game screen, shown when `<html>` has class `crt-on` (menu.ts toggles it from the same preference). It adds static, soft scanlines and darkened corners over the scene, leaving the HUD crisp:
 
 ```css
 #crt-overlay { position: absolute; inset: 0; display: none; pointer-events: none;
   background:
     radial-gradient(ellipse at center, transparent 62%, rgba(0, 0, 0, 0.42) 100%),
-    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 3px); }
+    repeating-linear-gradient(to bottom, transparent 0, rgba(0, 0, 0, 0.09) 1.5px, transparent 3px); }
 html.crt-on #crt-overlay { display: block; }
 ```
 
@@ -210,10 +210,15 @@ uniform sampler2D tDiffuse;
 uniform vec2 texel;
 varying vec2 vUv;
 
-const float COLOR_LEVELS = 31.0;
-const float FRINGE_TEXELS = 1.5;
+// Top level of the palette: 0 to 63 is 64 values per channel (6 bits), dithered so gradients stay smooth.
+const float COLOR_LEVELS = 63.0;
+// Colour fringe at the middle of each screen edge, in texels: about 1.5 screen pixels on a 1080-line screen.
+const float FRINGE_TEXELS = 1.0;
 const float GLOW_THRESHOLD = 0.72;
 const float GLOW_STRENGTH = 0.3;
+// Glow ring radii in texels: 4.5 and about 11 screen pixels on a 1080-line screen.
+const float GLOW_NEAR = 3.0;
+const float GLOW_FAR = 7.5;
 const int BAYER[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
 
 vec3 glowAt(float radius) {
@@ -235,7 +240,7 @@ void main() {
     texture2D(tDiffuse, vUv).g,
     texture2D(tDiffuse, vUv - fringe).b
   );
-  color += (glowAt(2.0) + glowAt(5.0)) * GLOW_STRENGTH;
+  color += (glowAt(GLOW_NEAR) + glowAt(GLOW_FAR)) * GLOW_STRENGTH;
   ivec2 cell = ivec2(gl_FragCoord.xy) % 4;
   float dither = (float(BAYER[cell.x + cell.y * 4]) + 0.5) / 16.0 - 0.5;
   color = floor(clamp(color, 0.0, 1.0) * COLOR_LEVELS + dither + 0.5) / COLOR_LEVELS;
@@ -243,7 +248,7 @@ void main() {
 }
 ```
 
-So: red is sampled at `+fringe` and blue at `−fringe`, where `fringe = c·|c|²·1.5` texels and `c` runs from −1 to 1 across the screen (no fringe in the middle, 1.5 texels at the middle of each edge, 3 texels on each axis in the corners); anything brighter than 0.72 blooms in two eight-tap rings (2 and 5 texels); and the result is quantised to 32 levels per channel (0 … 31) with a 4×4 Bayer dither.
+So: red is sampled at `+fringe` and blue at `−fringe`, where `fringe = c·|c|²·1.0` texels and `c` runs from −1 to 1 across the screen (no fringe in the middle, 1 texel at the middle of each edge, 2 texels on each axis in the corners, so about 1.5 and 3 screen pixels on a 1080-line screen); anything brighter than 0.72 blooms in two eight-tap rings (3 and 7.5 texels, which is 4.5 and about 11 screen pixels on a 1080-line screen); and the result is quantised to 64 levels per channel (0 … 63) with a 4×4 Bayer dither.
 
 ### 2.8 Ground fog
 
@@ -302,7 +307,7 @@ All of it sits inside `#ifdef USE_FOG`. The clouds drift at 0.035 and 0.02 noise
 - **Painted textures are drawn once** at start-up. The glow layer of a painted face is drawn at half resolution. Blinking rack lamps repaint only four small discs of one rack variant's glow canvas every 160 ms and re-upload that one texture.
 - **Pixel ratio** is capped at 2; texture anisotropy at `min(8, max supported)`.
 - **Cut-away walls.** A wall and everything hung on it are hidden when the camera is outside it, and the ceiling when the camera is above it (section 3.2), so the default view draws three walls and no ceiling.
-- **CRT** renders the 3D picture at 480 pixels on the short side independent of display DPR (see 2.7).
+- **CRT** renders the 3D picture at 720 pixels on the short side independent of display DPR (see 2.7).
 - `dt` is capped at 0.1 s so a stalled tab does not jump animations; the accusation-line geometry is rebuilt only when the pairs change.
 
 ### 2.10 Reduced motion
@@ -1404,6 +1409,7 @@ The only class main.ts creates. Created once, the first time the game screen is 
 | `showReaction(seat, text, kind, at)` | Thumbs badge and hand pose until cleared | `gesture` messages |
 | `clearReactions(before = Infinity)` | Removes reactions made before a server time | `showReveal` (`pub.turnEndsAt ?? reveal.at`); `applyState` phase changes as above; `renderDisclosures` |
 | `setRaisedHands(seats)` | Raises exactly these right hands | `renderHands` |
+| `setVoteLights(target \| null, voters)` | Final vote: red spotlight on `target`, plain light on each voter; `null` puts them out (section 14) | `renderHands` |
 | `setRing(seat, kind \| null)`, `clearRings()` | Floor rings | `renderRings` on every state message and whenever the HUD's lined-up target changes; `clearRings` also on entering `day_discussion` |
 | `setSelectable(seats \| null)` | Which seats respond to clicks; cursor | every state message, with main.ts `seatsSelectable()` |
 | `dispose()` | Stops the loop, disposes everything, empties the container | Required at permanent teardown |
@@ -1523,7 +1529,7 @@ These defaults are explicit choices for requirements review.
 
 - Use APIs supported by the pinned Three.js version and verify clean browser
   diagnostics; do not depend on deprecated clock or shadow APIs.
-- Measure CRT's 480-pixel short side in actual render-target pixels, independent
+- Measure CRT's 720-pixel short side in actual render-target pixels, independent
   of DPR. Match shader texel size and keep the HUD outside degradation.
 - Keep persistent lights outside cut-away wall groups so hiding wall meshes
   does not extinguish the door light or change the light count.
@@ -1618,3 +1624,53 @@ Keep tasks independently reviewable and integrate with the approved HUD adapter.
 Use bounded Kiro task context and focused checks per step. Parallel work needs
 agreed interfaces and disjoint file ownership. Finish with an integration pass
 before marking the complete spec done.
+
+## 14. Final vote lights
+
+The trial room is dark (`day_vote` levels, section 4.2), so in the show of hands it is hard to see who is voting for whom. Two lights fix that:
+
+- **The accused being asked about stands in red.** While the Narrator asks "who votes to eliminate X", the overhead spotlight on X turns red.
+- **Each player voting X out stands in a plain white light.** When the hands go up, every voter of X gets a soft beam from above, a lit pool on the floor and a faint glow on the body. Everyone else stays dark.
+
+Both are public: they show only `voteCandidateSeat` and the voters of the latest `hands` entry, which every client already sees.
+
+### 14.1 Red spotlight on the accused
+
+- Export `VOTE_TARGET_SPOT = 0xff2a1c` from the lighting module.
+- `PhaseLighting.setSpotTint(color | null)`: remember a tint colour, or clear it.
+- In `update` (section 4.5), `spotColor` no longer eases with the other colours. It lerps toward the tint if one is set, otherwise toward `goal.spotColor`, with its own factor `reducedMotion ? 1 : min(1, dt·5)`. That is faster than the phase ease, so the red lands with the question. Intensity, aim and every other light are unchanged.
+- `GameScene` keeps `voteTargetSeat` (set by `setVoteLights`, section 14.3). Each frame, after choosing the lit character (section 4.7), call `lighting.setSpotTint(lit && lit.seat === voteTargetSeat ? VOTE_TARGET_SPOT : null)` before `lighting.update`. So the red only ever falls on the accused. If Find me or a vote-out shot moves the spotlight elsewhere, it is the normal colour there.
+
+### 14.2 Plain light on each voter
+
+Each character owns a vote light, built once in its constructor and added to its group, hidden at first. It is drawn, not a real Three.js light, so it costs no shading however many players vote (up to 15).
+
+- Light colour `0xfff0dc`.
+- **Beam:** `ConeGeometry(0.85, 4.2, 32, 8, openEnded = true)`, apex up, positioned so its base sits on the floor (`y = 2.1`). Vertex colours = light colour × `((2.1 − y) / 4.2)^1.6`, so it is bright at the floor and black at the apex.
+- **Floor pool:** `RingGeometry(0.0001, 1, 48, 8)`, laid flat at `y = 0.012`. Vertex colours = light colour × `(1 − r)^1.3`, where `r` is the distance from the centre.
+- Both use `MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, fog: false, toneMapped: false })`. With additive blending the black vertices vanish, so the beam fades out toward the ceiling. Do not add these materials to the tracked character materials (section 6.8): they have no emissive.
+- They must not be pickable; picking uses the character's own pickable meshes (section 2.6).
+- `Character.setVoteLit(on, instant = false)` sets the goal. With `instant`, snap the level to the goal (1 if on and not out, else 0).
+- Every frame in `update`: `goal = voteLit && !dead ? 1 : 0`; `level = damp(level, goal, 6, dt)`, snapping to the goal within 0.002. The group is visible when `level > 0` and the player is **not** looking out of this character (first person, section 7.5). Your own beam would only fog your view. Beam opacity `0.11·level`, pool opacity `0.45·level`.
+- **Body glow** replaces the per-frame emissive rule in section 6.8. If the character is highlighted (hover), it is white at 0.35 as before. Otherwise it is the light colour at `0.22·level`. Set a material's emissive only when its colour or intensity actually changed.
+
+These values were tuned by eye: a stronger beam turned the voter nearest the camera into a white blob.
+
+### 14.3 Scene API and wiring
+
+- `GameScene.setVoteLights(target: number | null, voters: Iterable<number>)`:
+  - sets `voteTargetSeat = target`;
+  - calls `setVoteLit(lit, preferences.reducedMotion)` on every character, where `lit` = the seat is in `voters` and `target` is not null.
+  - `target` null puts every vote light out.
+- In `renderHands()` (client 07 §6.5):
+  - the status-vote and challenge branches call `scene.setVoteLights(null, [])` before raising their hands;
+  - the final-vote branch, after `setRaisedHands`, calls `scene.setVoteLights(candidate, shown && shown.seat === candidate ? shown.voters : [])`. Here `candidate` is `voteCandidateSeat` in `day_vote` (else null) and `shown` is the latest `hands` entry while `handsUp`.
+  - The accused therefore turns red as soon as they are called, the voters light up when the hands go up, and everything clears for the next candidate and at the verdict (`day_result`, where the candidate is null).
+
+### 14.4 Tests
+
+- Lighting: in `day_vote`, after `setSpotTint(VOTE_TARGET_SPOT)` and one reduced-motion `update`, the spot colour is `VOTE_TARGET_SPOT`. After `setSpotTint(null)` and another update, it is back to the `day_vote` spot colour.
+- Scene: `setVoteLights(1, [0, 3])` lights exactly seats 0 and 3 and sets the target. `setVoteLights(null, [0, 3])` lights nobody.
+- Client: in `day_vote`, candidate 1 with hands up for `[0, 3]` calls `setVoteLights(1, [0, 3])`. The next candidate (2) with hands down calls `setVoteLights(2, [])`. `day_result` calls `setVoteLights(null, [])`.
+- Any test double for `GameScene` needs `setVoteLights`, and character doubles need `setVoteLit`.
+- In a browser, check the final vote: red on the accused, and soft white beams on the voters with their raised hands visible inside.

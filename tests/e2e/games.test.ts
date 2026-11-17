@@ -29,6 +29,8 @@ describe.skipIf(!E2E_ENABLED)('browser games against the real server', () => {
     expect(text).toMatch(/win/i);
     expect(code).toMatch(/^[A-Z]{4}$/);
     expect([...pat.bot.phases]).toEqual(expect.arrayContaining(['Roles', 'Day 1 · ice breaker', 'Day 1 · accusations', 'Game over']));
+    // Status reports are off by default, so this table was never asked for one.
+    expect([...pat.bot.phases].some((phase) => /status report/.test(phase))).toBe(false);
     const audit = auditAll(session.players);
     expect(audit.states).toBeGreaterThan(20);
     expect(audit.gameOvers).toBe(1);
@@ -55,7 +57,7 @@ describe.skipIf(!E2E_ENABLED)('browser games against the real server', () => {
     await bee.page.close();
     const beeSeat = bee2;
 
-    await host.bot.configure({ side: 'ai', humans: 3, ai: 1, numbers: FAST_RULES });
+    await host.bot.configure({ side: 'ai', humans: 3, ai: 1, numbers: FAST_RULES, checks: { statusReports: true } });
     await sleep(600);
     await host.bot.start();
 
@@ -73,6 +75,8 @@ describe.skipIf(!E2E_ENABLED)('browser games against the real server', () => {
         // Reconnect: a reload mid-game returns Cy to the same seat with the same private view.
         done.add('reload');
         const before = (await cy.bot.snap()).codename;
+        // An empty read would make the same-seat check below pass without proving anything.
+        expect(before, 'Cy reads a codename from the role card').not.toBe('');
         await cy.page.reload();
         await cy.bot.page.waitFor('document.querySelector("#game:not([hidden])")', { label: 'Cy back in game', timeoutMs: 30_000 });
         expect((await cy.bot.snap()).codename).toBe(before);
@@ -139,8 +143,10 @@ describe.skipIf(!E2E_ENABLED)('browser games against the real server', () => {
     const audit = auditAll(session.players);
     expect(audit.gameOvers).toBe(3);
     expect(audit.states).toBeGreaterThan(100);
-    // The status report vote passed with every hand raised and spent one of the two reports.
-    expect([...host.bot.phases].some((phase) => /status report/.test(phase))).toBe(true);
+    // This table turned status reports on in the lobby, so the vote ran; every hand was raised and one of the two reports was spent.
+    // Bee's seat was at the table from the start; the host's current tab only joined after the disconnect, and a game
+    // decided on Day 1 holds its only status vote before that.
+    expect([...beeSeat.bot.phases].some((phase) => /status report/.test(phase)), `Bee phases: ${[...beeSeat.bot.phases].join(' | ')}`).toBe(true);
     for (const player of [host, beeSeat, cy]) expect(player.page.pageErrors).toEqual([]);
   }, 1_200_000);
 });

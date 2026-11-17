@@ -111,7 +111,7 @@ function loaded(mode: InfiltratorSide, phase: Phase): TableSnapshot {
     seats: base.seats.map((seat) => ({ ...seat, alive: true, eliminatedBy: null })),
     mastermindSeat: 0,
     statusVote: { raisedSeats: [0, 1], eligible: 6, required: 4, open: true, resolved: false, approved: null },
-    turn: speaking ? { speakerSeat: 2, endsAt: TURN_ENDS_AT, open: true, pendingText: PENDING_MARKER } : null,
+    turn: speaking ? { speakerSeat: 2, endsAt: TURN_ENDS_AT, open: true, pendingText: PENDING_MARKER, sentText: PENDING_MARKER } : null,
     blackoutPicks: [
       { fromSeat: 0, targetSeat: 3, at: AT_INFILTRATOR_ZERO },
       { fromSeat: 4, targetSeat: 1, at: AT_INFILTRATOR_FOUR },
@@ -818,9 +818,20 @@ describe('CON-PRIV-06, CON-PRIV-08: another speaker\'s text never reaches a reci
     }
   });
 
-  it('CON-PRIV-06: a reviewing speaker (turn not open) gets no submitted and no sentText, and the marker stays out', () => {
+  it('CON-PRIV-06: a reviewing speaker (turn not open) keeps submitted and its own sentText, as in G', () => {
     const base = loaded('ai', 'day_discussion');
     const snapshot: TableSnapshot = { ...base, turn: base.turn === null ? null : { ...base.turn, open: false } };
+    const priv = projectPrivateState(snapshot, humanOf(snapshot, 2));
+    expect(priv.submitted).toBe(true);
+    expect(priv.sentText).toBe(PENDING_MARKER);
+  });
+
+  it('CON-PRIV-06: a settled draft or the AI answer queues pendingText only, so the speaker is not told it was sent', () => {
+    const base = loaded('ai', 'day_discussion');
+    const snapshot: TableSnapshot = {
+      ...base,
+      turn: base.turn === null ? null : { ...base.turn, pendingText: PENDING_MARKER, sentText: null },
+    };
     const priv = projectPrivateState(snapshot, humanOf(snapshot, 2));
     expect(priv.submitted).toBe(false);
     expect(priv.sentText).toBeNull();
@@ -829,7 +840,7 @@ describe('CON-PRIV-06, CON-PRIV-08: another speaker\'s text never reaches a reci
 
   it('CON-PRIV-06: a speaker who has not sent anything has submitted false and sentText null', () => {
     const base = loaded('ai', 'day_discussion');
-    const snapshot: TableSnapshot = { ...base, turn: base.turn === null ? null : { ...base.turn, pendingText: null } };
+    const snapshot: TableSnapshot = { ...base, turn: base.turn === null ? null : { ...base.turn, pendingText: null, sentText: null } };
     const priv = projectPrivateState(snapshot, humanOf(snapshot, 2));
     expect(priv.submitted).toBe(false);
     expect(priv.sentText).toBeNull();

@@ -5,6 +5,12 @@
 import type { SafeStorage } from './platform.js';
 
 export const PREFERENCES_KEY = 'aah.preferences';
+/** The interface looks (build/13). The 3D room is the same in all of them. */
+export type UiTheme = 'lamplight' | 'crimson' | 'phosphor';
+export const UI_THEME_IDS: readonly UiTheme[] = ['lamplight', 'crimson', 'phosphor'];
+export function isUiTheme(value: unknown): value is UiTheme {
+  return typeof value === 'string' && (UI_THEME_IDS as readonly string[]).includes(value);
+}
 
 export interface Preferences {
   sound: boolean;
@@ -15,6 +21,13 @@ export interface Preferences {
   firstPerson: boolean;
   crt: boolean;
   autoSend: boolean;
+  /**
+   * Thumbs up and down sit under each message at the table, and the ice breaker question opens in the middle
+   * before it moves to the corner. Off: both stay in the action panel, as before.
+   */
+  atTable: boolean;
+  /** Null until the player picks one on the first visit; Lamplight is shown meanwhile. */
+  uiTheme: UiTheme | null;
 }
 
 export function defaultPreferences(osReducedMotion: boolean): Preferences {
@@ -26,10 +39,12 @@ export function defaultPreferences(osReducedMotion: boolean): Preferences {
     firstPerson: false,
     crt: true,
     autoSend: false,
+    atTable: true,
+    uiTheme: null,
   };
 }
 
-const BOOLEAN_FIELDS = ['sound', 'revealMenu', 'reducedMotion', 'firstPerson', 'crt', 'autoSend'] as const;
+const BOOLEAN_FIELDS = ['sound', 'revealMenu', 'reducedMotion', 'firstPerson', 'crt', 'autoSend', 'atTable'] as const;
 
 /** Reads stored preferences; each malformed field keeps its default. */
 export function parsePreferences(raw: string | null, osReducedMotion: boolean): Preferences {
@@ -50,6 +65,7 @@ export function parsePreferences(raw: string | null, osReducedMotion: boolean): 
   if (typeof volume === 'number' && Number.isFinite(volume)) {
     result.volume = Math.min(1, Math.max(0, volume));
   }
+  if (isUiTheme(record.uiTheme)) result.uiTheme = record.uiTheme;
   return result;
 }
 
@@ -79,6 +95,7 @@ export class PreferenceStore {
     if (typeof change.volume === 'number' && Number.isFinite(change.volume)) {
       next.volume = Math.min(1, Math.max(0, change.volume));
     }
+    if (change.uiTheme === null || isUiTheme(change.uiTheme)) next.uiTheme = change.uiTheme;
     this.current = next;
     this.storage.set(PREFERENCES_KEY, JSON.stringify(next));
     this.changes.dispatchEvent(new Event('change'));

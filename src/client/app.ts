@@ -6,6 +6,7 @@
 
 import {
   roleLabel,
+  type ClientGestureKind,
   type ClientMessage,
   type PrivateState,
   type PublicState,
@@ -17,19 +18,22 @@ import { ServerClock } from './clock.js';
 import { Coach } from './coach.js';
 import { byId, escapeHtml } from './dom.js';
 import { newEliminations } from './eliminations.js';
+import type { GpuSupport } from './gpu.js';
 import { Hud } from './hud.js';
 import { codename, floorSeat, isSeated, seatsSelectable } from './hud-model.js';
 import { LobbyView } from './lobby.js';
-import { Mechanics, durationText } from './mechanics.js';
 import { MainMenu } from './menu.js';
-import type { NetHandlers, NetStatus } from './net.js';
+import { MEMBERSHIP_KEY, type NetHandlers, type NetStatus } from './net.js';
 import type { SafeStorage, Timers } from './platform.js';
 import { PreferenceStore, type Preferences } from './preferences.js';
+import { SHELL_ROOT_ID } from './shell.js';
 import { accusationLines, litSeat } from './scene/lighting.js';
 import { TableView } from './scene/table2d.js';
 import type { SceneView } from './scene/types.js';
 import { TourGuide } from './tours.js';
-import { Tutorial } from './tutorial.js';
+import { Tutorial, tutorialSeen } from './tutorial.js';
+import { TutorialVoice } from './tutorialVoice.js';
+import { ThemePicker, bindUiTheme } from './uiTheme.js';
 
 export const INTRO_FOCUS_MS = 9_000;
 export const RESULT_BADGE_MS = 9_000;
@@ -57,6 +61,10 @@ export interface GameNet {
 
 export interface SceneOptions {
   onPick(seat: number): void;
+  /** Table mode (build/15 section 2.2): the buttons on the characters send the same messages as the panel's. */
+  onReact?(kind: ClientGestureKind): void;
+  onChallenge?(raised: boolean): void;
+  onGrant?(seat: number | null): void;
   timers: Timers;
   firstPerson: boolean;
   /** Live preferences, read every frame by the 3D scene. */
@@ -77,9 +85,29 @@ export interface AppDeps {
   clipboard(text: string): Promise<void>;
   /** The socket was refused for access reasons: refresh the account gate. */
   onAccessProblem(): void;
+  /** What draws WebGL on this device (gpu.ts). Without a graphics card the CRT screen stays off (D-12). Default `hardware`. */
+  gpu?: GpuSupport;
 }
 
 type Screen = 'landing' | 'lobby' | 'game';
+
+type StateMessage = Extract<ServerMessage, { t: 'state' }>;
+type LobbyMessage = Extract<ServerMessage, { t: 'lobby' }>;
+type NarrationMessage = Extract<ServerMessage, { t: 'narration' }>;
+
+/** The server clock, except that the guided practice table runs on its own frozen clock (build/12). */
+class GameClock extends ServerClock {
+  constructor(
+    localNow: () => number,
+    private readonly practiceNow: () => number | null,
+  ) {
+    super(localNow);
+  }
+
+  override now(): number {
+    return this.practiceNow() ?? super.now();
+  }
+}
 
 export class App {
   readonly prefs: PreferenceStore;
@@ -88,9 +116,11 @@ export class App {
   readonly menu: MainMenu;
   readonly lobby: LobbyView;
   readonly tutorial: Tutorial;
-  readonly mechanics: Mechanics;
   readonly coach: Coach;
+  readonly themePicker: ThemePicker;
   readonly net: GameNet;
+  /** False on a device without a graphics card: the CRT screen is off whatever the saved setting says. */
+  readonly crtAvailable: boolean;
   private readonly doc: Document;
   private hud: Hud | null = null;
   private scene: SceneView | null = null;
@@ -107,29 +137,52 @@ export class App {
   private screen: Screen = 'landing';
   private lobbyPhase: string = 'lobby';
   private endGameSent = false;
+  // While guided practice is open, live traffic is kept here and rendered again when it closes.
+  private practiceFrom: Screen = 'landing';
+  private savedState: StateMessage | null = null;
+  private savedLobby: LobbyMessage | null = null;
+  private savedNarration: NarrationMessage | null = null;
 
   constructor(private readonly deps: AppDeps) {
     const doc = deps.doc;
     this.doc = doc;
     this.prefs = new PreferenceStore(deps.storage, deps.osReducedMotion);
-    this.clock = new ServerClock(() => deps.timers.now());
+    this.crtAvailable = (deps.gpu ?? 'hardware') === 'hardware';
+    bindUiTheme(doc, this.prefs);
+    this.themePicker = new ThemePicker(byId(doc, SHELL_ROOT_ID), this.prefs);
+    this.clock = new GameClock(
+      () => deps.timers.now(),
+      () => (this.tutorial?.isOpen === true ? this.tutorial.now : null),
+    );
     this.audio = deps.createAudio?.(this.prefs) ?? new SilentAudio(() => this.prefs.get());
     this.coach = new Coach(byId(doc, 'coach'), deps.storage);
-    this.mechanics = new Mechanics(byId(doc, 'mechanics'), deps.timers, {
-      onDone: () => this.tutorial.close(),
-      onMainMenu: () => this.returnToMainMenu(),
-    });
     this.tutorial = new Tutorial(byId(doc, 'tutorial'), deps.storage, {
-      onWatch: () => this.mechanics.open(),
-      onMainMenu: () => this.returnToMainMenu(),
-      watchNote: () => `About ${durationText()}. Let it play, or step through with the arrow keys. This page is still here when you close it.`,
+      onStart: () => this.startPractice(),
+      onState: (state) => this.applyState(state.pub, state.priv),
+      onClose: () => this.endPractice(),
+      onGesture: (kind) =>
+        this.scene?.showReaction(2, kind === 'thumbs_up' ? '👍' : '👎', kind === 'thumbs_up' ? 'thumbs-up' : 'thumbs-down', this.tutorial.now),
+      onNarration: (text) => this.hud?.setNarration(text, 'lights_on'),
+      liveTable: () => this.pub !== null && this.pub.phase !== 'lobby' && this.pub.phase !== 'game_over',
+      rectOf: (seat) => this.scene?.screenRectOf(seat) ?? null,
+      // Only practice started from the main menu ends with a way into a real game.
+      launch: {
+        available: () => this.practiceFrom === 'landing',
+        open: (kind) => this.menu.openEntry(kind),
+      },
+      voice: new TutorialVoice((speaking) => this.audio.duck(speaking), {
+        storage: deps.storage,
+        prefs: this.prefs,
+        createAudio: () => doc.createElement('audio'),
+      }),
     });
     this.menu = new MainMenu(doc, this.prefs, this.audio, {
       onCreate: () => this.send({ t: 'create', name: this.playerName() }),
       onJoin: () => this.joinCode(),
       onHelp: () => this.tutorial.open(),
       onSettingsClosed: () => this.resetEndGame(),
-    });
+      onCompareThemes: () => this.themePicker.open(),
+    }, { crtAvailable: this.crtAvailable });
     this.lobby = new LobbyView(doc, deps.timers, {
       send: (message) => this.send(message),
       onHelp: () => this.tutorial.open(),
@@ -167,16 +220,37 @@ export class App {
       this.net.accountChanged();
     }
     this.net.connect();
+    // A first visit picks a look, then is offered the guided practice (D-04, D-11). A player with a
+    // room to return to is never interrupted.
+    const noRoom = (): boolean => this.deps.storage.get(MEMBERSHIP_KEY) === null;
+    if (!noRoom() || this.themePicker.isOpen) return;
+    if (this.prefs.get().uiTheme === null) {
+      this.themePicker.open(() => {
+        if (noRoom() && !tutorialSeen(this.deps.storage)) this.tutorial.open();
+      });
+    } else if (!tutorialSeen(this.deps.storage)) {
+      this.tutorial.open();
+    }
   }
 
   locked(): void {
     this.net.close();
+    this.tutorial.close(false);
     this.resetGameView();
     this.show('landing');
   }
 
   private send(message: ClientMessage): boolean {
     return this.net.send(message);
+  }
+
+  /** A game action: to the practice table while it is open, otherwise to the server. */
+  private act(message: ClientMessage): boolean {
+    if (this.tutorial.isOpen) {
+      this.tutorial.act(message);
+      return true;
+    }
+    return this.send(message);
   }
 
   private statusChanged(status: NetStatus): void {
@@ -188,7 +262,7 @@ export class App {
     const wasInRoom = this.seated || this.screen !== 'landing';
     this.seated = false;
     this.lobby.cancelPending();
-    this.hud?.setConnected(false);
+    if (!this.tutorial.isOpen) this.hud?.setConnected(false);
     this.resetEndGame();
     this.effectsState = null;
     this.disclosureKey = '';
@@ -201,12 +275,13 @@ export class App {
       return;
     }
     if (status === 'replaced') {
+      this.tutorial.close(false);
       this.resetGameView();
       this.show('landing');
       this.menu.showError(REPLACED_TEXT);
       return;
     }
-    if (status === 'retrying' && wasInRoom && !this.outageNoticed) {
+    if (status === 'retrying' && wasInRoom && !this.outageNoticed && !this.tutorial.isOpen) {
       this.outageNoticed = true;
       this.notify(RECONNECTING_TEXT, 'warn');
     } else if (status === 'offline' && wasInRoom) {
@@ -239,6 +314,7 @@ export class App {
   /** Releases the seat, forgets it, and reloads into the main menu. */
   returnToMainMenu(): void {
     this.net.leave();
+    this.tutorial.close(false);
     this.deps.reload();
   }
 
@@ -277,9 +353,15 @@ export class App {
     const doc = this.doc;
     const sceneOptions: SceneOptions = {
       onPick: (seat) => this.onPick(seat),
+      onReact: (kind) => this.act({ t: 'gesture', kind }),
+      onChallenge: (raised) => this.act({ t: 'challenge', raised }),
+      onGrant: (seat) => this.act({ t: 'grant', seat }),
       timers: this.deps.timers,
       firstPerson: this.prefs.get().firstPerson,
-      preferences: () => this.prefs.get(),
+      preferences: () => {
+        const prefs = this.prefs.get();
+        return { crt: prefs.crt && this.crtAvailable, reducedMotion: prefs.reducedMotion };
+      },
       onFailure: () => this.recoverScene(),
     };
     const sceneHost = byId(doc, 'scene');
@@ -289,25 +371,30 @@ export class App {
       this.coach,
       () => (this.pub !== null && this.priv !== null ? { pub: this.pub, priv: this.priv } : null),
       (seat) => this.scene?.screenRectOf(seat) ?? null,
+      () => this.hud?.tableMode === true,
     );
     this.hud = new Hud(
       doc,
       this.clock,
       this.deps.timers,
       {
-        onSend: (text) => this.send({ t: 'say', text }),
-        onDraft: (text) => this.send({ t: 'say', text, auto: true }),
+        onSend: (text) => this.act({ t: 'say', text }),
+        onDraft: (text) => this.act({ t: 'say', text, auto: true }),
         autoSend: this.prefs.get().autoSend,
-        onAutoSend: (on) => this.prefs.save({ autoSend: on }),
-        onVote: (seat) => this.send({ t: 'vote', targetSeat: seat }),
-        onBlackout: (seat) => this.send({ t: 'blackout', targetSeat: seat }),
+        onAutoSend: (on) => {
+          if (!this.tutorial.isOpen) this.prefs.save({ autoSend: on });
+        },
+        atTable: this.prefs.get().atTable,
+        tableActions: () => this.scene?.supportsTableActions === true,
+        onVote: (seat) => this.act({ t: 'vote', targetSeat: seat }),
+        onBlackout: (seat) => this.act({ t: 'blackout', targetSeat: seat }),
         onSelectSeat: (seat) => this.onPick(seat),
         onAimChange: () => this.renderRings(),
-        onGesture: (kind) => this.send({ t: 'gesture', kind }),
-        onStatusVote: (raised) => this.send({ t: 'status_vote', raised }),
-        onChallenge: (raised) => this.send({ t: 'challenge', raised }),
-        onGrant: (seat) => this.send({ t: 'grant', seat }),
-        onAgain: () => this.send({ t: 'again' }),
+        onGesture: (kind) => this.act({ t: 'gesture', kind }),
+        onStatusVote: (raised) => this.act({ t: 'status_vote', raised }),
+        onChallenge: (raised) => this.act({ t: 'challenge', raised }),
+        onGrant: (seat) => this.act({ t: 'grant', seat }),
+        onAgain: () => this.act({ t: 'again' }),
         onMainMenu: () => this.returnToMainMenu(),
         onAutoCamera: (on) => this.scene?.setAutoCamera(on),
         firstPerson: this.scene.firstPerson,
@@ -317,6 +404,7 @@ export class App {
         },
         onFindMe: () => {
           if (this.scene?.focusSelf(6_000) !== true) this.hud?.toast('You are not seated at this table.', 'warn');
+          this.tutorial.findSelf();
         },
         onHelp: () => this.tutorial.open(),
         onSettings: () => this.menu.openSettings(),
@@ -324,9 +412,23 @@ export class App {
           if (this.pub !== null) void this.copyTableCode(this.pub.roomCode, true);
         },
         isCovered: () => this.isCovered(),
+        practicePaused: () => this.tutorial.isOpen && this.tutorial.paused,
       },
       guide,
     );
+    this.prefs.onChange(() => {
+      this.hud?.setAtTable(this.prefs.get().atTable);
+      this.renderTableActions();
+    });
+  }
+
+  /** Table mode (build/15): the thumbs and challenge controls on the characters follow the HUD. */
+  private renderTableActions(): void {
+    const hud = this.hud;
+    const scene = this.scene;
+    if (hud === null || scene === null) return;
+    scene.setBubbleReactions(hud.reactAtTable);
+    scene.setTableChallenge(hud.tableChallenge);
   }
 
   /**
@@ -346,6 +448,9 @@ export class App {
     });
     this.hud?.toast('The 3D view stopped. Showing the flat table instead.', 'warn');
     this.restoreScene();
+    // The flat table keeps the thumbs and challenge controls in the panel.
+    this.hud?.setAtTable(this.prefs.get().atTable);
+    this.renderTableActions();
   }
 
   /** Re-applies the latest snapshot to a fresh view. Never replays an elimination. */
@@ -357,7 +462,7 @@ export class App {
     const side = pub.config.infiltratorSide;
     scene.setPlayers(pub.players, priv.yourSeat, [], side);
     scene.setPhase(pub.phase, side, litSeat(pub.phase, pub.currentSpeakerSeat, pub.suspects));
-    scene.setSelectable(seatsSelectable(pub, priv));
+    scene.setSelectable(this.selectable(pub, priv));
     scene.setFirstPerson(this.prefs.get().firstPerson);
     const speaking = pub.phase === 'day_discussion' || pub.phase === 'day_trial';
     scene.setTyping(speaking ? pub.currentSpeakerSeat : null);
@@ -386,8 +491,8 @@ export class App {
     return (
       this.screen !== 'game' ||
       this.menu.isAnyDialogOpen() ||
-      this.tutorial.isOpen() ||
-      this.mechanics.isOpen() ||
+      this.themePicker.isOpen ||
+      byId(this.doc, 'tutorial').querySelector('dialog[open]') !== null ||
       this.hud?.isIdentityVisible() === true ||
       !byId(this.doc, 'gameover').hidden
     );
@@ -404,6 +509,7 @@ export class App {
   // ---------------------------------------------------------------------------
 
   handle(message: ServerMessage): void {
+    if (this.tutorial.isOpen && this.holdForPractice(message)) return;
     switch (message.t) {
       case 'welcome':
         this.myPlayerId = message.playerId;
@@ -445,6 +551,7 @@ export class App {
           this.pub = { ...this.pub, accusationResult: message.result };
           this.renderDisclosures();
           this.hud?.setState(this.pub, this.priv);
+          this.renderTableActions();
         }
         return;
       case 'votes':
@@ -452,6 +559,7 @@ export class App {
           this.pub = { ...this.pub, voteResult: message.result };
           this.renderDisclosures();
           this.hud?.setState(this.pub, this.priv);
+          this.renderTableActions();
         }
         return;
       case 'narration':
@@ -481,6 +589,91 @@ export class App {
     }
   }
 
+  /**
+   * Live traffic while guided practice owns the game screen (build/12 section 9.1). Returns true when
+   * the message was kept for later instead of rendered. Welcome and pong pass through; an error ends
+   * practice first.
+   */
+  private holdForPractice(message: ServerMessage): boolean {
+    const saved = this.savedState;
+    switch (message.t) {
+      case 'welcome':
+      case 'pong':
+        return false;
+      case 'error':
+        this.tutorial.close(false);
+        return false;
+      case 'state':
+        if (message.pub.phase === 'lobby') {
+          this.savedState = null;
+          this.practiceFrom = 'lobby';
+        } else {
+          this.savedState = message;
+        }
+        return true;
+      case 'lobby':
+        this.savedLobby = message;
+        if (message.phase === 'lobby') {
+          this.savedState = null;
+          this.practiceFrom = 'lobby';
+        }
+        return true;
+      case 'narration':
+        this.savedNarration = message;
+        return true;
+      case 'reveal':
+        if (saved !== null) this.savedState = { ...saved, pub: { ...saved.pub, lastReveal: message.reveal } };
+        return true;
+      case 'accusations':
+        if (saved !== null) this.savedState = { ...saved, pub: { ...saved.pub, accusationResult: message.result } };
+        return true;
+      case 'votes':
+        if (saved !== null) this.savedState = { ...saved, pub: { ...saved.pub, voteResult: message.result } };
+        return true;
+      case 'game_over':
+        if (saved !== null) {
+          this.savedState = { ...saved, pub: { ...saved.pub, phase: 'game_over', winner: message.winner, finalPlayers: message.players } };
+        }
+        return true;
+      default:
+        return true;
+    }
+  }
+
+  /** Guided practice takes over the game screen; the live table, if any, keeps running unseen. */
+  private startPractice(): void {
+    this.practiceFrom = this.screen;
+    this.savedState = this.pub !== null && this.priv !== null ? { t: 'state', pub: this.pub, priv: this.priv } : null;
+    this.savedLobby = null;
+    this.savedNarration = null;
+    this.resetGameView();
+    const game = byId(this.doc, 'game');
+    game.classList.add('practice-mode');
+    this.show('game');
+    byId(this.doc, 'role-card').classList.remove('collapsed');
+    this.hud?.setPracticeMode(true);
+  }
+
+  /** Practice closed: put back the lobby or the live table, or the screen the player came from. */
+  private endPractice(): void {
+    const saved = this.savedState;
+    const lobby = this.savedLobby;
+    const narration = this.savedNarration;
+    this.savedState = null;
+    this.savedLobby = null;
+    this.savedNarration = null;
+    this.resetGameView();
+    byId(this.doc, 'game').classList.remove('practice-mode');
+    this.hud?.setPracticeMode(false);
+    if (lobby !== null) this.handle(lobby);
+    if (saved !== null && saved.pub.phase !== 'lobby') {
+      this.applyState(saved.pub, saved.priv);
+      if (narration !== null) this.hud?.setNarration(narration.text, narration.kind);
+    } else if (lobby === null || lobby.phase !== 'lobby') {
+      this.show(this.practiceFrom === 'game' ? 'landing' : this.practiceFrom);
+    }
+  }
+
   private onError(text: string): void {
     this.resetEndGame();
     if (!this.seated && SESSION_ERROR.test(text)) {
@@ -504,13 +697,14 @@ export class App {
     this.pub = pub;
     this.priv = priv;
     this.renderEndGameControls();
-    this.clock.sync(pub.serverNow);
+    const practice = this.tutorial.isOpen;
+    if (!practice) this.clock.sync(pub.serverNow);
     if (pub.phase === 'lobby') return;
     this.show('game');
     const scene = this.scene;
     const hud = this.hud;
     if (scene === null || hud === null) return;
-    hud.setConnected(this.net.getStatus() === 'open');
+    hud.setConnected(practice || this.net.getStatus() === 'open');
     const side = pub.config.infiltratorSide;
     scene.setPlayers(pub.players, priv.yourSeat, eliminations, side);
     for (const elimination of eliminations) {
@@ -523,7 +717,8 @@ export class App {
     }
     scene.setPhase(pub.phase, side, litSeat(pub.phase, pub.currentSpeakerSeat, pub.suspects));
     hud.setState(pub, priv);
-    scene.setSelectable(seatsSelectable(pub, priv));
+    this.renderTableActions();
+    scene.setSelectable(this.selectable(pub, priv));
     if (pub.phase !== previousPhase) {
       if (pub.phase === 'intro' && isSeated(priv)) scene.focusSelf(INTRO_FOCUS_MS);
       if (['blackout', 'lights_on', 'day_status_vote', 'day_accuse', 'day_trial', 'day_vote', 'intro'].includes(pub.phase)) {
@@ -568,17 +763,23 @@ export class App {
     scene.setSpeaker(reveal.seat, kind === 'say' ? REVEAL_TALK_MS : 0);
   }
 
+  /** Seats that respond to a click. A practice table that is running a scripted turn takes none. */
+  private selectable(pub: PublicState, priv: PrivateState): number[] | null {
+    if (this.tutorial.isOpen && !priv.canAct) return null;
+    return seatsSelectable(pub, priv);
+  }
+
   private onPick(seat: number): void {
     const pub = this.pub;
     const priv = this.priv;
     if (pub === null || priv === null) return;
-    const allowed = seatsSelectable(pub, priv);
+    const allowed = this.selectable(pub, priv);
     if (allowed === null || !allowed.includes(seat)) return;
     if (pub.phase === 'blackout') {
       if (priv.role === 'infiltrator' || priv.role === 'guardian') this.hud?.aimAt(seat);
-      else if (priv.role === 'examiner') this.send({ t: 'blackout', targetSeat: priv.blackoutTarget === seat ? null : seat });
+      else if (priv.role === 'examiner') this.act({ t: 'blackout', targetSeat: priv.blackoutTarget === seat ? null : seat });
     } else if (pub.phase === 'day_accuse') {
-      this.send({ t: 'accuse', targetSeat: seat, accused: !priv.yourAccusations.includes(seat) });
+      this.act({ t: 'accuse', targetSeat: seat, accused: !priv.yourAccusations.includes(seat) });
     }
   }
 
@@ -625,15 +826,22 @@ export class App {
     if (key === this.handsKey) return;
     this.handsKey = key;
     if (pub.phase === 'day_status_vote') {
+      scene.setVoteLights(null, []);
       scene.setHands(pub.statusVote?.hands ?? []);
       return;
     }
     if (pub.phase === 'day_discussion' && challenge?.stage === 'grant') {
+      scene.setVoteLights(null, []);
       scene.setHands(challenge.hands);
       return;
     }
     const latest = pub.hands.at(-1);
     scene.setHands(pub.handsUp && latest !== undefined ? latest.voters : []);
+    // Final vote lights (build/08 section 14): red on the accused being asked about, a plain light on
+    // each of their voters once the hands are up; out for the next candidate and at the verdict.
+    const candidate = pub.phase === 'day_vote' ? pub.voteCandidateSeat : null;
+    const shown = pub.handsUp ? latest : undefined;
+    scene.setVoteLights(candidate, shown !== undefined && shown.seat === candidate ? shown.voters : []);
     if (pub.phase === 'day_vote' && pub.voteCandidateSeat !== null) {
       scene.setSpeaker(pub.voteCandidateSeat, 0);
       if (pub.handsUp && latest !== undefined && latest.seat === pub.voteCandidateSeat) {
@@ -676,7 +884,7 @@ export class App {
     const pub = this.pub;
     if (pub === null || this.hud === null) return;
     if (pub.phase !== 'game_over' || pub.winner === null) return;
-    this.hud.showGameOver(pub.winner, pub.finalPlayers, this.host);
+    this.hud.showGameOver(pub.winner, pub.finalPlayers ?? [], this.host);
     const tags = new Map<number, string>();
     for (const player of pub.players) {
       if (player.revealedRole !== null) tags.set(player.seat, roleLabel(player.revealedRole, pub.config.infiltratorSide));
@@ -689,7 +897,7 @@ export class App {
   // ---------------------------------------------------------------------------
 
   private canEndGame(): boolean {
-    return this.host && this.pub !== null && this.pub.phase !== 'lobby' && this.pub.phase !== 'game_over';
+    return !this.tutorial.isOpen && this.host && this.pub !== null && this.pub.phase !== 'lobby' && this.pub.phase !== 'game_over';
   }
 
   private renderEndGameControls(): void {
@@ -721,8 +929,6 @@ export class App {
   }
 
   resetGameView(): void {
-    this.mechanics.close();
-    this.tutorial.close();
     this.audio.stopFallSounds();
     this.pub = null;
     this.priv = null;

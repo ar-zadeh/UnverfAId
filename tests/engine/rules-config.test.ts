@@ -12,8 +12,9 @@ afterEach(() => {
 });
 
 /**
- * A valid table in mode 'humans'. Every value differs from DEFAULT_CONFIG and the flags are all
- * false, so "kept the base" cannot be mistaken for "reset to the default".
+ * A valid table in mode 'humans'. Every value differs from DEFAULT_CONFIG and every flag is the
+ * opposite of its default (false, except `statusReports`, which defaults to false), so "kept the
+ * base" cannot be mistaken for "reset to the default".
  */
 const BASE: GameConfig = {
   infiltratorSide: 'humans',
@@ -29,6 +30,7 @@ const BASE: GameConfig = {
   enableGuardian: false,
   enableExaminer: false,
   startWithDay: false,
+  statusReports: true,
   icebreaker: false,
   challenges: false,
   challengeSeconds: 60,
@@ -77,6 +79,7 @@ const BOOLEAN_FIELDS = [
   'enableGuardian',
   'enableExaminer',
   'startWithDay',
+  'statusReports',
   'icebreaker',
   'challenges',
 ] as const;
@@ -95,6 +98,7 @@ const ALL_CONFIG_KEYS = [
   'enableGuardian',
   'enableExaminer',
   'startWithDay',
+  'statusReports',
   'icebreaker',
   'challenges',
   'challengeSeconds',

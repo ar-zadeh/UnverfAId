@@ -63,7 +63,7 @@ const AI_NOTICE_TWO = (codename: string, label: string): string =>
   `You are ${codename}, ${label}. Every human is on your side. 2 AI at this table are pretending to be human.`;
 
 const HUMANS_OPENING = (codename: string): string =>
-  `You are ${codename}, a Human Infiltrator. Pass as an AI: every machine at this table is hunting for you.`;
+  `You are ${codename}, a Human Infiltrator. Pretend to be an AI: every machine at this table is hunting for you.`;
 
 const MASTERMIND_YOU = 'You are the Mastermind: during a blackout only your Erase counts.';
 const MASTERMIND_THEM_TWO = 'One of them is the Mastermind: during a blackout they make the call and you suggest.';
@@ -730,7 +730,7 @@ describe('ENG-NARR-03: the announce function logs only logged templates', () => 
 
 describe('ENG-LIFE-01 and ENG-SVC-03: the intro holds for the scaled INTRO_MS', () => {
   it('scale 1: intro holds until 10,000 ms, then day 1 starts its status vote', async () => {
-    const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1 });
+    const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1, config: { statusReports: true } });
     const outcome = driver.run();
     expect(driver.game.phase).toBe('intro');
     expect(driver.game.snapshot().phaseEndsAt).toBe(DEFAULT_START_MS + 10_000);
@@ -753,8 +753,26 @@ describe('ENG-LIFE-01 and ENG-SVC-03: the intro holds for the scaled INTRO_MS', 
     await expect(outcome).resolves.toEqual({ kind: 'aborted' });
   });
 
+  it('scale 1 with the default settings: status reports are off, so the intro hands straight to the Day 1 discussion', async () => {
+    const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1 });
+    const outcome = driver.run();
+    expect(driver.game.snapshot().config.statusReports).toBe(false);
+    await driver.clock.advance(9_999);
+    expect(driver.game.phase).toBe('intro');
+
+    await driver.clock.advance(1);
+    expect(driver.game.phase).toBe('day_discussion');
+    expect(driver.game.snapshot().dayNumber).toBe(1);
+    // No vote was ever opened: no record, and the whole allowance is untouched.
+    expect(driver.game.snapshot().statusVote).toBeNull();
+    expect(driver.game.snapshot().statusReportsRemaining).toBe(2);
+
+    driver.game.abort();
+    await expect(outcome).resolves.toEqual({ kind: 'aborted' });
+  });
+
   it('ENG-LIFE-01 and ENG-SVC-03: voteSeconds 10 gives a 10,000 ms status vote window, so the deadline is start + 20,000 ms', async () => {
-    const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1, config: { voteSeconds: 10 } });
+    const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1, config: { voteSeconds: 10, statusReports: true } });
     const outcome = driver.run();
     await driver.clock.advance(10_000);
     expect(driver.game.phase).toBe('day_status_vote');
@@ -774,14 +792,14 @@ describe('ENG-LIFE-01 and ENG-SVC-03: the intro holds for the scaled INTRO_MS', 
     expect(driver.game.phase).toBe('intro');
 
     await driver.clock.advance(1);
-    expect(driver.game.phase).toBe('day_status_vote');
+    expect(driver.game.phase).toBe('day_discussion');
 
     driver.game.abort();
     await expect(outcome).resolves.toEqual({ kind: 'aborted' });
   });
 
   it('the status vote window waits on its window-end timer and sends nothing more while it waits', async () => {
-    const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1 });
+    const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1, config: { statusReports: true } });
     const outcome = driver.run();
     await driver.clock.advance(10_000);
     const sent = driver.host.publicLog.length;
@@ -807,10 +825,11 @@ describe('ENG-LIFE-01 and ENG-SVC-03: the intro holds for the scaled INTRO_MS', 
   it('a placeholder slot parks: no timer is left, and no state is sent while it waits (discussion placeholder)', async () => {
     const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1 });
     const outcome = driver.run();
-    // Intro 10,000 ms, then the status vote window 15,000 ms (25,000 ms), then the result hold
-    // pauseMs(RESULT_MS) = 9,000 ms at scale 1 (34,000 ms). Discussion is no longer a parked placeholder
-    // (task 8.1): its first real turn opens at 34,000 ms and runs its full turnSeconds (30 s).
-    await driver.clock.advance(34_000);
+    // Status reports are off by default, so the intro (10,000 ms) hands straight to the discussion. With them on it would be:
+    // intro 10,000 ms, then the status vote window 15,000 ms (25,000 ms), then the result hold
+    // pauseMs(RESULT_MS) = 9,000 ms at scale 1 (34,000 ms) when status reports are on. Discussion is no longer a parked placeholder
+    // (task 8.1): its first real turn opens at 10,000 ms and runs its full turnSeconds (30 s).
+    await driver.clock.advance(10_000);
     expect(driver.game.phase).toBe('day_discussion');
     const turnOpenedAt = driver.clock.now();
     expect(driver.game.snapshot().turn?.endsAt).toBe(turnOpenedAt + 30_000);
@@ -859,8 +878,8 @@ describe('ENG-LIFE-02: day-first and blackout-first numbering', () => {
     await expect(outcome).resolves.toEqual({ kind: 'aborted' });
   });
 
-  it('day-first: the first slot is the status vote with dayNumber 1, and the first blackout is Blackout 2', async () => {
-    const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1 });
+  it('day-first with status reports on: the first slot is the status vote with dayNumber 1, and the first blackout is Blackout 2', async () => {
+    const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1, config: { statusReports: true } });
     const game = driver.game;
     const calls: string[] = [];
     const day = (name: Slot): SlotBody => async () => {
@@ -890,7 +909,7 @@ describe('ENG-LIFE-02: day-first and blackout-first numbering', () => {
   });
 
   it('blackout-first: blackout 1 at dayNumber 0, then lights on, then day 1, then blackout 2', async () => {
-    const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1, config: { startWithDay: false } });
+    const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1, config: { startWithDay: false, statusReports: true } });
     const game = driver.game;
     const calls: string[] = [];
     let blackouts = 0;
@@ -927,8 +946,8 @@ describe('ENG-LIFE-02: day-first and blackout-first numbering', () => {
     ]);
   });
 
-  it('contrast: with no report left the status vote is skipped', async () => {
-    const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1 });
+  it('contrast: with the setting on but no report left, the status vote is skipped', async () => {
+    const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1, config: { statusReports: true } });
     const game = driver.game;
     (game as unknown as { table: TableSnapshot }).table.statusReportsRemaining = 0;
     const calls: string[] = [];
@@ -953,6 +972,34 @@ describe('ENG-LIFE-02: day-first and blackout-first numbering', () => {
     await driver.clock.advance(10_000);
     await expect(outcome).resolves.toEqual({ kind: 'aborted' });
     expect(calls).toEqual(['discussion', 'accusations', 'dayResultNoTrial', 'blackout']);
+  });
+
+  it('contrast: with the default settings the status vote slot is never entered, though a report remains', async () => {
+    const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1 });
+    const game = driver.game;
+    expect(game.snapshot().statusReportsRemaining).toBe(2);
+    const calls: string[] = [];
+    const day = (name: Slot): SlotBody => async () => {
+      calls.push(`${name}:${game.snapshot().dayNumber}`);
+    };
+    patchSlots(game, {
+      statusVote: async () => {
+        calls.push('statusVote');
+        await neverSettles();
+      },
+      discussion: day('discussion'),
+      accusations: day('accusations'),
+      dayResultNoTrial: day('dayResultNoTrial'),
+      blackout: async () => {
+        calls.push('blackout');
+        game.abort();
+        await neverSettles();
+      },
+    });
+    const outcome = driver.run();
+    await driver.clock.advance(10_000);
+    await expect(outcome).resolves.toEqual({ kind: 'aborted' });
+    expect(calls).toEqual(['discussion:1', 'accusations:1', 'dayResultNoTrial:1', 'blackout']);
   });
 });
 
@@ -984,7 +1031,7 @@ describe('ENG-INTRO-04: the ice breaker deadline and the intro prefetch', () => 
     expect(icebreakerDeadlineOf(game)).toBe(DEFAULT_START_MS + 40_000);
     expect(prefetched).toEqual([]);
     await clock.advance(10_000);
-    expect(game.phase).toBe('day_status_vote');
+    expect(game.phase).toBe('day_discussion');
     game.abort();
     return expect(outcome).resolves.toEqual({ kind: 'aborted' });
   });

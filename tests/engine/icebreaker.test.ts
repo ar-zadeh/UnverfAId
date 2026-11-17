@@ -8,7 +8,8 @@
 // constructs the Game from the same helper doubles. Private fields are reached by bracket access, as the
 // other engine tests do: `killSeats` marks seats dead, and the Day 2 check sets the day number.
 //
-// Timeline with the default config. The intro holds 10,000 ms. The Day 1 status window is 15,000 ms and
+// Timeline with the default config plus status reports on (they are off by default, and the vote shapes the times
+// below). The intro holds 10,000 ms. The Day 1 status window is 15,000 ms and
 // its result hold 9,000 ms, so discussion opens at 34,000 ms. The ice breaker deadline is 40,000 ms
 // (ICEBREAKER_WAIT_MS). A turn lasts turnSeconds, 30,000 ms. With 4 humans and 2 AI there are 6 ice
 // breaker turns, so the ice breaker ends at 214,000 ms.
@@ -37,7 +38,7 @@ import { createScriptedModerator, type ScriptedModeratorHandle } from '../helper
 import { aiSeatsOf, killSeats, narrationTexts, nth } from '../helpers/engine-fixtures.js';
 import { createGame, DEFAULT_START_MS } from '../helpers/game-driver.js';
 
-/** Clock time when discussion opens with the default config (intro + status window + result hold). */
+/** Clock time when discussion opens with status reports on (intro + status window + result hold). */
 const DISCUSSION_MS = 34_000;
 /** The ice breaker deadline with pauseScale 1: gameStartedAt + ICEBREAKER_WAIT_MS. */
 const DEADLINE_MS = 40_000;
@@ -115,7 +116,7 @@ function build(options: BuildOptions): Built {
     questions: options.questions,
     history: options.history,
     pauseScale: options.pauseScale,
-    config: options.config,
+    config: { statusReports: true, ...options.config },
   });
   games.push(driver.game);
   return { game: driver.game, clock: driver.clock, host: driver.host, history: driver.history, humanIds, screens };

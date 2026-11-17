@@ -468,7 +468,7 @@ export function roleNotice(input: RoleNoticeInput): NoticeText {
   }
   const { codename, partnerCount, isMastermind } = input;
   const own = `${roleWithArticle('infiltrator', 'humans')} ${roleLabel('infiltrator', 'humans')}`;
-  const opening = `You are ${codename}, ${own}. Pass as an AI: every machine at this table is hunting for you.`;
+  const opening = `You are ${codename}, ${own}. Pretend to be an AI: every machine at this table is hunting for you.`;
   if (partnerCount < 1) {
     return notice(`${opening} You are the only human here, so the choice in every blackout is yours.`, 'info');
   }

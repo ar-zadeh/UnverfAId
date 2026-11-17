@@ -2,7 +2,7 @@
 // reaction Segment of the linger (ENG-REACT-01, ENG-REACT-03). Offline: the fake clock and the recording host
 // from the game driver, scripted Brains, and scripted moderators. No Math.random and no Date.now.
 //
-// Timeline at pauseScale 1 (the same as turns.test.ts): discussion opens at 34,000 ms after the start, and each
+// Timeline at pauseScale 1 (the same as turns.test.ts, with status reports on): discussion opens at 34,000 ms after the start, and each
 // 10 s turn runs back to back. The last reveal of the slot is the moment the linger starts. The linger holds
 // `readingMs(text)` scaled by pauseMs: 8,000 ms for a 100-character text, and the 6,000 ms minimum for a struck,
 // passed, or silent message.
@@ -58,6 +58,7 @@ function build(options: {
     brain: scriptedBrainFactory({ behaviors: { speak: () => ({ text: aiText }), statusVote: () => false } }).factory,
     ...(options.moderator === undefined ? {} : { moderator: options.moderator }),
     config: {
+      statusReports: true,
       icebreaker: false,
       turnSeconds: 10,
       discussionRounds: options.discussionRounds ?? 1,

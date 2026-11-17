@@ -96,6 +96,14 @@ export class AvatarRig {
   private readonly lipAxes = new Map<string, { up: Vector3; across: Vector3; forward: Vector3 }>();
   private fallStart = new Map<string, Quaternion>();
   private headScaleHidden = false;
+  private reactionBasis: {
+    rest: Quaternion;
+    thumbAxis: Vector3;
+    thumb: Object3D;
+    thumbRest: Quaternion;
+    thumbExtended: Quaternion;
+    fingers: { bone: Object3D; rest: Quaternion; axis: Vector3; curl: number }[];
+  } | null = null;
   private talkActive = false;
 
   constructor(
@@ -155,7 +163,48 @@ export class AvatarRig {
       });
     }
     for (const side of ['l', 'r'] as const) this.prepareHand(side);
+    this.prepareReactionHand();
   }
+
+  /** Measures a straight-wrist fist and the thumb's outward direction from the supplied rig. */
+  private prepareReactionHand(): void {
+    const model = this.model;
+    const hand = model.getObjectByName('hand_l');
+    const thumb = model.getObjectByName('thumb_01_l');
+    const thumbTip = model.getObjectByName('thumb_04_leaf_l');
+    const index = model.getObjectByName('index_01_l');
+    const middle = model.getObjectByName('middle_01_l');
+    const pinky = model.getObjectByName('pinky_01_l');
+    if (!hand || !thumb?.parent || !thumbTip || !index || !middle || !pinky) return;
+    model.updateWorldMatrix(true, true);
+    const position = (bone: Object3D): Vector3 => bone.getWorldPosition(new Vector3());
+    const length = position(middle).sub(position(hand)).normalize();
+    const across = position(index).sub(position(pinky)).normalize();
+    const palmNormal = length.clone().cross(across).normalize();
+    const inverseHand = hand.getWorldQuaternion(new Quaternion()).invert();
+    const thumbDirection = position(thumbTip).sub(position(thumb)).normalize();
+    const outward = thumbDirection.clone().projectOnPlane(length).normalize();
+    const thumbAxis = outward.clone().applyQuaternion(inverseHand);
+    const thumbRest = thumb.quaternion.clone();
+    const thumbParentInverse = thumb.parent.getWorldQuaternion(new Quaternion()).invert();
+    const thumbExtended = new Quaternion().setFromUnitVectors(
+      thumbDirection.clone().applyQuaternion(thumbParentInverse),
+      outward.clone().applyQuaternion(thumbParentInverse),
+    ).multiply(thumbRest);
+    const fingers: { bone: Object3D; rest: Quaternion; axis: Vector3; curl: number }[] = [];
+    for (const finger of FINGERS) {
+      for (let segment = 1; segment <= 3; segment += 1) {
+        const bone = model.getObjectByName(`${finger}_0${segment}_l`);
+        const child = model.getObjectByName(segment === 3 ? `${finger}_04_leaf_l` : `${finger}_0${segment + 1}_l`);
+        if (!bone || !child) continue;
+        const direction = position(child).sub(position(bone)).normalize();
+        const axis = direction.cross(palmNormal).normalize().applyQuaternion(bone.getWorldQuaternion(new Quaternion()).invert());
+        fingers.push({ bone, rest: bone.quaternion.clone(), axis, curl: segment === 1 ? 1.6 : segment === 2 ? 1.65 : 1.1 });
+      }
+    }
+    this.reactionBasis = { rest: hand.quaternion.clone(), thumbAxis, thumb, thumbRest, thumbExtended, fingers };
+  }
+
 
   /** A character-space axis expressed in a bone's own local frame. */
   private axisIn(frame: Object3D, axis: Vector3): Vector3 {
@@ -213,7 +262,7 @@ export class AvatarRig {
       fingers,
       thumbLocal,
       twistAxis: inHand(along),
-      bendAxis: inHand(across),
+      bendAxis: inHand(side === 'l' ? across.clone().negate() : across),
     };
   }
 
@@ -316,13 +365,15 @@ export class AvatarRig {
     const rig = this.hands[side];
     if (rig === undefined) return;
     rig.hand.quaternion.copy(rig.rest);
+    if (side === 'l' && this.reactionBasis) this.reactionBasis.thumb.quaternion.copy(this.reactionBasis.thumbRest);
     for (const finger of rig.fingers) finger.bones.forEach((bone, i) => bone.quaternion.copy(finger.rests[i] as Quaternion));
   }
 
   private poseHandTalk(side: Side, wrist: number, curl: number, gesture: number, blend: number): void {
     const rig = this.hands[side];
     if (rig === undefined) return;
-    const w = wrist * blend;
+    const w = wrist * blend * (side === 'l' ? 1 : -1);
+    if (side === 'l' && this.reactionBasis) this.reactionBasis.thumb.quaternion.copy(this.reactionBasis.thumbRest);
     rig.hand.quaternion
       .copy(rig.rest)
       .multiply(quatA.setFromAxisAngle(rig.twistAxis, w))
@@ -336,31 +387,22 @@ export class AvatarRig {
     }
   }
 
-  /** Thumbs up or down: a fist with the thumb pointing along the model's up or down axis. */
+  /** Roll the forearm into a thumbs gesture while keeping the wrist in its neutral pose. */
   private poseReactionHand(lift: number, up: number): void {
-    const rig = this.hands.l;
-    if (rig === undefined) return;
-    rig.hand.quaternion.copy(rig.rest);
-    rig.hand.updateMatrixWorld(true);
-    // Where the thumb points now, in character space.
-    rig.hand.getWorldQuaternion(quatA);
-    this.root.getWorldQuaternion(quatB);
-    const current = scratchB.copy(rig.thumbLocal).applyQuaternion(quatA).applyQuaternion(quatB.invert()).normalize();
-    const target = scratchC.set(0, up >= 0 ? 1 : -1, 0);
-    const swing = quatC.setFromUnitVectors(current, target);
-    const partial = new Quaternion().slerp(swing, lift);
-    // Character-space rotation expressed in the hand's parent frame.
-    const parent = rig.hand.parent as Object3D;
-    parent.getWorldQuaternion(quatA);
-    this.root.getWorldQuaternion(quatB);
-    const parentInRoot = quatB.invert().multiply(quatA);
-    rig.hand.quaternion.copy(parentInRoot).invert().multiply(partial).multiply(parentInRoot).multiply(rig.rest);
-    const curls = [1.6, 1.65, 1.1];
-    for (const finger of rig.fingers) {
-      finger.bones.forEach((bone, i) => {
-        bone.quaternion.copy(finger.rests[i] as Quaternion).multiply(quatA.setFromAxisAngle(finger.axes[i] as Vector3, (curls[i] ?? 1.1) * lift));
-      });
-    }
+    const r = this.reactionBasis;
+    const hand = this.hands.l?.hand;
+    const lower = this.bones.get('lowerarm_l');
+    if (!r || !hand || !lower) return;
+    hand.quaternion.copy(r.rest);
+    const forearmAxis = hand.getWorldPosition(new Vector3()).sub(lower.getWorldPosition(new Vector3())).normalize();
+    const currentThumb = r.thumbAxis.clone().applyQuaternion(hand.getWorldQuaternion(new Quaternion())).projectOnPlane(forearmAxis).normalize();
+    const targetThumb = new Vector3(0, up >= 0 ? 1 : -1, 0)
+      .applyQuaternion(this.root.getWorldQuaternion(new Quaternion())).projectOnPlane(forearmAxis).normalize();
+    const roll = Math.atan2(forearmAxis.dot(currentThumb.clone().cross(targetThumb)), currentThumb.dot(targetThumb));
+    const localAxis = forearmAxis.applyQuaternion(lower.getWorldQuaternion(new Quaternion()).invert()).normalize();
+    lower.quaternion.multiply(quatA.setFromAxisAngle(localAxis, roll * lift));
+    r.thumb.quaternion.slerpQuaternions(r.thumbRest, r.thumbExtended, lift);
+    for (const joint of r.fingers) joint.bone.quaternion.copy(joint.rest).multiply(quatA.setFromAxisAngle(joint.axis, joint.curl * lift));
   }
 
   /** Records the current rotation of every fall bone as the blend start. */

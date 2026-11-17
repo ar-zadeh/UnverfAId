@@ -178,6 +178,7 @@ export function roomClient(room: RoomHarness, label: string, doc: Document, reco
               stopFallSounds: () => undefined,
               setLandingActive: () => undefined,
               setVisible: () => undefined,
+              duck: () => undefined,
               testSound: () => Promise.resolve('unavailable' as const),
               dispose: () => undefined,
             }),
@@ -210,6 +211,8 @@ export function act(client: RoomClient, tick: number): string | null {
   if (action === null || action.hidden) return null;
   const first = (selector: string): HTMLButtonElement | null =>
     [...action.querySelectorAll<HTMLButtonElement>(selector)].find((b) => !b.disabled) ?? null;
+  // Keep is a panel button. These clients use the flat table, so React at the table (build/15) never moves it;
+  // in table mode keeping the floor would mean doing nothing.
   const grant = first('button[data-grant="keep"]');
   if (grant !== null && grant.getAttribute('aria-pressed') !== 'true') {
     h.click(grant);

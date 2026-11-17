@@ -1,0 +1,14 @@
+{
+  "chat.modelDefaults": {
+    "claude-haiku-5.5": {
+      "output_config": {
+        "effort": "max"
+      }
+    },
+    "claude-opus-5.5": {
+      "output_config": {
+        "effort": "high"
+      }
+    }
+  }
+}

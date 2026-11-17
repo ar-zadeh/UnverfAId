@@ -265,7 +265,7 @@ export function privateObservation(snapshot: TableSnapshot, humanId: string): Pr
   const ownPick = snapshot.blackoutPicks.find((p) => p.fromSeat === r);
   const ownPower = snapshot.powerTargets.find((e) => e.seat === r);
   const turn = snapshot.turn;
-  const speakingNow = turn !== null && turn.open && turn.speakerSeat === r;
+  const speakingNow = (phase === 'day_discussion' || phase === 'day_trial') && turn !== null && turn.speakerSeat === r;
   const challenge = snapshot.challenge;
   const canActPhase =
     phase === 'day_discussion' ||
@@ -300,8 +300,8 @@ export function privateObservation(snapshot: TableSnapshot, humanId: string): Pr
               .filter((e) => e.examinerSeat === r)
               .map((e) => ({ seat: e.seat, team: e.team, blackout: e.blackout }))
           : [],
-      submitted: speakingNow && turn !== null && turn.pendingText !== null,
-      sentText: speakingNow && turn !== null ? turn.pendingText : null,
+      submitted: speakingNow && turn !== null && (turn.sentText ?? null) !== null,
+      sentText: speakingNow && turn !== null ? (turn.sentText ?? null) : null,
       yourAccusations:
         phase === 'day_accuse'
           ? sortNumbers(snapshot.accusationMarks.filter((m) => m.accuserSeat === r).map((m) => m.targetSeat))

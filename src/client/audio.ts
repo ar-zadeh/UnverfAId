@@ -3,8 +3,8 @@
 //   recordings / oscillator -> per-sound envelope (GainNode) -> master GainNode -> limiter -> destination
 //   music: a plain HTMLAudioElement, outside this graph
 //
-// Music policy (D-06, accepted here): the low looping score plays only on the landing, while sound is
-// on, volume is above zero, and the tab is visible. It pauses in the lobby and the game.
+// Music policy (as in the reference game): the low looping score plays in the menu, the lobby and the game
+// whenever sound is on, volume is above zero, and the tab is visible. The music element exists from construction.
 //
 // Elimination cues sit on the shared timeline (scene/timeline.ts): the plea ends 60 ms before the hatch
 // releases at DROP_DELAY_MS, and the scream follows 100 ms after the hatch cue. Every cue carries a
@@ -27,26 +27,29 @@ export interface GameAudio {
   hatch(voice: 'male' | 'female'): void;
   /** Stops and invalidates every queued or playing elimination sound. */
   stopFallSounds(): void;
+  /** Kept for the menu's call; the score no longer depends on the screen. */
   setLandingActive(active: boolean): void;
   setVisible(visible: boolean): void;
   /** The settings Test sound button: unlock, decode, and play the gunshot if the request is still current. */
   testSound(): Promise<TestSoundResult>;
+  /** Lowers the music while the practice tutorial reads a card aloud (build/12 section 9.3). */
+  duck(on: boolean): void;
   /** Releases the context, the music element, and every listener. */
   dispose(): void;
 }
 
-/** D-06: menu music plays only on the landing with sound on, volume above zero, and the tab visible. */
-export function menuMusicShouldPlay(prefs: Pick<Preferences, 'sound' | 'volume'>, landingActive: boolean, visible: boolean): boolean {
-  return prefs.sound && prefs.volume > 0 && landingActive && visible;
+/** The score plays in the menu, the lobby and the game: sound on, volume above zero, tab visible. */
+export function menuMusicShouldPlay(prefs: Pick<Preferences, 'sound' | 'volume'>, visible: boolean): boolean {
+  return prefs.sound && prefs.volume > 0 && visible;
 }
 
-/** Master gain: `sound ? volume x 0.7 : 0`. Music: `volume x 0.35`. */
+/** Master gain: `sound ? volume x 0.7 : 0`. Music: `volume x 0.35`, or `volume x 0.12` while ducked under the tutorial voice. */
 export function masterGain(prefs: Pick<Preferences, 'sound' | 'volume'>): number {
   return prefs.sound ? prefs.volume * 0.7 : 0;
 }
 
-export function musicVolume(prefs: Pick<Preferences, 'volume'>): number {
-  return prefs.volume * 0.35;
+export function musicVolume(prefs: Pick<Preferences, 'volume'>, ducked = false): number {
+  return prefs.volume * (ducked ? 0.12 : 0.35);
 }
 
 /** No sound at all. Every call is a no-op; the test sample is unavailable. */
@@ -60,6 +63,7 @@ export class SilentAudio implements GameAudio {
   stopFallSounds(): void {}
   setLandingActive(_active: boolean): void {}
   setVisible(_visible: boolean): void {}
+  duck(_on: boolean): void {}
   dispose(): void {}
   testSound(): Promise<TestSoundResult> {
     const prefs = this.prefs();
@@ -105,7 +109,7 @@ export function browserAudioEnvironment(win: Window): AudioEnvironment {
         const element = win.document.createElement('audio');
         element.src = url;
         element.loop = true;
-        element.preload = 'none';
+        element.preload = 'auto';
         return element;
       } catch {
         return null;
@@ -129,12 +133,12 @@ export class WebAudio implements GameAudio {
   private readonly active = new Set<AudioScheduledSourceNode>();
   private generation = 0;
   private visible = true;
-  private landing = false;
   private interacted = false;
   private music: HTMLAudioElement | null = null;
   private musicPending = false;
   private testRequest = 0;
   private disposed = false;
+  private ducked = false;
   private reducedMotion: boolean;
   private readonly stopListening: () => void;
 
@@ -143,6 +147,8 @@ export class WebAudio implements GameAudio {
     private readonly env: AudioEnvironment,
   ) {
     this.reducedMotion = prefs.get().reducedMotion;
+    const musicUrl = env.urls.music;
+    this.music = musicUrl === undefined ? null : env.createMusic(musicUrl);
     this.stopListening = prefs.onChange(() => this.preferencesChanged());
   }
 
@@ -204,15 +210,20 @@ export class WebAudio implements GameAudio {
     const prefs = this.prefs.get();
     if (!prefs.sound || prefs.volume <= 0 || (prefs.reducedMotion && !this.reducedMotion)) this.stopFallSounds();
     this.reducedMotion = prefs.reducedMotion;
-    if (this.music !== null) this.music.volume = Math.min(1, Math.max(0, musicVolume(prefs)));
+    if (this.music !== null) this.music.volume = Math.min(1, Math.max(0, musicVolume(prefs, this.ducked)));
     this.updateMusic();
   }
 
   // --- music -------------------------------------------------------------
 
-  setLandingActive(active: boolean): void {
-    this.landing = active;
-    this.updateMusic();
+  setLandingActive(_active: boolean): void {
+    // The score plays on every screen.
+  }
+
+  duck(on: boolean): void {
+    this.ducked = on;
+    if (this.disposed || this.music === null) return;
+    this.music.volume = Math.min(1, Math.max(0, musicVolume(this.prefs.get(), this.ducked)));
   }
 
   setVisible(visible: boolean): void {
@@ -224,25 +235,20 @@ export class WebAudio implements GameAudio {
   private updateMusic(): void {
     if (this.disposed) return;
     const prefs = this.prefs.get();
-    const want = menuMusicShouldPlay(prefs, this.landing, this.visible);
-    if (!want) {
-      if (this.music !== null && !this.music.paused) this.music.pause();
+    if (this.music === null) return;
+    if (!menuMusicShouldPlay(prefs, this.visible)) {
+      if (!this.music.paused) this.music.pause();
       return;
     }
-    const url = this.env.urls.music;
-    if (url === undefined || !this.interacted) return;
-    if (this.music === null) {
-      this.music = this.env.createMusic(url);
-      if (this.music === null) return;
-    }
-    this.music.volume = Math.min(1, Math.max(0, musicVolume(prefs)));
+    if (!this.interacted) return;
+    this.music.volume = Math.min(1, Math.max(0, musicVolume(prefs, this.ducked)));
     if (!this.music.paused || this.musicPending) return;
     // A blocked play() is retried by the next interaction; it never creates a second player.
     this.musicPending = true;
     void Promise.resolve(this.music.play()).then(
       () => {
         this.musicPending = false;
-        if (!menuMusicShouldPlay(this.prefs.get(), this.landing, this.visible) && this.music !== null) this.music.pause();
+        if (!menuMusicShouldPlay(this.prefs.get(), this.visible) && this.music !== null) this.music.pause();
       },
       () => {
         this.musicPending = false;

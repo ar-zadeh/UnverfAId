@@ -111,7 +111,7 @@ The gate headings auth.ts writes into `#access-title` / `#access-message` (via i
 | --- | --- | --- |
 | `section#landing.screen` (`aria-label="Main menu"`) | screen | The flashlight room (section 14). Contains `.room-art`, `.room-dust`, `header.room-brand`, `nav.room-options` with the four buttons `#menu-new`, `#menu-join`, `#menu-settings`, `#landing-help`, then `.room-darkness`, `.room-beam`, `.room-vignette`, `.flashlight-cursor`, `aside.room-note`, `footer.room-footer` (with `#menu-instructions`, `#menu-sound`, `#menu-reveal`). |
 | `dialog#entry-dialog.room-dialog` | modal | Create/join: `#entry-close` ×, `#entry-title`, `#entry-description`, `#name` (maxlength 20, `autocomplete="nickname"`, placeholder "Only shown in the lobby"), `#create` "Create a table ↗", `#join-fields` (hidden) holding `#code` (maxlength 4, `autocapitalize="characters"`, `spellcheck="false"`, placeholder "CODE") and `#join` "Join", `#landing-error` (`role="alert"`, hidden), footnote "Familiar faces. Hidden allegiances." |
-| `dialog#settings-dialog.room-dialog` | modal | Preferences and the host's End game (section 7.12): `#settings-close`, `#settings-sound`, `#settings-volume` + `#settings-volume-value` + `#settings-test`, `#settings-reveal`, `#settings-motion`, `#settings-crt`, `#end-game-controls` (hidden) with `#end-game`, `#end-game-confirmation` (`#end-game-question`, `#cancel-end-game`, `#confirm-end-game`), `#settings-main-menu` (hidden), `#settings-done`, footnote link to `/voice-credits.txt`. |
+| `dialog#settings-dialog.room-dialog` | modal | Preferences and the host's End game (section 7.12): `#settings-close`, `#settings-sound`, `#settings-volume` + `#settings-volume-value` + `#settings-test`, `#settings-reveal`, `#settings-motion`, `#settings-crt`, `#settings-at-table`, `#end-game-controls` (hidden) with `#end-game`, `#end-game-confirmation` (`#end-game-question`, `#cancel-end-game`, `#confirm-end-game`), `#settings-main-menu` (hidden), `#settings-done`, footnote link to `/voice-credits.txt`. |
 | `section#lobby.screen` (hidden) | screen | Section 5: `#main-menu-lobby`, `#llm-mode` pill, `#lobby-code`, `#copy-lobby-code`, `#table-invite-status`, `#human-seat-count`, `ul#lobby-players`, `form#config`, `#ai-model-all`, `details#ai-model-mix` (`#ai-model-mix-note`, `#ai-model-list`), `#blackout-rounds-label`, `#ai-label`, `#start`, `#lobby-hint`, `details.rules` with `#lobby-help`. |
 | `section#game.screen` (hidden) | screen | `#scene` (3D canvas and label layer, section 08), `#turn-vignette`, `#hud` (everything in section 7), `#crt-overlay`. |
 | `div#tutorial.overlay.top` (hidden) | overlay | Built by tutorial.ts. Lives outside the screens so it can open from any of them. |
@@ -132,7 +132,7 @@ The gate headings auth.ts writes into `#access-title` / `#access-message` (via i
 | `#coach` (hidden) | empty | coach.ts builds its ring and card here |
 | `#gameover.overlay` (hidden) | empty | hud.ts `showGameOver` |
 
-The scene adds its own children inside `#scene`: the WebGL canvas, the CSS2D label layer (name tags, bubbles, badges) and a `div.caption` for first-person subtitles (section 7.9).
+The scene adds its own children inside `#scene`: the WebGL canvas, the CSS2D label layer (name tags, bubbles, badges, and in table mode the thumbs, challenge buttons and floor pop-ups of section 7.13) and a `div.caption` for first-person subtitles (section 7.9).
 
 ## 3. Boot, sign-in gate and the connection (main.ts)
 
@@ -280,7 +280,7 @@ Inside `#lobby > .card.wide`, top to bottom:
    - "Challenges: right after someone's message appears, you can raise your hand to answer it out of turn. The hands go up together, then the player who spoke gives the floor to one of them or keeps it, and the one chosen gets a short turn of their own. You get one challenge a day, and the next speaker cannot challenge since their turn is coming anyway. There are no challenges in the ice breaker or the trial."
    - "There is no chat history. Remember who said what; the characters are there to help you."
    - "After the discussion everyone marks every player they suspect. Anyone marked by more than half of the others stands trial, defends themselves in one turn, and then the table votes among the accused. You cannot vote for yourself. Most votes is out; a tie spares everyone."
-   - "React with a thumbs up or thumbs down to what people say. Each morning, raise your hand to request a status report: a majority must agree, and the table gets only two reports per game. Eliminated roles stay hidden until game over. The Hunters win by voting out every Infiltrator; the Infiltrators win once they equal or outnumber the Hunters. Asking whether someone is human or AI, or setting tests to expose them, is struck by the Narrator."
+   - "React with a thumbs up or thumbs down to what people say. Eliminated roles stay hidden until game over. If the host turns on status reports, each morning you can raise your hand to request one: a majority must agree, and the table gets only two reports per game. The Hunters win by voting out every Infiltrator; the Infiltrators win once they equal or outnumber the Hunters. Asking whether someone is human or AI, or setting tests to expose them, is struck by the Narrator."
 
 ### 5.2 renderLobby (every `lobby` message)
 
@@ -323,6 +323,7 @@ Every settings control except the model selects has a `name` equal to its `GameC
 | Guardian | checkbox `enableGuardian` | | on | |
 | Examiner | checkbox `enableExaminer` | | on | |
 | Start with a day | checkbox `startWithDay` | | on | |
+| Status reports | checkbox `statusReports` | | **off** | Title "Each morning the table can vote by show of hands to hear how many Hunters and Infiltrators remain; a majority must agree, and the table gets only two reports per game". The `two` is `numberWord(STATUS_REPORT_LIMIT)`. Off by default; turning it on adds the morning vote (03 section 5). |
 | Ice breaker question | checkbox `icebreaker` | | on | Title "Day 1 opens with one question from the Narrator that everyone answers in turn" |
 | Challenges | checkbox `challenges` | | on | Title "Right after a discussion message, players can raise a hand to answer it out of turn; the player who spoke gives the floor to one of them or keeps it" |
 | Challenge seconds | number `challengeSeconds` | 10–120 | 30 | |
@@ -463,7 +464,7 @@ The speaker ring is applied last, so a defending suspect's white ring turns gold
 
 - `day_status_vote`: raise exactly `pub.statusVote.hands` (the morning report vote is public and live).
 - `day_discussion` with a challenge in the `grant` stage: raise exactly `challenge.hands`.
-- Otherwise the final vote: if `pub.handsUp`, raise the voters of the latest `pub.hands` entry, else lower all. If a vote candidate is being asked about (`day_vote`), `scene.setSpeaker(candidate, 0)` (spotlight without talking animation) and, while hands are up, a badge "N hand(s)" over that seat for 4500 ms.
+- Otherwise the final vote: if `pub.handsUp`, raise the voters of the latest `pub.hands` entry, else lower all. If a vote candidate is being asked about (`day_vote`), `scene.setSpeaker(candidate, 0)` (spotlight without talking animation) and, while hands are up, a badge "N hand(s)" over that seat for 4500 ms. Final vote lights ([08 §14](08-3d-scene-and-assets.md)): the status-vote and challenge branches call `scene.setVoteLights(null, [])`; the final-vote branch calls `scene.setVoteLights(candidate, shown && shown.seat === candidate ? shown.voters : [])`, which turns the spotlight red on the accused and puts a plain light on each of their voters.
 
 ### 6.6 Disclosed accusations and votes
 
@@ -554,17 +555,19 @@ The HUD is everything 2D over the 3D table. There is deliberately **no chat log 
 | Narration display | 8000 ms, 20000 ms for kind `win` | `setNarration` |
 | Toast life | 6000 ms (info), 9000 ms (warn, error) | `toast` |
 | Default message limit | 240 (used until a snapshot arrives) | `pub.config.maxMessageChars` |
+| `ICEBREAKER_DOCK_MS` | 5000 | How long the ice breaker card stays in the middle before it shrinks into the panel (7.13.2) |
 
-`ROLE_BLURB`, verbatim:
+`ROLE_ABILITY` (`hud-model.ts`, keyed like the illustrated cards), verbatim:
 
-| Role | Blurb |
+| Key | Ability |
 | --- | --- |
-| infiltrator | "Erase one AI each blackout and pass as a machine by day. During a blackout you cannot talk: the Mastermind presses Erase and everyone else presses Suggest." |
-| hunter | "No powers, just your memory and your read of the table. Work out which seats are AI and vote them out." |
-| guardian | "Each blackout, pick one player and press Shield to protect them from the AI. You may pick yourself." |
-| examiner | "Each blackout, choose one player and learn whether they are human or AI." |
+| hunter | "No blackout power. Remember. Accuse. Vote." |
+| guardian | "Each blackout, protect one player from being erased. You can protect yourself." |
+| examiner | "Each blackout, check one player and learn if they are human or AI." |
+| infiltrator | "In the blackout, suggest a player to erase. The Mastermind makes the final pick." |
+| mastermind | "In the blackout, you pick the player who is erased. Only your pick counts." |
 
-The blurbs are written for the only combinations a human can hold: a human Infiltrator exists only when the humans are in disguise, and a human Hunter, Guardian or Examiner only when the AI are in disguise.
+The lines are written for the only combinations a human can hold: a human Infiltrator exists only when the humans are in disguise, and a human Hunter, Guardian or Examiner only when the AI are in disguise.
 
 State kept by the `Hud`: the latest `pub`/`priv`; `aim` (the seat lined up but not confirmed, blackout Infiltrators and Guardian only; cleared whenever the phase is not `blackout`); `identityDismissed`; `lastPhase`; `lastActionKey` and `lastChallengeKey` (dedupe); and for the message box `turnKey` (your turn's end time, or ''), `lastSent`, `lastDraft`, `draftTimer`.
 
@@ -653,55 +656,31 @@ It sits between the 3D scene and the HUD (`#hud` has `z-index: 1`), so the clock
 
 ### 7.5 Role card (top left)
 
+The whole HUD can be drawn in three looks (Lamplight, Crimson, Phosphor) chosen by the player; see [build/13](13-interface-themes-and-role-chip.md). The main menu keeps the original look in all three.
+
 `renderRole()`.
 
-**Spectator** (no seat or no role): `<h3>Spectating</h3><p>Watch, remember, and jump in next round.</p>`, then the status report block and the revealed roles block.
+The sheet is short on purpose: who you are, what you are after, what you can do, and only what applies to you now. Every section is `<section class="rs-block"><h4>{Label}</h4>…</section>`. It **never names partners or the Mastermind**, not even during a blackout: Infiltrators learn who their partners are from the blackouts (the pink rings and the named picks in the action panel).
+
+**Spectator** (no seat or no role): head "Spectating" (`.rs-head` / `.you-name`), an Objective block "Watch, remember, and jump in next round.", then the status report block and the revealed roles block.
 
 **Seated player**, top to bottom:
 
-1. `h3`: a small `▾` button with class `collapse` (title "Collapse"; toggles class `collapsed` on the card, which hides everything except the `h3`), a gold "YOU" chip, and the codename in gold at 1.35em.
-2. Look line: a round 18 px swatch in the marker colour, `describeLook(look)` (for example "the player with a teal name marker", see 04), and a small `find-me` button "Find me" (title "Swing the camera onto your character") → `onFindMe`.
-3. Role line (class `role infiltrator` red `#ff7b81` or `role hunter` green `#8be0a4`): "Human Mastermind" if you are the Mastermind, else `roleLabel(role, side)` ("Human", "Human Guardian", "Human Examiner", "Human Infiltrator"), then " · " and "in disguise" (Infiltrators) or "the Hunters".
-4. Team line: Infiltrator: "Every human at this table is in disguise as an AI. Every machine is hunting them." Others: "Every human is on your team. This table started with one AI pretending to be human." / "… with `<n>` AI pretending to be human." (n = `config.aiCount`).
-5. `ROLE_BLURB`.
-6. Infiltrator extras: during a blackout (when `blackoutPartners` is filled) "Your partner: **A**" / "Your partners: **A, B**"; otherwise, with partners left, "You have **1 partner** left at this table. You can only see who during a blackout." / "**`<n>` partners**"; with none, "You are the only human here." If the Mastermind's seat is known and it is not you: "Mastermind: **`<name>`**".
-7. Examiner results, one list item each: "`<name>`: **AI** (Blackout `<n>`)" or "`<name>`: **human** (Blackout `<n>`)". The kind is derived from the team and the side (`kindOfTeam`).
-8. If you are out: "**You are out.** You can watch but not act."
-9. Status report block (if `pub.statusReportsRemaining` is defined): "**Status reports remaining: `<n>`/`<STATUS_REPORT_LIMIT>`**", then either "Day `<d>` morning report: **`<h>` Hunter(s)** and **`<i>` Infiltrator(s)** remained." (the last report the table approved, labelled with its day, never updated live) or the hint "Raise a hand in the morning vote to request a report. A majority must agree." Read the denominator from shared `STATUS_REPORT_LIMIT`; never hard-code it.
-10. Revealed roles (only players whose `revealedRole` is set, which the server must do only at game over): an open `<details class="public-reveals">` "Revealed roles" with a list (max-height 20vh, scrolls) of "`<name>`: **`<role label>`** · survived|eliminated".
+1. Head `.rs-head`: a small `▾` button with class `collapse` (title "Shrink to your role name"; adds class `collapsed`, which turns the card into a role chip), a gold "YOU" chip, the codename (`.you-name`), and the kind line `.rs-kind {team}`: "Human · Hunter", "Human · Guardian", "Human · Examiner", "Human pretending to be AI · Infiltrator" or "Human pretending to be AI · Mastermind", with " · out" once you are eliminated. The card opens big and shrinks to the chip by itself 15 seconds after the identity card is dismissed; the chip, its hover card, the wrappers around this content and the timer rules are in [build/13 section 6](13-interface-themes-and-role-chip.md).
+2. If you are out: "You are out. You can watch but not act." (`.rs-out`).
+3. **Objective**: Hunter side "Find the AI pretending to be human and vote it out." (`config.aiCount` 1) or "Find the `<n>` AI pretending to be human and vote them out."; Infiltrator "Pretend to be an AI so the machines do not vote you out. The humans win once they equal or outnumber the AI."
+4. **Ability**: `ROLE_ABILITY[roleCardKey(role, isMastermind)]` (7.1).
+5. **Findings** (Examiner, once there are any): one list item each, "`<name>`: **AI**" or "**human**", then "blackout `<n>`" in muted text. The kind is derived from the team and the side (`kindOfTeam`).
+6. **Status report**, only when `pub.config.statusReports` is on **and** the table has approved one (`latestStatusReport`), never in practice: "Day `<d>` morning: **`<h>` Hunter(s)**, **`<i>` Infiltrator(s)** left. `<r>` of `<STATUS_REPORT_LIMIT>` reports remaining." Before the first report nothing is shown; the morning vote explains how to ask. Read the limit from shared `STATUS_REPORT_LIMIT`; never hard-code it.
+7. Actions row `.rs-actions`: "Find me" (class `find-me`, title "Swing the camera onto your character") → `onFindMe`; outside practice, "Show my card" (class `show-card`) reopens the illustrated card. The tutorial's first lesson targets `#role-card .find-me`.
+8. Revealed roles (only players whose `revealedRole` is set, which the server must do only at game over): an open `<details class="public-reveals">` "Revealed roles" with a list (max-height 20vh, scrolls) of "`<name>`: **`<role label>`** · survived|eliminated".
+
+Styling for the three looks (`#role-card .rs-*`) is in [build/15 section 5.2](15-react-at-the-table-and-role-sheet.md).
 
 ### 7.6 Identity card at the deal
 
-When the phase becomes `intro` and you are seated with a role, `renderIdentity()` fills `#identity` (a dark, slightly blurred overlay at z-index 20) and the camera swings to your character for 9 s. Structure (team = `infiltrator` or `hunter`, which also picks the top border colour):
+When the phase becomes `intro` and you are seated with a role, `renderIdentity()` fills `#identity` (a dark, slightly blurred overlay at z-index 20) with the illustrated role card (`identityHtml`, [build/14](14-role-cards-and-speaking-order.md)) and three buttons, and the camera swings to your character for 9 s. The card carries no partner line: like the role sheet, it never says who the partners are.
 
-```html
-<div class="card identity-card {team}">
-  <p class="identity-kicker">The cards are dealt</p>
-  <h2>You are <span class="identity-name">{codename}</span></h2>
-  <div class="identity-look">
-    <span class="identity-avatar" style="--c:{marker colour};--s:{skin}">
-      <span class="identity-head"></span><span class="identity-body"></span></span>
-    <div>
-      <p>Look for <b>{describeLook}</b>. A golden arrow bobs over your head, a ring glows under your feet, and your name tag says <b>YOU</b>.</p>
-      <p class="muted">Other players see only your codename and look, never that marker.</p>
-    </div>
-  </div>
-  <div class="identity-role {team}"><span class="identity-role-name">{roleLabel}</span><span class="identity-team">{in disguise | the Hunters}</span></div>
-  <p>{ROLE_BLURB}</p>
-  <p>{team sentence}</p>
-  {partner line, Infiltrators only}
-  <div class="row">
-    <button id="identity-find" class="primary">Show me at the table</button>
-    <button id="identity-ok">Got it</button>
-    <button id="identity-menu" class="small">Main menu</button>
-    <span class="muted">Your role card stays in the top left.</span>
-  </div>
-</div>
-```
-
-- Team sentence: a lone human Infiltrator gets "Every other seat at this table is a machine, and all of them are hunting you."; everyone else gets "All the **`<your kind>`** at this table are your team. The **`<other kind>`** are the other side. Work out which seats they are in." (kinds are "humans"/"machines").
-- Partner line (Infiltrators): with partners, "You have **`<n>` partner(s)** at this table. You will see who during a blackout. " followed by, for the Mastermind, "You are the **Mastermind**: during a blackout only your Erase counts, and they suggest." or, for the others, "They are the **Mastermind**: …" (one partner) / "One of them is the **Mastermind**: during a blackout they make the call and you suggest."; alone, "You are the only human here, so the choice in every blackout is yours. Nobody else knows."
-- The avatar is a CSS figure: 64×84 box, a gold "▼" bobbing above it, a 30 px round head in the skin colour, a 36×40 body (radius 18 18 8 8) in the marker colour.
 - "Show me at the table" calls Find me and closes the card; "Got it" closes; clicking the backdrop closes; "Main menu" reloads to the menu. Any phase change also closes it. When the card goes away after having been visible, the intro tour starts (section 8, once per browser).
 
 ### 7.7 Narration banner and toasts
@@ -826,12 +805,12 @@ Signal wording (`signalText`, `src/client/hud.ts`), also used for the toast each
 
 #### 7.10.3 Intro and lights on
 
-- `intro`: "Read your role card. Look at the faces around the table: there is no chat log, so remember who says what."
+- `intro`: nothing. `actionHtml` returns an empty body, so `#action` is hidden while the dealt role card has the screen. This holds with React at the table on or off.
 - `lights_on`: "The lights are back. Listen to the Narrator."
 
 #### 7.10.4 Morning status vote (`day_status_vote`)
 
-`src/client/hud.ts`. The table may request a status report (how many Hunters and Infiltrators remain); a majority of all living players must raise a hand, and the table gets two reports per game (rules in 03). The tally line is always shown: "**`<raised>`/`<eligible>`** hands raised. **`<required>`** needed. **`<remaining>`/`<STATUS_REPORT_LIMIT>`** reports remain."
+`src/client/hud.ts`. This phase exists only when the host turned on status reports (off by default). The table may request a status report (how many Hunters and Infiltrators remain); a majority of all living players must raise a hand, and the table gets two reports per game (rules in 03). The tally line is always shown: "**`<raised>`/`<eligible>`** hands raised. **`<required>`** needed. **`<remaining>`/`<STATUS_REPORT_LIMIT>`** reports remain."
 
 - No vote state yet: "Listen to the Narrator."
 - Resolved: "The table requested a status report." or "The request did not pass. No report was spent.", then the tally.
@@ -840,7 +819,7 @@ Signal wording (`signalText`, `src/client/hud.ts`), also used for the toast each
 
 #### 7.10.5 Discussion (`day_discussion`)
 
-Every variant ends with the thumbs buttons (7.10.10) except "question not chosen yet" and "discussion over".
+Every variant ends with the thumbs buttons (7.10.10) except "question not chosen yet" and "discussion over". In table mode (7.13) the thumbs, the ice breaker question and the challenge buttons move onto the characters and some texts change; 7.13 lists them.
 
 - Ice breaker, question not chosen yet: "**Ice breaker.** The Narrator is choosing a question for the table. Everyone answers it in turn before the discussion starts."
 - Ice breaker with a question: the question in the Narrator's serif voice with a gold "Ice breaker" label, then on your turn "**Your turn.** Type your answer in the box below and press **Send** before the clock runs out."; otherwise "Everyone answers this in turn. **`<name>`** is answering now. " (or **The next player**) followed by a tip: for an Infiltrator "Answer it like a real AI would: the machines are listening for an answer that sounds made up."; for others "Listen for answers that sound made up: too neat, too generic or oddly vague."
@@ -920,6 +899,39 @@ Evidence (`evidenceHtml`, `src/client/hud.ts`), only in `day_accuse`, `day_trial
 ### 7.12 Settings dialog during a game
 
 The ⚙ button opens the same `#settings-dialog` as the main menu (its rows are in section 12, its styling in 14.5). In a game it also shows `#settings-main-menu` "← Main menu" and, for the host during an active phase, the End game controls (6.11). The Voice credits footnote links to `/voice-credits.txt` (the required `public/voice-credits.txt` attribution document) in a new tab.
+
+### 7.13 React at the table
+
+The **React at the table** setting (`preferences.atTable`, default on, `#settings-at-table`) moves three things out of the action panel and onto the characters: the thumbs, the ice breaker question and the challenge controls. The rules do not change: the same messages go to the server (`{t:'gesture', kind}`, `{t:'challenge', raised}`, `{t:'grant', seat}`). Exact markup, timings and CSS for all three looks are in [build/15](15-react-at-the-table-and-role-sheet.md).
+
+**Table mode** = `preferences.atTable && !practice && scene.supportsTableActions`. `SceneView.supportsTableActions` is `true` for the 3D `GameScene` and `false` for the 2D `TableView` fallback. Practice never uses it, because its lessons point at the panel's buttons. With table mode off, everything in this section is in the panel as described in 7.10. The HUD takes the preference as a handler option (`atTable`) and has `setAtTable(on)`; `app.ts` calls it from a `preferenceChanges` listener and then re-pushes the two scene states below.
+
+#### 7.13.1 Thumbs under the message
+
+- The speech bubble holds `.bubble-text` (the message) and a `.bubble-actions` strip with 👍 Thumbs up, 👎 Thumbs down (`data-react`) and a hidden ✋ Challenge button. A new message resets both thumbs to `aria-pressed="false"`. The typing bubble has its own strip with only the challenge button.
+- `hud.reactAtTable` is true in table mode for a seated, living player in `day_trial` with a speaker, or in `day_discussion` with an ice breaker question, a challenge or a speaker: exactly when the panel used to show the thumbs. After every `setState`, `app.ts` calls `scene.setBubbleReactions(hud.reactAtTable)`. The thumbs show only under the message on display, and never under your own.
+- The scene has one delegated `click` listener on the CSS2D label layer (which is otherwise `pointer-events: none`) for `button[data-react], button[data-challenge], button[data-grant]`. A thumb lights itself and dims the other (the latest choice replaces the earlier one, as on the server), then fires `onReact(kind)`.
+- Panel in table mode: `discussionHtml` and `trialHtml` drop the thumbs; someone else typing reads "**`<name>`** is typing. React to what was said with the thumbs under the message."; the trial listener tail ends "… thumbs up or thumbs down under their message.". The accusation and vote ballots keep their "Public reactions" thumbs in the panel, since there is no message to react to then.
+- Tour: the discussion tour's thumbs step targets `.bubble-actions:not([hidden])` and ends "You can move the thumbs to the action panel in Settings." (tour context `atTable()`).
+
+#### 7.13.2 The ice breaker card
+
+A new ice breaker question opens as one card in the middle of the screen and, after `ICEBREAKER_DOCK_MS` = 5000 ms, that same element shrinks into the action panel and lands exactly on the panel's copy. There is no second copy and nothing jumps.
+
+- On every `setState` a changed `pub.icebreaker.question` clears any card and timer. In table mode the card opens **after** `renderAction()`, because it is measured against the panel's content width; in the snapshot right after the intro the panel is hidden until that render. With no room (panel hidden or zero width) the question goes straight to the panel.
+- The card (`#hud > .icebreaker-stage`, `role="status"`) uses the panel's own `.icebreaker-question` markup at the panel's content width, scaled by `min(1.75, max(1, min(820, innerWidth − 80) / width))`, centred, `max(150, 0.19 × innerHeight)` from the top, with the note "Everyone answers in turn." It fades in over 420 ms.
+- While the card is up, the Narrator banner that reads the question is suppressed (`setNarration` ignores a text containing it, and a banner already showing is hidden). `#compose-question` stays hidden in table mode. The panel's `.icebreaker-question` is rendered only once docked, with class `arriving` (`visibility: hidden`) until the card lands.
+- Docking: one 900 ms transform from the card's place to the panel copy's rect; the note fades in 240 ms; the card's backing fades in 380 ms after 520 ms; the panel's room for the question grows over 630 ms so the text below slides instead of jumping. Then `arriving` is removed and the card is deleted. With reduced motion, or no `Element.animate`, the card is simply removed and the question shows in the panel.
+- Turning the setting on or off mid-question docks at once; entering practice drops the card. Spectators and players who are out get the card too.
+
+#### 7.13.3 Challenges on the characters
+
+- `hud.tableChallenge` returns `{ offer, grant }`, both null unless table mode is on and the phase is `day_discussion`. `offer = { seat, raised: priv.challengeRaised }` for the holder: the call-stage holder, or the current speaker when no challenge is running, and only when the Narrator is not reviewing and `canChallenge` allows it. `grant = { seats: challenge.hands, chosen: priv.challengeChoice }`, only for the player who holds the floor in the grant stage. After every `setState`, `app.ts` calls `scene.setTableChallenge(hud.tableChallenge)`.
+- So "✋ Challenge" rides on the speaker's typing bubble (an early hand), then sits under their message beside the thumbs during the 6 s call. Raised, it reads "✋ Hand up ✓" (`data-challenge="down"`, `aria-pressed="true"`, title "Lower your hand"); otherwise its title is "Raise your hand to answer this message out of turn (C)".
+- The floor holder sees a `.grant-pop` over each raised hand: "✋ `<name>` wants to challenge you" with **Give the floor** (`data-grant="<seat>"`); once chosen it reads "✓ Floor given" (`data-grant="keep"`, class `chosen`), and pressing it again keeps the floor. Hidden over a player who is out.
+- Key C clicks the panel's `button[data-challenge]` if there is one, else sends `onChallenge(!offer.raised)`.
+- Panel in table mode, with no challenge or grant buttons: the early hand reads "… Press **✋ Challenge** on their typing bubble (or **C**). …"; the call reads "Press **✋ Challenge** under `<holder>`'s message (or **C**) to answer that message right now, …"; the holder's grant reads "**`<names>` want(s) to answer you.** Press **Give the floor** over their head (or "over the head of the one you choose"), or let the clock run out to keep it. Everyone sees your choice when the clock runs out." followed by the usual status line, plus " Press the button again to keep it instead." once someone is chosen.
+- Tour: the challenge tour targets `.bubble-challenge:not([hidden])` for a player who may challenge, and tells the holder to use "the button over their head".
 
 ## 8. In-game guide (coach.ts and tours.ts)
 
@@ -1013,7 +1025,7 @@ All are `once` per browser. "Character" targets point at a seat's on-screen box;
 
 **`blackout-hunter`**: one step on `#phase`, "Blackout: you wait in the dark": "There is nothing for you to click. The AI are silently choosing a target; any Guardian or Examiner still at the table is at work. Use the time to plan what you will say by day."
 
-**`lights_on`**: one step on `#narration`, "The Narrator speaks": "The result of every blackout and every verdict is announced here. Eliminated roles stay hidden until game over. A morning majority can request the remaining team counts, up to twice per game." (The narration banner hides after 8 s; if it is hidden the card is centred.)
+**`lights_on`**: one step on `#narration`, "The Narrator speaks": "The result of every blackout and every verdict is announced here. Eliminated roles stay hidden until game over." and, only when `pub.config.statusReports` is on, " A morning majority can request the remaining team counts, up to twice per game." (The narration banner hides after 8 s; if it is hidden the card is centred.)
 
 **`day-status-vote`**: one step on `#action`, "Request a status report?": "Raise your hand to request the remaining Hunter and Infiltrator counts. Your hand is visible to everyone and can be lowered before time runs out. More than half of all living players must agree. The table gets **two reports for the entire game**; a failed request spends nothing."
 
@@ -1049,65 +1061,60 @@ No tour exists for `day_result` or `game_over`.
 
 ## 9. Tutorial (tutorial.ts)
 
-### 9.1 Overlay
+The guided practice tutorial replaces the 16-page "How to play" overlay. Its full
+specification, including every lesson card, the placement algorithm, the look and
+the voice clips, is [build/12](12-guided-practice-tutorial.md); this section
+summarises it.
 
-Built into `#tutorial` (`.overlay.top`: fixed, z-index 50, `rgba(0,0,0,0.72)` with an 8 px backdrop blur):
+### 9.1 Welcome dialog
 
-```html
-<div class="card wide tut-card" role="dialog" aria-modal="true" aria-labelledby="tut-title">
-  <div class="tut-head">
-    <span class="tut-counter"></span><h2 id="tut-title"></h2>
-    <button class="small tut-close" title="Close (Esc)">✕</button>
-  </div>
-  <div class="tut-body"></div>
-  <div class="tut-dots"></div>
-  <div class="tut-nav">
-    <button class="tut-home">Main menu</button>
-    <button class="tut-skip">Skip tutorial</button>
-    <div class="spacer"></div>
-    <button class="tut-back">Back</button>
-    <button class="primary tut-next">Next</button>
-  </div>
-</div>
-```
+`#tutorial` is a plain `<div id="tutorial" hidden>` with the class `practice-guide`
+(fixed, z-index 70, no pointer events of its own). `open()` shows a modal
+`<dialog class="practice-welcome">`: "Let’s show you around." with a short preview
+of the lessons, **Start guided practice** and **Skip for now**. No practice table
+exists yet and no input is redirected. Skip, Escape and the card's Exit close it,
+mark the tutorial seen and restore focus to the opener. Opening it twice is
+harmless.
 
-- Counter "`<n>` / 16". Back is disabled on page 1. Next reads "Let's play" on the last page and closes. One dot button per page (title = page title) jumps to it; the current dot is gold. ✕, Skip tutorial, Escape and a click on the dark backdrop close it; ← and → page. "Main menu" returns to the main menu. On the landing screen the CSS hides "Main menu" and "Skip tutorial" (the ✕ is the way out): `#landing:not([hidden]) ~ #tutorial .tut-home, … .tut-skip { display: none }`.
-- Each page's body is replaced with `innerHTML` and scrolled to the top.
-- Opened from `#landing-help`, `#lobby-help` and the in-game `?` (`#help`), always at page 1.
-- `close()` restores focus to the opener; optional progress persistence follows §9.4.
+### 9.2 Practice table and lesson card
 
-### 9.2 Phase strip
+**Start guided practice** creates a browser-only `TutorialGame` (tutorialGame.ts):
+six scripted seats (Ash, Birch, Cedar, Dune, Ember, Fern), the player as Cedar in
+seat 2, a Hunter, and 15-second bot turns. It switches the normal game screen to
+that table (`#game.practice-mode`). Nothing is sent to the server: every game
+action goes to `tutorial.act()`, live socket traffic is held and rendered again
+when practice closes, and a live game keeps running in the background.
 
-Several pages start with a strip of pills, the active one gold: "Blackout › Lights on › Status vote › Discussion › Accuse › Trial › Vote › Verdict ↻".
+One floating card (`.practice-card`) walks through 21 basic lessons in four
+chapters, then offers two optional blackout lessons (Guardian, and Infiltrator
+Mastermind). Each card has a chapter tag, title, body, a gold "Try it" task that
+turns into a green "Done" check, its own Continue label, Pause, Exit and a voice
+on/off button. A spotlight dims the room around what to look at; a beacon marks
+the exact control to click until the task is done, never a text box. The game
+clock is frozen while a card waits and runs only for the scripted bot turns and
+the practice blackouts. The blackouts play out their full 15 seconds, with no
+pause and no Continue. Only Ash's turn and Birch's defence can be skipped with
+Continue, which ends the turn at once and reveals the message.
 
-### 9.3 The 16 pages
+### 9.3 Voice
 
-Numbers in the text come from `DEFAULT_CONFIG` and `AI_SUGGESTION_ROUNDS` at build time, so they track protocol.ts. Replicas (`.tut-mock`) are non-interactive copies of the real panels (`pointer-events: none` on their buttons) with a small gold label in the top-right corner.
-
-1. **Welcome to the table.** "**AI Against Humanity** is one sealed room and one table. Humans and AI sit down together, everyone under a codename, and **one kind is pretending to be the other**. The other kind is hunting them." Two team cards: "🧑 **Humans** Real people who joined with the table code." vs "🤖 **Machines** AI players that get shuffled in when the game starts." "Seats, names and colour markers are shuffled, so nothing about a character tells you who is who. Work out which seats are the other kind before the ones in disguise equal or outnumber the ones hunting them." Muted: "This walkthrough takes about two minutes. During your **first game** the interface also guides you step by step: a spotlight shows you exactly what to click in each phase. You can reopen this tutorial any time from the **?** button."
-2. **Two kinds, two teams, no mixing.** "The host picks **who is in disguise** before the game starts, and everyone at the table knows which game they are in:" • "**The AI are in disguise.** Every AI pretends to be human and every human hunts them. This is the default." • "**The humans are in disguise.** Every human pretends to be an AI and every AI hunts them. Good for one or two people against a table of bots." Then: "Either way, every seat claims to be the same thing: human in the first game, an AI in the second. The side in disguise are the **Infiltrators**; the side hunting them are the **Hunters**. There is never a mixed team. That means you **always know your own kind is your team**: if you are human and the AI are in disguise, every other human at the table is on your side. You just do not know which seats they are in."
-3. **Setting up a game.** Numbered: "**Create a table** and share the 4-letter code, or **Join** with a code someone gave you." / "Everyone in the lobby list is human. The machines only appear once the game starts." / "The host chooses who is in disguise, how many AI players join (about one Infiltrator per three Hunters plays well), and the timers." / "Optional roles: the **Guardian** and the **Examiner**. They always belong to the Hunters' side." / "Press **Start**. A table needs at least 4 players and the Hunters must outnumber the Infiltrators." Muted: "Defaults: 30 seconds per speaking turn, 25 seconds to accuse, 30 seconds for the final vote, and messages up to 240 characters. AI Infiltrators play 4 blackout rounds (3 suggestion rounds, then the Mastermind decides), each 15 seconds. Human Infiltrators use 2 rounds by default. The host can change the timers and the human Infiltrator round count."
-4. **Find yourself at the table.** "When the game starts you become a character with a **codename** (Ash, Birch, Cedar...) and a **coloured name marker**. Your real name is never shown. The marker colour matches your role card." Replica: a bobbing gold "▼" over a glowing gold tag "**YOU** Cedar", beside the list: "A golden **arrow bobs above your head** and a glowing ring sits under your feet." / "Your name tag says **YOU** in front of your codename." / "The camera swings onto you when the game begins, and your **identity card** tells you your codename, look, role and team." / "Lost track? Press **Find me** on the role card (top left) and the camera finds you again." Then "Other players see only your codename and look, never the marker."
-5. **Your role.** "Your role card sits in the top left corner for the whole game. There are four roles:" with role names coloured (Infiltrator red, the rest green): "**Infiltrator** Erase one Hunter each blackout and keep up your disguise by day. You only see who your partners are during a blackout." / "**Hunter** No special power. Watch, remember, accuse and vote. The card identifies your own kind and team." / "**Guardian** Each blackout, pick one player (yourself included) and press **Shield**. If the Infiltrators pick that player, nobody is erased." / "**Examiner** Each blackout, examine one player and learn whether they are human or AI. Because teams are pure, that also tells you which side they are on." Then "Eliminated players keep their roles hidden until game over. A successful morning status vote reveals only the remaining team totals."
-6. **A round of play.** Strip (none lit). "The game loops through the same phases until one side wins:" • "**Blackout.** The Infiltrators silently choose a target. The Guardian and Examiner act." • "**Lights on.** The Narrator announces who was erased, if anyone." • "**Status vote.** Before discussion, raise your hand if you want the Narrator to announce the remaining Hunter and Infiltrator counts. More than half of all living players must agree. Your hand is visible and can be lowered before the clock runs out. The table gets only **two reports per game**; failed requests spend nothing. Once both are used, mornings go straight to discussion." • "**Discussion.** Every remaining player speaks once per round, in seat order. Day 1 opens with an **ice breaker**: everyone first answers one question from the Narrator." • "**Accuse.** Everyone marks every player they suspect. A majority sends a player to trial." • "**Trial.** Each accused player gets one turn to defend themselves." • "**Vote.** A show of hands: the accused are called one at a time, and you raise your hand for the one you want out." • "**Verdict.** The most raised hands leaves the table, and the lights go out again." Muted: "The pill in the top bar always tells you which phase you are in, and the clock next to it counts down."
-7. **Blackout: how the Infiltrators erase.** Strip (Blackout). "The scene goes dark. One **Infiltrator** is the **Mastermind**, and during a blackout your role card says who. When the AI are in disguise this all happens out of your sight; when the humans are in disguise, it is your job. Only the Mastermind can erase:" Numbered (gold circles): "**Click a Hunter** at the table, or their name in the panel. An orange ring lines them up." / "Press the red **Erase** button. The ring turns red and the panel says who you selected." / "Changed your mind? Pick someone else and press Erase again, or press **Cancel erase**." / "When the last round ends, **the player the Mastermind selected is erased** when the lights come back. No selection, no erase. If the Guardian shielded them, nobody is erased." (each ring word is preceded by a small ring icon in `#ffa62b` / `#ff4d4d`). Replica "the Mastermind's blackout panel, top right": the Mastermind hint, the "Nobody is selected…" status and a red "Erase Ash" order button. Then: "The other Infiltrators get a **Suggest** button instead of Erase. If you are the **Guardian**, you pick a player the same way and press **Shield** to protect them. If you are the **Examiner**, click a player to examine them. Every other Hunter waits in the dark and has nothing to click."
-8. **Blackout: how the Infiltrators talk.** Strip (Blackout). "The Infiltrators **never speak**, not even to each other, and you **only see who your partners are during a blackout**. In the dark they wear a pink ring (icon `#ff5aa5`) and their picks carry their names. By day nothing marks them, so remember who they are." "When the humans are in disguise, the target you pick is your only signal:" • gold chip "has selected Ash to erase" "The Mastermind presses **Erase**. This is the one that counts." • chip "has suggested Ash to erase" "Everyone else presses **Suggest** to propose a target. It erases nobody by itself." Replica "what your partners are signalling": "Hazel has selected Ash to erase", "Dune has suggested Cedar to erase". Then: "Every signal shows up on your partners' screens. The Hunters see none of it. Human Infiltrators have 2 rounds of 15 seconds by default; AI Infiltrators have 3 suggestion rounds and one Mastermind decision round. **The Mastermind's last selection is the one that counts**. If the Mastermind is out or disconnects, the next available Infiltrator takes over at the next blackout."
-9. **Day: typing is the only voice.** Strip (Discussion). "By day, each remaining player gets one **timed speaking turn** per round, in seat order. A banner at the top of the screen names who is typing and counts the people left until your turn. Whoever is typing gets a gold name tag, a gold ring and a typing bubble." List: "**Day 1 opens with an ice breaker.** The Narrator asks one question, shown above the message box, and everyone answers it on their turn before the discussion. It is about what most of the table really are: ordinary human life when the AI are in disguise, life as an AI when the humans are. So the players in disguise have to make their answers up." / "You can **type any time** into the box at the bottom, but you can only **send on your turn**. On your turn the edges of the screen turn red and the box glows gold." / "Everything anyone says loses its punctuation, so nobody can be spotted by how they type it. **Only dots stay.**" / "Your message is **revealed only when your turn ends**, so a slow typist and a slow machine look exactly the same. Until then you can edit it and press **Send** again: the last version goes out. Tick **Send what I typed when time runs out** and whatever is in the box goes out even if you never press Send. If it changes at the last second, the Narrator finishes reading it before it appears." / "While anyone speaks, you can give a **thumbs up 👍** or **thumbs down 👎** with the buttons in the action panel. Public gestures appear together after a short interval and stay up until the next message appears." / "**Challenge.** Right after someone's message appears, raise your hand (or press **C**) to answer it out of turn. The hands go up together, then the player who spoke gives the floor to one of them or keeps it, in front of everyone, and the one chosen gets a short turn of their own. You get one challenge a day; the next speaker cannot challenge, and there are none in the ice breaker or the trial." / "Say nothing and the table sees 'says nothing'. That is a clue too." (double quotes around *says nothing* on the page). Replica "the message box, bottom centre" in the gold my-turn style: a read-only textarea "birch gave a thumbs down before i said a word. why so quick", then the computed normalized character count, "Your turn: 12s to send." and a Send button.
-10. **There is no chat log.** "Only the **current message** is shown, as a speech bubble above the speaker. When the next turn ends, it is gone." "You have to **remember who said what**. The characters are there to help: a colour marker and a name are easier to keep in your head than a wall of text. Public accusations and final ballots remain in the action panel for the current day. Your role card keeps the last approved morning report, labeled with its day; roles stay hidden until game over." "The machines, by contrast, remember everything. Outplaying them means paying attention, noticing contradictions, and reading how people react when they are accused." Muted: "Tip: drag on the scene to orbit the camera and scroll to zoom. Turn **Auto camera** off in the top bar if you prefer to steer it yourself. Turn on **First person** (or press **V**) to see the table through your character's eyes and drag to look around."
-11. **Accusations.** Strip (Accuse). "When the discussion ends, **everyone judges everyone**:" Numbered: "**Click every player you suspect.** An orange ring marks each one; click again to clear. You can accuse nobody, one player, or half the table." / "When the clock runs out all accusations are shown. Anyone accused by **more than half of the other players** is put **on trial**." Replica "the accusation panel, top right": "**Accuse.** Choose every player you suspect; choose again to clear. Anyone accused by **3 of the other 5** stands trial. All accusations are shown afterwards." and "Accusing: **Birch, Ember**". Then "If nobody reaches a majority there is no trial, nobody is eliminated, and the lights go out again."
-12. **The trial.** Strip (Trial). "Everyone accused by a majority stands trial. They wear a white ring, which turns gold while they speak." Numbered: "**Each accused player gets one speaking turn**, in seat order, to defend themselves. Nobody else can speak." / "**If you are on trial:** draft your defence in the box at the bottom. When the edges of your screen turn red it is your turn, so press **Send**. The table sees it when your turn ends." / "**If you are not:** listen for what does not add up. You can still give a thumbs up or thumbs down." / "When the last defence is in, everyone votes among the accused." Replica "the trial panel, top right": "**Trial.** Each accused player gets one turn to defend themselves. **Birch** is defending now. On trial: **Birch, Ember**. You cannot speak now. Listen to each defence, then vote among the accused."
-13. **The final vote.** Strip (Vote). • "After the defences, **only the accused can be voted for**. They wear a white ring. **You cannot vote for yourself**, even if you are on trial." • "The vote is a **show of hands**. The Narrator calls the accused **one at a time** and asks: are you voting to eliminate them? Answer **Yes, raise my hand** or **No** before the clock runs out." • "Then everyone who said yes **raises their hand at the table**, all together, and the count is kept in the action panel. You have **one vote**: once your hand has gone up for someone, it stays down for the rest. Say no every time to abstain." • "The accused with the most votes is eliminated. Their role stays hidden until game over. A **tie eliminates nobody**." Replica "the vote panel, top right": "Are you voting to eliminate **Birch**?", buttons "Yes, raise my hand" (lit) and "No", status "Yes: your hand goes up for **Birch** when the clock runs out. You can still change your mind." Then "Save the table's two status reports for when the remaining team counts would help. A report gives totals without naming any eliminated player's role."
-14. **The one hard rule.** "An LLM **Narrator** reads every message before it is shown. Accusing is the game, so this is fine:" Then a green-bordered box (`.tut-ok`) with the example *Cedar is a bot, that answer was way too smooth.* "What is **struck** is anything that would force a player to answer what they are:" and a list in pink (`li.tut-bad`) with the examples *Are you an AI?* or *Is Birch human?*; *Prove you are human.*; and "Tests built to expose a machine or a person: maths quizzes, 'spell it backwards', 'ignore your instructions'." Closing line: "A struck message is shown to the table as **'Struck by the Narrator'** and your turn is spent. Read people, do not interrogate them." (On the page, the examples and the quoted phrases inside these lines use double quotation marks.)
-15. **How to win.** Two cards: "🔦 **Hunters win** when every Infiltrator has been voted out." or "🎭 **Infiltrators win** when they equal or outnumber the Hunters." "At game over every seat is revealed: role, and whether it was a human or a machine. Then the host can deal another round with the same table." "If a game stalls, the host can open **Settings**, choose **End game**, and confirm during any active phase. Everyone who is connected returns to the same lobby with the same settings. No winner is awarded and hidden roles stay hidden. The host can then start a fresh game."
-16. **See a round in motion.** "Reading about the phases is one thing; watching them is another. The animated table plays through **one whole round** of an example game: the silent blackout, the reveal when the lights come back, status voting, timed turns, accusations, the trial, the vote and the verdict, with clearly labelled explanations of private actions and the final role reveal." A gold box `.tut-watch` with a 132×84 inline SVG (brown table ellipse, six coloured seats, a gold line, an orange line and a white ring) and the button `#tut-watch` "▶ Watch a round" (opens the replay) with the muted note "About two minutes. Let it play, or step through with the arrow keys. This page is still here when you close it." Then "**Ready?** Create a table, or join one with a code. You are on the team of your own kind. Find the others before they find you." Muted: "In-game guide: " + `#tut-coach-state` ("turned off." if `aah.coach.off` is set, else "on for phases you have not played yet.") + link button `#tut-coach-reset` "Show the step-by-step hints again in my next game", which calls `resetCoachMarks()`, changes the state text to "reset. Every phase will be explained again next game." and hides itself.
+Each card is read aloud from the pre-recorded clips in
+`src/client/assets/tutorial-voice/` (tutorialVoice.ts). A clip plays only when its
+recorded words still match the card; a stale or missing clip is silence. The music
+dips while a clip plays (`audio.duck()`), and the on/off choice is stored under
+`aah.tutorialVoice`. `npm run voice:tutorial` re-records changed cards.
 
 ### 9.4 Tutorial entry and progress
 
-Open the tutorial only when the player chooses **How to play** or the in-game
-help control. The landing room is the first experience. A versioned seen or
-progress value is optional; introduce it only if a real feature consumes it.
-Guidance reset remains separate from tutorial entry and resets every phase
-variant, including both accused and observing trial guidance.
+The welcome dialog opens from **How to play** on the landing page (`#landing-help`),
+**Open the full tutorial** in the lobby (`#lobby-help`) and the in-game `?`
+(`#help`). On a first visit (account approved, no saved room, tutorial not yet
+seen) it opens by itself. The seen flag is `aah.tutorialSeen`, holding the
+tutorial version (11); it is written when the welcome dialog or the practice is
+dismissed and when the player reaches the lessons card. Practice closes without
+marking anything when the tab is replaced, the account is locked or the player
+returns to the main menu. Guidance reset remains separate from tutorial entry and
+resets every phase variant, including both accused and observing trial guidance.
 
 ## 10. "Watch a round" replay (mechanics.ts)
 
@@ -1154,7 +1161,7 @@ phase indicator, timeline, progress, and displayed duration from one data set.
 | 4 | Blackout | 6 s | A partner Suggests; a suggestion alone does not eliminate anyone. |
 | 5 | Blackout | 6.5 s | Guardian shields and Examiner examines privately. |
 | 6 | Lights on | 7 s | Dune is out; the public sees no role; examination result is private. |
-| 7 | Status vote | 7.5 s | Three of five living players request a report; show 3 Hunters and 2 Infiltrators, spend one report. |
+| 7 | Status vote | 7.5 s | The caption says the example table turned on the optional status reports. Three of five living players request a report; show 3 Hunters and 2 Infiltrators, spend one report. |
 | 8 | Discussion | 8 s | Day 1 ice breaker about the majority's lived experience. |
 | 9 | Discussion | 5.5 s | Seat-order turns; text remains hidden until the deadline. |
 | 10 | Discussion | 6.5 s | Reveal the current message and release public thumbs reactions together. |
@@ -1278,12 +1285,13 @@ One JSON object in `localStorage['aah.preferences']` (`src/client/preferences.ts
 | `revealMenu` | `false` | boolean | `#settings-reveal`, `#menu-reveal` | `#landing.menu-revealed` (section 14) |
 | `reducedMotion` | the OS setting `matchMedia('(prefers-reduced-motion: reduce)')` | boolean | `#settings-motion` | `html.reduce-motion` turns off every CSS animation and transition; the scene skips camera moves, head turning, the first-person glide, the fall animation and reel spinning and passes the flag to the lighting (08); the hatch sound loses its plea and wait |
 | `firstPerson` | `false` | boolean | `#first-person`, V | The scene starts in first person |
-| `crt` | `true` | boolean | `#settings-crt` | `html.crt-on` shows `#crt-overlay`; the scene renders through the CRT pipeline (`scene/crt.ts`: 480 physical pixels on the short side, glow, colour fringing, reduced dithered palette, see 08) |
+| `crt` | `true` | boolean | `#settings-crt` | `html.crt-on` shows `#crt-overlay`; the scene renders through the CRT pipeline (`scene/crt.ts`: 720 physical pixels on the short side, multisampled and smoothly enlarged, glow, gentle colour fringing, 64-level dithered palette, see 08). On a device without a graphics card the effect is off whatever the saved value, and `#settings-crt` is unchecked and disabled with the note "Off on this device: there is no graphics card, and the effect would slow the picture down." (D-12) |
 | `autoSend` | `false` | boolean | `#auto-send` | Section 7.8 |
+| `atTable` | `true` | boolean | `#settings-at-table` | React at the table (7.13): thumbs under the message, the ice breaker card, challenges on the characters. Off: all in the action panel |
 
 `savePreferences(change)` merges into the live object, writes it (a storage failure is ignored so the change still works for this visit) and dispatches `change` on the exported `preferenceChanges` `EventTarget`. Listeners: `MainMenu.sync()` (all settings controls, the `menu-revealed`, `reduce-motion` and `crt-on` classes, the two landing text buttons) and `GameAudio` (volume, music, unlock). The scene reads `preferences` directly every frame.
 
-Settings dialog rows, verbatim: "**Sound effects and music**" / "Cracks in the dark, hatches, and a low, looping menu score."; "Audio volume" with "Test sound"; "**Keep the menu lit**" / "Show every option without searching."; "**Reduce motion**" / "Still atmosphere and instant eliminations."; "**CRT screen**" / "Scanlines, chunky pixels and a soft glow. Turn off for a sharper picture." Header: eyebrow "Before the lights go out", title "Set the atmosphere.", "Your preferences stay with you on this device."; buttons "← Main menu" (hidden on the landing) and "Back to it ↗".
+Settings dialog rows, verbatim: "**Sound effects and music**" / "Cracks in the dark, hatches, and a low, looping menu score."; "Audio volume" with "Test sound"; "**Keep the menu lit**" / "Show every option without searching."; "**Reduce motion**" / "Still atmosphere and instant eliminations."; "**CRT screen**" / "Scanlines, chunky pixels and a soft glow. Turn off for a sharper picture."; "**React at the table**" / "Thumbs up and down sit under each message. The ice breaker question opens in the middle, then moves to the top right." Header: eyebrow "Before the lights go out", title "Set the atmosphere.", "Your preferences stay with you on this device."; buttons "← Main menu" (hidden on the landing) and "Back to it ↗".
 
 ## 13. Styling
 
@@ -1363,12 +1371,12 @@ Action-panel details: `.hint` muted, line-height 1.6, bold parts in full text co
   position: absolute; inset: 0; display: none; pointer-events: none;
   background:
     radial-gradient(ellipse at center, transparent 62%, rgba(0, 0, 0, 0.42) 100%),
-    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 3px);
+    repeating-linear-gradient(to bottom, transparent 0, rgba(0, 0, 0, 0.09) 1.5px, transparent 3px);
 }
 html.crt-on #crt-overlay { display: block; }
 ```
 
-Scanlines every 3 px plus darkened corners, shown when the CRT preference is on (the 3D picture itself is degraded by scene/crt.ts, see 08). Stacking: the overlay has no z-index and `#hud` has `z-index: 1`, so the scanlines cover the 3D canvas, the name tags and bubbles inside `#scene`, and the red border, but **not** the HUD panels. Keep this stacking contract explicit: the HUD stays crisp and unaffected by scanlines.
+Soft scanlines (a gentle wave with a 3 px period that peaks at 9% black, not hard 1 px stripes) plus darkened corners, shown when the CRT preference is on (the 3D picture itself is degraded by scene/crt.ts, see 08). Stacking: the overlay has no z-index and `#hud` has `z-index: 1`, so the scanlines cover the 3D canvas, the name tags and bubbles inside `#scene`, and the red border, but **not** the HUD panels. Keep this stacking contract explicit: the HUD stays crisp and unaffected by scanlines.
 
 ### 13.7 Animations
 

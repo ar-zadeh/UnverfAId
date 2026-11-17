@@ -13,7 +13,7 @@ Section 3 lists the remaining external checks.
 | Typecheck | `npm run typecheck` | exit 0 (shared, client, server) |
 | Default suite, follow-up audit | `node node_modules/vitest/vitest.mjs run --maxWorkers=4` | 174 files passed, 4 skipped (browser suite); 4649 tests passed, 14 skipped (11 browser, 3 POSIX signal tests unavailable on Windows); exit 0 |
 | Build | `npm run build` | exit 0 |
-| Browser suite, follow-up audit | See the scoped command below; rerun only `tests/e2e/large-table.test.ts` after a fixture repair | 11 scenarios passed: 9 in games/presentation/recovery, then 2 in the corrected 16-seat file. Both 16-seat modes reached a winner. Chrome 157, headless, software GL (SwiftShader) |
+| Browser suite, follow-up audit | See the scoped command below; rerun only `tests/e2e/large-table.test.ts` after a fixture repair | 11 scenarios passed: 9 in games/presentation/recovery, then 2 in the corrected 16-seat file. Both 16-seat modes reached a winner. Chrome 157, headless, graphics card (D3D11) |
 | Live-provider path, real server process | in `npm test` (`tests/process/release-live-provider.test.ts`) | 3 tests passed |
 | Docker package, original 08 evidence | `docker build --build-arg VITE_CLERK_PUBLISHABLE_KEY=<public key> -t aah-release-verify:1 .` then `scripts/verify-image.sh` (Linux or WSL) | build exit 0; 0 failed checks (image 336 MB: node_modules 25 MB, dist 81 MB, src 0.7 MB). Image inputs are unchanged by the follow-up audit; see the smoke-harness limitation below |
 | No outside network, original 08 evidence | clean copy of the repo (no `.env`) built into a Node 24 image, then `docker run --network none <image> npx vitest run` | only `lo` present, `example.com` and `1.1.1.1` unreachable; 172 files passed, 4639 tests passed, 11 skipped (browser suite), exit 0. Includes the Linux SIGTERM/SIGINT checks; the 13 new follow-up regression tests were not in that run |
@@ -121,6 +121,31 @@ runtime image inputs, dependencies, or protected assets.
   or existing container was restarted or removed. The original image and
   offline-run evidence above are retained as prior evidence, not fresh runs.
 
+### Follow-up: status reports off by default
+
+A rule change after the runs above, unlike the follow-up before it.
+
+- **Status reports** are a host setting, `statusReports`, off by default (decision D-01, build/03 section 5).
+  A default table goes from the intro straight to the Day 1 discussion and never opens `day_status_vote`.
+  With the lobby box ticked, the vote runs as before, Day 1 included. The wire contract gained one boolean
+  in `GameConfig`; the schemas, the server key list, the sanitiser, the lobby, the HUD role card, the lights-on
+  tour, the AI prompt and the tutorial text follow it.
+- Verified here: typecheck on all three configs; the default unit suite (4,705 passed, 14 skipped, 2 failed:
+  see the last bullet); mutation checks that fail when the server gate ignores the setting, never runs the
+  vote, or when the key is dropped from the validation list.
+- Verified in headless Chrome with software rendering (an ad hoc probe): the lobby box is off by default and
+  a default game shows only Roles then the ice breaker; with the box ticked, Day 1 opens "Request a status
+  report?" with the tally and the report count. The opt-in `tests/e2e/games.test.ts` game for one human
+  against three AI (default settings, and it asserts that no status report phase appears) passed on the
+  final tree, in 162 seconds.
+- Not verified: the opt-in scenario for three humans against one AI, which ticks the box and expects the vote,
+  did not finish in two runs on this machine. One run timed out on a page reload ("no answer in 60 s"), the
+  other ran past its 540-second budget while on Day 3, after the Day 3 status vote had been shown. Neither run
+  failed on a status report assertion, and no run of this scenario on the code before this change was made,
+  so whether it is slow here or affected by this change is not established.
+- `tests/process/vite-port.test.ts` asserts that nothing listens on port 5173. Two of its tests failed in both
+  full runs after the baseline because something outside this workspace was listening there; they passed in
+  the baseline run. Free the port and rerun to confirm.
 ### Observations that are not defects
 
 - The identity card is shown for the whole Roles phase, about 3.6 s, and then closes by itself.

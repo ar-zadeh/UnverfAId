@@ -5,6 +5,7 @@
 import { App } from './app.js';
 import { WebAudio, browserAudioEnvironment } from './audio.js';
 import { AccessGate } from './auth.js';
+import { detectGpu } from './gpu.js';
 import { ClerkIdentity } from './identity-clerk.js';
 import { createMembershipStore, NetClient, type SocketLike } from './net.js';
 import { SafeStorage, browserTimers } from './platform.js';
@@ -61,6 +62,7 @@ const app = new App({
   reload: () => win.location.reload(),
   clipboard: (text) => win.navigator.clipboard.writeText(text),
   onAccessProblem: () => void gate?.refresh(true),
+  gpu: detectGpu(document),
 });
 
 gate = new AccessGate({

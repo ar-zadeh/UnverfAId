@@ -168,6 +168,7 @@ export function plantTableSentinels(
     }
   } else {
     next.turn.pendingText = sentinel(sentinels, 'PENDING');
+    next.turn.sentText = next.turn.pendingText;
     next.turn.open = options.open ?? true;
     if (options.speakerSeat !== undefined) {
       next.turn.speakerSeat = options.speakerSeat;

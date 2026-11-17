@@ -1,5 +1,5 @@
 // 06-scene-and-audio: the Web Audio implementation against a recording fake graph. Covers the shared
-// elimination timeline, cancellation, late cues, mute and visibility rules, menu-only music, and disposal.
+// elimination timeline, cancellation, late cues, mute and visibility rules, music on every screen, and disposal.
 import { describe, expect, it } from 'vitest';
 import { WebAudio, masterGain, menuMusicShouldPlay, musicVolume, type AudioEnvironment, type AudioPrefs } from '../../src/client/audio.js';
 import { DROP_DELAY_MS } from '../../src/client/scene/timeline.js';
@@ -251,12 +251,11 @@ describe('audio policy', () => {
     expect(masterGain({ sound: true, volume: 0.65 })).toBeCloseTo(0.455, 9);
     expect(masterGain({ sound: false, volume: 0.65 })).toBe(0);
     expect(musicVolume({ volume: 0.65 })).toBeCloseTo(0.2275, 9);
-    expect(menuMusicShouldPlay({ sound: true, volume: 0.5 }, true, true)).toBe(true);
+    expect(menuMusicShouldPlay({ sound: true, volume: 0.5 }, true)).toBe(true);
     const blocked: Parameters<typeof menuMusicShouldPlay>[] = [
-      [{ sound: false, volume: 0.5 }, true, true],
-      [{ sound: true, volume: 0 }, true, true],
-      [{ sound: true, volume: 0.5 }, false, true],
-      [{ sound: true, volume: 0.5 }, true, false],
+      [{ sound: false, volume: 0.5 }, true],
+      [{ sound: true, volume: 0 }, true],
+      [{ sound: true, volume: 0.5 }, false],
     ];
     for (const args of blocked) {
       expect(menuMusicShouldPlay(...args)).toBe(false);
@@ -284,7 +283,9 @@ describe('audio policy', () => {
     rig.audio.unlock();
     rig.audio.setLandingActive(true);
     expect(rig.contexts).toHaveLength(0);
-    expect(rig.music).toHaveLength(0);
+    expect(rig.music).toHaveLength(1);
+    expect(rig.music[0]?.plays).toBe(0);
+    expect(rig.music[0]?.paused).toBe(true);
   });
 });
 
@@ -429,27 +430,26 @@ describe('cancellation and late cues', () => {
 });
 
 describe('menu music', () => {
-  it('plays only on the landing, pauses in the lobby and the game, in a hidden tab, when muted, and at zero volume', async () => {
+  it('plays on every screen while sound is on, volume is above zero and the tab is visible, from an element made at construction', async () => {
     const rig = setup();
-    rig.audio.setLandingActive(true);
-    expect(rig.music).toHaveLength(0);
+    expect(rig.music).toHaveLength(1);
+    expect(rig.music[0]?.paused).toBe(true);
     rig.audio.unlock();
     await flush();
     expect(rig.music[0]?.paused).toBe(false);
     expect(rig.music[0]?.volume).toBeCloseTo(0.2275, 9);
     rig.audio.setLandingActive(false);
-    expect(rig.music[0]?.paused).toBe(true);
-    rig.audio.setLandingActive(true);
-    await flush();
     expect(rig.music[0]?.paused).toBe(false);
     rig.audio.setVisible(false);
     expect(rig.music[0]?.paused).toBe(true);
     rig.audio.setVisible(true);
     await flush();
+    expect(rig.music[0]?.paused).toBe(false);
     rig.change({ sound: false });
     expect(rig.music[0]?.paused).toBe(true);
     rig.change({ sound: true });
     await flush();
+    expect(rig.music[0]?.paused).toBe(false);
     rig.change({ volume: 0 });
     expect(rig.music[0]?.paused).toBe(true);
     expect(rig.music).toHaveLength(1);
@@ -457,7 +457,6 @@ describe('menu music', () => {
 
   it('retries a blocked play on the next interaction without creating a second player or restarting the track', async () => {
     const rig = setup();
-    rig.audio.setLandingActive(true);
     rig.audio.unlock();
     await flush();
     rig.music[0]!.paused = true;
@@ -517,7 +516,6 @@ describe('the settings test sound and the click', () => {
 describe('disposal', () => {
   it('closes the context, pauses and releases the music, and stops listening to preferences', async () => {
     const rig = setup();
-    rig.audio.setLandingActive(true);
     rig.audio.unlock();
     await flush();
     rig.audio.hatch('male');

@@ -108,7 +108,7 @@ describe('ENG-OVER-01 ENG-OVER-02: the disclosure is one ordered sequence', () =
     }
     // The first state with a winner also carries every role and the final players, together.
     const decided = inbox[stateAt];
-    expect(decided?.t === 'state' && decided.pub.finalPlayers.length).toBe(driver.game.snapshot().seats.length);
+    expect(decided?.t === 'state' && (decided.pub.finalPlayers ?? []).length).toBe(driver.game.snapshot().seats.length);
     expect(decided?.t === 'state' && decided.pub.players.every((player) => player.revealedRole !== null)).toBe(true);
   });
 

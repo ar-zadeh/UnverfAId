@@ -302,7 +302,7 @@ describe('Property 11: game-end disclosure happens only in game_over, completely
         expect(pub.winner).toBe(over.winner);
 
         // One final entry per seat, in seat order, with that seat's role, kind and survival.
-        expect(pub.finalPlayers.map((f) => f.seat)).toStrictEqual(seatsInOrder.map((s) => s.seat));
+        expect((pub.finalPlayers ?? []).map((f) => f.seat)).toStrictEqual(seatsInOrder.map((s) => s.seat));
         expect(pub.finalPlayers).toStrictEqual(
           seatsInOrder.map((s) => ({
             seat: s.seat,
@@ -443,7 +443,7 @@ function fillGated(snapshot: TableSnapshot): TableSnapshot {
     resolved: false,
     approved: null,
   };
-  next.turn = { speakerSeat: 0, endsAt: FIXTURE_CLOCK_MS + 60_000, open: true, pendingText: 'PENDING-P12' };
+  next.turn = { speakerSeat: 0, endsAt: FIXTURE_CLOCK_MS + 60_000, open: true, pendingText: 'PENDING-P12', sentText: 'PENDING-P12' };
   next.upcomingSpeakers = [1, 2];
   next.lastReveal = { seat: 1, text: 'REVEAL-P12', blocked: false, passed: false, pointAt: null, at: FIXTURE_CLOCK_MS };
   next.reviewing = true;

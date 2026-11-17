@@ -56,7 +56,7 @@ export function auditFrames(frames: Frame[], foreignTokens: readonly string[]): 
     living = pub.players.some((player) => player.seat === priv.yourSeat && player.alive);
     finalState = phase === 'game_over' ? { winner: pub.winner, players: pub.finalPlayers } : null;
     if (phase !== 'game_over') {
-      if (pub.winner !== null || pub.finalPlayers.length > 0) audit.violations.push(`frame ${index}: premature final disclosure`);
+      if (pub.winner !== null || (pub.finalPlayers ?? []).length > 0) audit.violations.push(`frame ${index}: premature final disclosure`);
       for (const player of pub.players) {
         if (player.revealedRole !== null) audit.violations.push(`frame ${index}: seat ${player.seat} role revealed (${player.revealedRole}) before game over`);
       }

@@ -289,7 +289,7 @@ describe('CON-TEST-07: the detector catches each deliberate leak', () => {
     const turn = requireTurn(table);
     out.lastReveal = {
       seat: turn.speakerSeat,
-      text: turn.pendingText,
+      text: turn.sentText ?? null,
       blocked: false,
       passed: false,
       pointAt: null,
@@ -318,7 +318,7 @@ describe('CON-TEST-07: the detector catches each deliberate leak', () => {
 
   /** (d) Returns the recipient's private state with another seat's pending text in sentText. */
   function privateLeakingOtherSpeech(table: TableSnapshot, recipientHumanId: string): unknown {
-    return { ...projectPrivateState(table, recipientHumanId), sentText: requireTurn(table).pendingText };
+    return { ...projectPrivateState(table, recipientHumanId), sentText: requireTurn(table).sentText ?? null };
   }
 
   /** (e) A naive spread copy of the snapshot. It keeps undeclared persona, note and account data. */
@@ -382,14 +382,14 @@ describe('CON-TEST-07: the detector catches each deliberate leak', () => {
 // ---------------------------------------------------------------------------
 
 describe('CON-TEST-04(b): pending text is permitted only while the speaker turn is open', () => {
-  it('CON-PUB-07: the speaker sees its pending text while the turn is open, and not once it closes', () => {
+  it('CON-PUB-07: the speaker sees its own sent text while the turn is open and while it is closed and reviewing (G sentText)', () => {
     const open = humanSpeakerTable(true);
     const speakerId = open.table.seats[open.speaker]!.humanId!;
     const pending = sentinel(open.sentinels, 'PENDING');
     expect(findSentinels(projectPrivateState(open.table, speakerId), [pending])).toEqual([pending]);
 
     const closed = humanSpeakerTable(false);
-    expect(findSentinels(projectPrivateState(closed.table, speakerId), [pending])).toEqual([]);
+    expect(findSentinels(projectPrivateState(closed.table, speakerId), [pending])).toEqual([pending]);
   });
 
   it('CON-TEST-04(b): a table with no turn cannot take pending text (the plant throws)', () => {

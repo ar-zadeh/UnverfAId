@@ -85,8 +85,11 @@ const StoredSchema = z.strictObject({
   name: z.string().max(100),
 });
 
+/** Where the browser keeps its saved room membership. */
+export const MEMBERSHIP_KEY = 'aah.membership';
+
 /** A MembershipStore over the Web Storage interface. A malformed value counts as empty. */
-export function createMembershipStore(storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, key = 'aah.membership'): MembershipStore {
+export function createMembershipStore(storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, key = MEMBERSHIP_KEY): MembershipStore {
   return {
     load(): StoredMembership | null {
       try {

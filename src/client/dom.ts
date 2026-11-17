@@ -1,6 +1,6 @@
 // Small DOM and text helpers shared by the client modules (build/07 section 1.1).
 // Player-chosen text (codenames, names, messages, questions) always goes through escapeHtml
-// before it is placed in an HTML string. Authored tutorial, tour, and replay copy is trusted.
+// before it is placed in an HTML string. Authored tutorial and tour copy is trusted.
 
 const ENTITIES: Readonly<Record<string, string>> = Object.freeze({
   '&': '&amp;',
@@ -72,6 +72,24 @@ export function isHtmlElement(value: unknown): value is HTMLElement {
 /** True for `<input type="checkbox">`. */
 export function isCheckbox(value: Element): value is HTMLInputElement {
   return value.tagName === 'INPUT' && (value as HTMLInputElement).type === 'checkbox';
+}
+
+/** Keeps Tab inside a modal card. */
+export function trapFocus(container: HTMLElement, event: KeyboardEvent): void {
+  const focusable = [...container.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(
+    (e) => !(e as HTMLButtonElement).disabled && !e.hidden && e.closest('[hidden]') === null && e.tabIndex !== -1,
+  );
+  if (focusable.length === 0) return;
+  const first = focusable[0] as HTMLElement;
+  const last = focusable[focusable.length - 1] as HTMLElement;
+  const active = container.ownerDocument.activeElement;
+  if (event.shiftKey && (active === first || !container.contains(active))) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && (active === last || !container.contains(active))) {
+    event.preventDefault();
+    first.focus();
+  }
 }
 
 /** Writes text only when it changed, so a live region announces real changes only. */

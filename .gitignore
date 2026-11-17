@@ -20,6 +20,7 @@ trailer/
 # `npm run dev` and `npm run build` restore them first, so a clean checkout builds without committing duplicates (Q-17).
 /src/client/public/models/
 /src/client/public/textures/
+/src/client/public/cards/
 /src/client/public/voice-credits.txt
 /src/client/assets/
 # The product brief is always tracked (FND-IGNORE-02, FND-OD-11)

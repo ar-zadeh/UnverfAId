@@ -144,9 +144,11 @@ function tableLines(identity: BrainIdentity, config: GameConfig, table: TableInf
   lines.push(
     '- Trial: each accused player gets one turn to defend themselves. Then the table votes by show of hands: the accused are called one at a time, and everyone who votes to eliminate that player raises a hand. Each player raises a hand once at most (or never, to abstain). You cannot vote for yourself, even if you are accused. The accused with the most votes is eliminated (a tie means nobody). If nobody reaches a majority of accusations, there is no trial and nobody is eliminated that day.',
   );
-  lines.push(
-    `- Eliminated players' roles stay hidden until the game ends. At the beginning of each morning while reports remain, everyone still alive may raise a hand to request a status report. MORE THAN HALF of all living players must raise a hand. The table has only ${numberWord(STATUS_REPORT_LIMIT)} reports for the whole game: a successful vote spends one and reveals the remaining Hunter and Infiltrator counts (Guardians and Examiners count as Hunters), without identifying individual roles. A rejected vote spends none.`,
-  );
+  // Status reports are an optional table setting (off by default), so the AI hear about them only when they exist.
+  const statusReports = config.statusReports
+    ? ` At the beginning of each morning while reports remain, everyone still alive may raise a hand to request a status report. MORE THAN HALF of all living players must raise a hand. The table has only ${numberWord(STATUS_REPORT_LIMIT)} reports for the whole game: a successful vote spends one and reveals the remaining Hunter and Infiltrator counts (Guardians and Examiners count as Hunters), without identifying individual roles. A rejected vote spends none.`
+    : '';
+  lines.push(`- Eliminated players' roles stay hidden until the game ends.${statusReports}`);
   lines.push(
     ai
       ? '- The humans win when every AI is gone. The AI win when they equal or outnumber the humans.'

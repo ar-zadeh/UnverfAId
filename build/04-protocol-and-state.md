@@ -118,7 +118,7 @@ the internal game object directly and rely on the client to hide fields.
 | `roomCode` | string | always |
 | `phase` | `Phase` | always (`lobby`, `intro`, `blackout`, `lights_on`, `day_status_vote`, `day_discussion`, `day_accuse`, `day_trial`, `day_vote`, `day_result`, `game_over`) |
 | `dayNumber` | number | always (0 before Day 1) |
-| `statusReportsRemaining` | number | always (starts at 2) |
+| `statusReportsRemaining` | number | always (starts at 2, whether or not the host turned on `config.statusReports`; the allowance belongs to the game. With the setting off, no vote ever runs and the client shows no report count) |
 | `statusVote` | `StatusVoteState \| null` | only in `day_status_vote`; `hands` is the live set of raised hands, sorted |
 | `latestStatusReport` | `StatusReport \| null` | after the first approved report, for the rest of the game |
 | `players` | `PublicPlayer[]` | always, in seat order |
@@ -270,7 +270,7 @@ A → start
 
 ```
 all ← state {phase:'intro', …}        all ← narration {kind:'info'}      each ← notice (role)
-… status vote, ice breaker announcement …
+… status vote (only when `config.statusReports` is on), ice breaker announcement …
 all ← state {phase:'day_discussion', currentSpeakerSeat: 2, turnEndsAt}
 P2 → say {text}                       P2 ← notice "Sent. …"   P2 ← state {priv.submitted:true, sentText}
 P2 → say {text2}                      P2 ← notice "Updated. …"

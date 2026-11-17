@@ -61,7 +61,7 @@ describe('CON-EVT-06 game_over discloses winner, roles and final players togethe
     expect(msg.players.map((p) => p.role)).toEqual(LAYOUT);
     expect(pub.winner).toBe('infiltrator');
     expect(pub.players.map((p) => p.revealedRole)).toEqual(LAYOUT);
-    expect(pub.finalPlayers.map((p) => p.role)).toEqual(LAYOUT);
+    expect((pub.finalPlayers ?? []).map((p) => p.role)).toEqual(LAYOUT);
   });
 
   it('shares winner and players with the public projection (CON-EVT-06)', () => {

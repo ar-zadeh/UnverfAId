@@ -41,6 +41,12 @@ describe.skipIf(!E2E_ENABLED)('presentation and accessibility in a real browser'
   it('keyboard: the menu, dialogs, identity card, HUD and message box work without a mouse and focus returns where it came from', async () => {
     const player = await session.player('Kay', table(1));
     const { page, bot } = player;
+    // First visit: the look picker opens with focus inside it; Escape keeps the look on screen, and
+    // Escape also closes the practice invitation that follows.
+    await page.waitFor('document.querySelector(".theme-picker[open]")', { label: 'look picker on first visit' });
+    expect(await page.eval<boolean>('document.querySelector(".theme-picker").contains(document.activeElement)'), 'focus inside the look picker').toBe(true);
+    await bot.dismissFirstVisit({ keyboard: true });
+    expect(await page.eval<boolean>('!!document.querySelector("dialog[open]")'), 'first-visit dialogs closed by Escape').toBe(false);
     // Landing: Tab walks the four menu options in order, each with a visible focus indicator.
     await page.focus('body');
     const order = await tabOrder(player, 14);
@@ -127,6 +133,7 @@ describe.skipIf(!E2E_ENABLED)('presentation and accessibility in a real browser'
       expect(landing.scroll, `landing at ${size.width}`).toBeLessThanOrEqual(landing.inner + 1);
     }
     await page.setViewport(360, 640, 2, true);
+    await bot.dismissFirstVisit();
     await page.click('#menu-new');
     await page.waitFor('document.querySelector("#entry-dialog[open]")', { label: 'dialog' });
     const dialog = await page.eval<{ w: number; right: number; inner: number }>('(() => { const r = document.getElementById("entry-dialog").getBoundingClientRect(); return { w: r.width, right: r.right, inner: window.innerWidth }; })()');
@@ -212,6 +219,7 @@ describe.skipIf(!E2E_ENABLED)('presentation and accessibility in a real browser'
     await bot.open(`${session.stack.publicUrl}/`);
     await sleep(1_500);
     expect(await page.eval<number>('window.__ac.created'), 'audio context before any gesture').toBe(0);
+    await bot.dismissFirstVisit();
     await page.click('#menu-settings');
     await page.waitFor('document.querySelector("#settings-dialog[open]")', { label: 'settings' });
     expect(await page.eval<boolean>('document.getElementById("settings-motion").checked'), 'reduce motion follows the OS').toBe(true);

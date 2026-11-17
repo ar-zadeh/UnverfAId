@@ -1,79 +1,315 @@
-/* Skin over base.css (build/07 sections 13.4, 13.7, 13.8): backgrounds, the lobby grid at narrow
-   widths, responsive HUD sizes, and the OS reduced-motion rule. Fonts use local stacks only. */
-
-#lobby {
-  background: radial-gradient(ellipse at 8% 25%, #51807721, transparent 55%),
-    radial-gradient(ellipse at 100% 80%, #e6bd7810, transparent 50%), var(--bg);
+/* Shared surfaces and controls. Layout and gameplay states live in styles.css. */
+::selection { background: #e6bd7840; color: #fff4db; }
+* { scrollbar-width: thin; scrollbar-color: #4a615f #101b20; }
+button { background: #273b40; padding: 10px 16px; transition: background 160ms ease, border-color 160ms ease, box-shadow 160ms ease; }
+button:hover:not(:disabled) { background: #344c51; border-color: #73857d; }
+button.primary { background: linear-gradient(135deg, #efd19b, var(--accent)); }
+button.primary:hover:not(:disabled) { background: #f3d7a4; box-shadow: 0 4px 20px #e6bd7826; }
+button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
+input, select, textarea { background: #101e23; padding: 11px 12px; }
+input::placeholder, textarea::placeholder { color: #8c9e9f; opacity: 1; }
+input[type='checkbox'] { accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
+input:disabled, select:disabled { opacity: 0.65; cursor: not-allowed; }
+h2 { font-weight: 600; letter-spacing: -0.6px; }
+.card {
+  border-radius: 22px;
+  padding: 32px;
+  box-shadow: 0 24px 80px #0004, inset 0 1px #ffffff09;
+}
+.card.wide { width: min(860px, 100%); }
+.eyebrow, .section-label {
+  color: var(--accent);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  margin: 0 0 16px;
+}
+.section-label { color: var(--muted); margin: 24px 0 12px; letter-spacing: 1.6px; }
+
+/* A quiet, illustrated invitation to the table. */
+#landing, #lobby {
+  background:
+    radial-gradient(ellipse at 8% 25%, #51807721, transparent 55%),
+    radial-gradient(ellipse at 100% 80%, #e6bd7810, transparent 50%),
+    var(--bg);
+}
+#landing { padding: 32px 48px; }
+.landing-shell { width: min(1120px, 100%); margin: auto; }
+.brand { display: flex; align-items: center; gap: 13px; font-size: 0.75rem; letter-spacing: 2px; font-weight: 600; }
+.brand img { flex: none; }
+.brand-note { margin-left: auto; color: var(--muted); font-size: 0.75rem; font-weight: 400; letter-spacing: 0.4px; }
+.landing-layout { display: grid; grid-template-columns: minmax(0, 1fr) 370px; align-items: center; gap: 70px; padding: 64px 0 46px; }
+.landing-story h1 { font-family: Georgia, 'Times New Roman', serif; font-size: clamp(2.8rem, 4.7vw, 4.4rem); line-height: 1.06; font-weight: 400; letter-spacing: -2.5px; margin: 0 0 22px; }
+.landing-story h1 em { color: var(--accent); font-weight: 400; }
+.landing-story .tagline { max-width: 410px; line-height: 1.8; margin: 0; }
+.table-art { display: block; width: 100%; max-width: 530px; height: auto; margin: 10px 0 0; }
+.story-caption { display: flex; gap: 24px; color: #adbbb6; font-size: 0.73rem; letter-spacing: 0.2px; }
+.story-caption span + span::before { content: '·'; color: var(--accent); margin-right: 24px; }
+.entry-card { width: 100%; padding: 32px; border-top-color: #b497674d; background: linear-gradient(155deg, #203035, #162329 70%); }
+.entry-card .eyebrow { margin-bottom: 12px; font-size: 0.64rem; }
+.entry-card h2 { font-family: Georgia, 'Times New Roman', serif; font-size: 1.9rem; font-weight: 400; letter-spacing: -0.8px; }
+.entry-intro { font-size: 0.83rem; margin: 10px 0 28px; }
+.entry-card .field { gap: 8px; margin-bottom: 16px; }
+.entry-card .field span, .field-label { font-size: 0.8rem; color: #c0cbc5; }
+.entry-card input { min-height: 46px; }
+.entry-actions > .primary { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 46px; }
+.entry-actions > .primary span { font-size: 1.25rem; font-weight: 400; }
+.entry-divider { display: flex; align-items: center; gap: 12px; margin: 23px 0; font-size: 0.73rem; color: var(--muted); }
+.entry-divider::before, .entry-divider::after { content: ''; height: 1px; background: var(--panel-border); flex: 1; }
+.field-label { display: block; margin-bottom: 8px; }
+.join { gap: 10px; }
+.join input { width: 100%; min-width: 0; text-align: left; font-family: ui-monospace, Consolas, monospace; }
+.join button { min-width: 78px; }
+.landing-foot { border-top: 1px solid var(--panel-border); padding-top: 22px; margin-top: 24px; gap: 9px; font-size: 0.78rem; line-height: 1.7; }
+.landing-foot .link { font-weight: 600; }
+.landing-foot .muted { font-size: 0.73rem; }
+.landing-footer { display: flex; justify-content: space-between; gap: 16px; border-top: 1px solid var(--panel-border); padding-top: 20px; color: var(--muted); font-size: 0.73rem; }
+.landing-footer span:last-child { letter-spacing: 2px; font-size: 0.65rem; }
+
+/* Lobby: separate the people, settings, and start action. */
+#lobby > .card { margin: auto; }
+.lobby-head h2 { font-size: 1.9rem; }
+.lobby-head .code { margin-left: 8px; }
+.lobby-head + p { font-size: 0.88rem; line-height: 1.7; }
+#main-menu-lobby { margin-bottom: 14px; }
+.players { gap: 10px; margin: 0 0 22px; }
+.players li { padding: 10px 16px; border-radius: 10px; background: #86ae9d12; overflow-wrap: anywhere; }
+.players li::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #91bca4; margin: 0 9px 1px 0; }
+.players li.offline::before { background: var(--muted); }
+.config { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; margin-bottom: 24px; padding: 20px; background: #08121759; border: 1px solid var(--panel-border); border-radius: 14px; }
+.config label { font-size: 0.78rem; gap: 8px; min-width: 0; }
+.config label.check { font-size: 0.83rem; padding-bottom: 0; }
+.advanced-config { grid-column: 1 / -1; border-top: 1px solid var(--panel-border); padding-top: 14px; }
+.advanced-config summary { cursor: pointer; color: #c3c8bd; font-size: 0.8rem; letter-spacing: 0.4px; }
+.advanced-config[open] summary { margin-bottom: 16px; }
+.advanced-config-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 16px; }
+/* One model per AI player, for tables that mix models. */
+.ai-model-mix { grid-column: 1 / -1; border-top: 1px solid var(--panel-border); padding-top: 14px; }
+.ai-model-mix[hidden] { display: none; }
+.ai-model-mix summary { cursor: pointer; color: #c3c8bd; font-size: 0.8rem; letter-spacing: 0.4px; }
+.ai-model-mix summary .muted { margin-left: 6px; letter-spacing: 0; }
+.ai-model-mix[open] summary { margin-bottom: 10px; }
+.ai-model-mix > p { margin: 0 0 14px; font-size: 0.76rem; line-height: 1.6; }
+.ai-model-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 16px; }
+.config .ai-model-list label { flex-direction: row; align-items: center; gap: 10px; }
+.ai-model-list label span { flex: none; min-width: 40px; }
+.ai-model-list select { flex: 1; min-width: 0; padding: 8px 10px; }
+.player-count-label { display: flex; align-items: baseline; justify-content: space-between; }
+.section-label #human-seat-count { font-size: 0.78rem; font-weight: 400; letter-spacing: 0.3px; text-transform: none; }
+.config + .row { flex-wrap: nowrap; gap: 20px; }
+#start { flex: none; min-width: 140px; }
+#lobby-hint { font-size: 0.8rem; }
+.rules { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--panel-border); font-size: 0.85rem; line-height: 1.7; }
+.rules li + li { margin-top: 10px; }
+
+/* The game keeps the table visible between compact, legible instruments. */
+#scene { z-index: 0; }
+#hud { z-index: 1; }
+#topbar { top: 16px; left: 16px; right: 16px; padding: 10px 16px; min-height: 56px; box-shadow: 0 8px 32px #0003; }
+#main-menu-game { white-space: nowrap; }
+.hud-mark { flex: none; margin-right: 4px; }
+#phase { background: #e6bd7814; border: 1px solid #e6bd782e; color: var(--accent); }
+#timer { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; color: var(--accent); }
+.panel { padding: 16px 18px; box-shadow: 0 10px 30px #0003; }
+#role-card { top: 86px; left: 16px; }
+#action { top: 86px; right: 16px; }
+#action .hint { line-height: 1.6; }
+#action .hint b { color: var(--text); }
+#action .selected { padding: 10px 0; border-top: 1px solid var(--panel-border); }
+.blackout-targets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.blackout-targets button.aim { border-color: #ffa62b; color: #ffa62b; }
+.blackout-targets button.chosen { border-color: #ff4d4d; color: #ff8d8d; }
+.blackout-targets.shield button.chosen { border-color: #4dff88; color: #4dff88; }
+/* The final vote: the answer you gave is lit and the other is dim, so it is obvious whether your hand is up. */
+.vote-answer button { flex: 1 1 0; padding: 9px 12px; font-weight: 600; background: transparent; color: var(--muted); }
+.vote-answer button.chosen { background: #344c51; border-color: #9fb3ab; color: var(--text); }
+.vote-answer button[data-hand='up'].chosen,
+.vote-answer button[data-hand='up'].chosen:hover:not(:disabled) { background: #b92b2b; border-color: #ff8d8d; color: #fff; box-shadow: 0 0 0 3px #ff4d4d40, 0 0 20px #ff4d4d59; }
+#action .vote-status { margin-top: 8px; padding: 9px 12px; border: 1px solid var(--panel-border); border-radius: 10px; }
+#action .vote-status.raised { border-color: #ff8d8d; background: #b92b2b2e; color: #ffe1e1; }
+#action .vote-status.raised b { color: #fff; }
+/* Challenges: a raised hand is lit in amber, and the floor holder's pick like a chosen answer. */
+#action .challenge-raise { margin-top: 10px; }
+#action .challenge-raise button { flex: 1 1 auto; padding: 8px 12px; font-weight: 600; }
+#action .challenge-raise button.chosen,
+#action .challenge-raise button.chosen:hover:not(:disabled) { background: #a8681a; border-color: #ffc46b; color: #fff; box-shadow: 0 0 0 3px #ffa62b40, 0 0 18px #ffa62b59; }
+#action .challenge-note { margin-top: 6px; font-size: 0.85em; }
+#action .challenge-grant { margin-top: 8px; }
+#action .challenge-grant button { flex: 1 1 auto; font-weight: 600; }
+#action .challenge-grant button.chosen { background: #344c51; border-color: #9fb3ab; color: var(--text); }
+#action .challenge-grant button[data-grant='keep'].chosen { background: #4a2f2f; border-color: #c98b8b; }
+#turn-banner[data-state='challenge'] { border-color: #ffa62b; }
+.bubble-tag { display: block; margin-bottom: 3px; color: #9a6614; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.bubble.blocked .bubble-tag { color: #ffb3b5; }
+.order-button { display: block; width: 100%; margin-bottom: 10px; font-weight: 700; }
+.order-button.erase { background: #b92b2b; border-color: #ff4d4d; color: #fff; }
+.order-button.erase:hover:not(:disabled) { background: #d23a3a; border-color: #ff7d7d; }
+.order-button.suggest { background: #e6bd7826; border-color: var(--accent); color: var(--accent); }
+.order-button.suggest:hover:not(:disabled) { background: #e6bd7840; border-color: var(--accent); }
+.order-button.immune { background: #1c7a4b; border-color: #4dff88; color: #fff; }
+.order-button.immune:hover:not(:disabled) { background: #259560; border-color: #86ffae; }
+.blackout-feed { margin: 10px 0 0; padding-left: 18px; }
+#role-card .role { border-top: 1px solid var(--panel-border); padding-top: 10px; margin-top: 10px; }
+#role-card .look-line { font-size: 0.85em; }
+/* The role sheet (build/15 section 5): who you are, what you are after, what you can do, and what applies now. */
+#role-card .rs-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+#role-card .rs-head .collapse { order: 3; margin-left: auto; float: none; }
+#role-card .rs-kind { flex-basis: 100%; order: 4; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+#role-card .rs-kind.hunter { color: #8be0a4; }
+#role-card .rs-kind.infiltrator { color: #ff8a8f; }
+#role-card .rs-block { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--panel-border); }
+#role-card .rs-block h4 { margin: 0 0 3px; color: var(--accent); font-size: 0.66rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+#role-card .rs-block p { margin: 0; color: var(--text); line-height: 1.45; }
+#role-card .rs-block p + p { margin-top: 3px; }
+#role-card .rs-block ul { margin: 0; padding-left: 16px; color: var(--text); }
+#role-card .rs-block li span { color: var(--muted); font-size: 0.85em; }
+#role-card .rs-out { margin: 8px 0 0; color: #ff9a9e; }
+#role-card .rs-actions { display: flex; gap: 6px; margin-top: 12px; }
+#role-card .rs-actions button { flex: 1; margin: 0; }
+#compose { bottom: 18px; }
+#compose textarea { display: block; line-height: 1.5; }
+.compose-row { margin-top: 10px; font-size: 0.8rem; }
+#send { min-width: 84px; }
+#compose.my-turn, #compose.edited { box-shadow: 0 0 0 2px var(--accent), 0 0 30px #e6bd7877, 0 10px 40px #0004; }
+#compose.sent { box-shadow: 0 0 0 2px #4ade80b3, 0 0 24px #4ade8040, 0 10px 40px #0004; }
+.banner { background: #101c21f7; font-family: Georgia, 'Times New Roman', serif; font-size: 1.3rem; box-shadow: 0 12px 40px #0004; }
+/* The ice breaker question stays in the Narrator's voice wherever a player needs it: the action panel and above the draft. */
+.icebreaker-question { margin: 0 0 10px; color: var(--text); font-family: Georgia, 'Times New Roman', serif; font-size: 1.05rem; line-height: 1.45; }
+.icebreaker-question span { display: block; margin-bottom: 4px; color: var(--accent); font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+.icebreaker-question[hidden] { display: none; }
+#compose .icebreaker-question { padding-bottom: 10px; border-bottom: 1px solid var(--panel-border); }
+/* React at the table (build/15 section 3.4): a new question opens as a card in the middle, then shrinks onto the panel's copy. */
+#hud > .icebreaker-stage { position: fixed; left: 0; top: 0; z-index: 30; padding: 16px 18px 14px; transform-origin: 0 0; pointer-events: none; }
+.icebreaker-stage-back { position: absolute; inset: 0; border: 1px solid var(--panel-border); border-radius: 12px; background: var(--panel); box-shadow: 0 18px 50px #0009; }
+.icebreaker-stage .icebreaker-question { position: relative; margin: 0; }
+.icebreaker-stage-note { position: relative; margin: 6px 0 0; color: var(--muted); font-size: 0.8rem; }
+#action .icebreaker-question.arriving { visibility: hidden; }
+#toasts { right: 16px; bottom: 180px; }
+.tag { background: #101c21eb; padding: 4px 11px; box-shadow: 0 3px 12px #0004; }
+.tag.me { box-shadow: 0 0 0 2px #e6bd7826, 0 0 18px #e6bd7833; }
+.tag.typing { background: var(--accent); border-color: var(--accent); color: #1a1400; font-size: 15px; font-weight: 700; box-shadow: 0 0 0 3px #e6bd7855, 0 0 22px #e6bd7899; }
+.tag.typing .you { background: #1a1400; color: var(--accent); }
+.tag.typing .swatch { box-shadow: 0 0 0 1.5px #1a1400; }
+.bubble { background: #f3eee3; line-height: 1.45; }
+.bubble::after { border-top-color: #f3eee3; }
+.bubble.pass { background: #d9dbe3; }
+.bubble.pass::after { border-top-color: #d9dbe3; }
+.bubble.blocked { background: #3a1518; }
+.bubble.blocked::after { border-top-color: #3a1518; }
+/* React at the table (build/15 section 4.3): thumbs and ✋ Challenge under the message, and the Give the floor pop-up. */
+.bubble.with-actions { max-width: 400px; pointer-events: auto; }
+.bubble-text { display: block; }
+.bubble-actions { display: flex; gap: 6px; width: max-content; min-width: 100%; margin-top: 8px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+.bubble-actions[hidden] { display: none; }
+#scene .bubble-actions button { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 5px 10px; border: 1px solid color-mix(in srgb, currentColor 26%, transparent); border-radius: 999px; background: color-mix(in srgb, currentColor 6%, transparent); color: inherit; font: inherit; font-size: 12px; font-style: normal; font-weight: 600; letter-spacing: normal; text-transform: none; white-space: nowrap; box-shadow: none; text-shadow: none; }
+#scene .bubble-actions button:hover { border-color: color-mix(in srgb, currentColor 45%, transparent); background: color-mix(in srgb, currentColor 14%, transparent); }
+#scene .bubble-actions button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: #1a1400; }
+#scene .bubble-actions button[hidden] { display: none; }
+#scene .bubble.typing .bubble-actions { margin-top: 10px; }
+#scene .bubble.typing .bubble-challenge { border-color: transparent; background: rgba(0, 0, 0, 0.72); color: #fff; }
+#scene .bubble.typing .bubble-challenge:hover { border-color: transparent; background: rgba(0, 0, 0, 0.86); }
+#scene .bubble.typing .bubble-challenge[aria-pressed='true'] { border-color: transparent; background: #fff; color: #14161d; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55); }
+#scene .grant-pop { position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 9px 12px 10px; border: 1px solid var(--accent); border-radius: 12px; background: var(--panel); color: var(--text); font-size: 13px; line-height: 1.3; white-space: nowrap; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent), 0 10px 30px #0009; pointer-events: auto; animation: bubble-in 0.25s ease-out; }
+#scene .grant-pop[hidden] { display: none; }
+#scene .grant-pop::after { content: ''; position: absolute; left: 50%; bottom: -8px; margin-left: -8px; border: 8px solid transparent; border-top-color: var(--accent); border-bottom: 0; }
+#scene .grant-pop button { padding: 6px 16px; border: 1px solid var(--accent); border-radius: 999px; background: var(--accent); color: #1a1400; font: inherit; font-weight: 700; letter-spacing: normal; text-transform: none; box-shadow: none; }
+#scene .grant-pop button:hover { filter: brightness(1.1); }
+#scene .grant-pop.chosen { border-color: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent), 0 10px 30px #0009; }
+#scene .grant-pop.chosen::after { border-top-color: var(--ok); }
+#scene .grant-pop.chosen button { border-color: var(--ok); background: transparent; color: var(--ok); }
+.overlay { backdrop-filter: blur(8px); }
+.tut-card { padding: 26px 30px; }
+.tut-head { padding-bottom: 14px; border-bottom: 1px solid var(--panel-border); }
+.tut-body { padding: 8px 0; line-height: 1.7; }
+.tut-nav { padding-top: 10px; }
+.tut-team { background: #86ae9d0a; padding: 16px; }
+.tut-mock { background: #101e23; }
+.coach-card, .coach-card::before { background: #1b2c31; }
+.reveal-table td, .reveal-table th { padding: 10px 8px; }
+.reveal-table th { color: var(--muted); font-size: 0.75rem; font-weight: 500; }
+@keyframes surface-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 
 @media (max-width: 1000px) {
-  #role-card { width: 220px; }
-  #action { width: 260px; }
+  #landing { padding: 28px; }
+  .landing-layout { gap: 32px; grid-template-columns: minmax(0, 1fr) 340px; }
+  .entry-card { padding: 26px; }
+  .story-caption { gap: 12px; font-size: 0.67rem; }
+  .story-caption span + span::before { margin-right: 12px; }
 }
-
-/* Long option text and number fields must never be wider than the card (360 px phones). */
-form#config label, form#config select, form#config input { min-width: 0; max-width: 100%; }
-
 @media (max-width: 760px) {
-  /* The fixed account strip sits in the top right; keep the lobby card clear of it. */
-  #lobby .card.wide { margin-top: 44px; }
-  form#config { grid-template-columns: minmax(0, 1fr); }
-  .advanced-grid { grid-template-columns: 1fr 1fr; }
-  #topbar { flex-wrap: wrap; gap: 8px; }
-  .toggle span {
-    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
-    overflow: hidden; clip-path: inset(50%); white-space: nowrap;
-  }
+  #landing { padding: 24px; }
+  .landing-shell { max-width: 520px; }
+  .brand { font-size: 0.65rem; letter-spacing: 1.6px; }
+  .brand-note { display: none; }
+  .landing-layout { grid-template-columns: 1fr; gap: 26px; padding: 38px 0 28px; }
+  .landing-story h1 { font-size: clamp(2.8rem, 8vw, 3.8rem); }
+  .landing-story .tagline { max-width: none; font-size: 0.9rem; }
+  .table-art { max-width: 370px; margin: 0 auto; }
+  .story-caption { justify-content: center; }
+  .entry-card { padding: 28px; }
+  .landing-footer { font-size: 0.65rem; }
+  .landing-footer span:last-child { font-size: 0.6rem; letter-spacing: 1px; }
+  .config { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .advanced-config-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #role-card, #action { width: 210px; font-size: 0.8rem; }
+  .banner { top: 42%; font-size: 1.1rem; width: max-content; }
 }
-
 @media (max-width: 480px) {
-  .table-code-button span { display: none; }
-  .advanced-grid { grid-template-columns: 1fr; }
+  #landing, #lobby { padding: 20px 16px; }
+  .card { padding: 22px; border-radius: 18px; }
+  .eyebrow { font-size: 0.6rem; letter-spacing: 1.5px; }
+  .landing-story h1 { letter-spacing: -1.8px; }
+  .story-caption { gap: 10px; font-size: 0.6rem; }
+  .story-caption span + span::before { margin-right: 10px; }
+  .landing-footer { flex-wrap: wrap; }
+  .lobby-head { align-items: flex-start; flex-direction: column; }
+  .config { padding: 14px; gap: 16px 12px; }
+  .config > label { grid-column: 1 / -1; }
+  .advanced-config-grid { grid-template-columns: 1fr; }
+  .config + .row { flex-wrap: wrap; gap: 12px; }
+  #start { width: 100%; }
+  .rules summary button { display: block; margin: 8px 0 0; }
+  #topbar { top: 8px; left: 8px; right: 8px; min-height: 50px; gap: 8px; padding: 8px 10px; }
+  .hud-mark { display: none; }
+  #main-menu-game { padding: 4px 7px; font-size: 0.72rem; }
+  #phase { font-size: 0.7rem; padding: 3px 7px; min-width: 0; line-height: 1.3; }
+  #room { font-size: 0.75rem; letter-spacing: 2px; }
+  #timer { font-size: 1rem; min-width: 32px; }
+  #role-card, #action { top: 70px; width: calc(50% - 12px); max-height: 28dvh; overflow-y: auto; padding: 10px; font-size: 0.72rem; }
+  #role-card { left: 8px; }
+  #action { right: 8px; }
+  #action:has(.order-button) .hint { display: none; }
+  #role-card .look-line { flex-wrap: wrap; }
+  #role-card .you-name { font-size: 1.05em; overflow-wrap: anywhere; }
+  #role-card .you-chip { font-size: 0.6em; }
+  #role-card .collapse { padding: 2px 6px; }
+  #compose { bottom: 8px; width: calc(100% - 16px); padding: 10px; }
+  #compose textarea { font-size: 0.8rem; padding: 8px; }
+  .compose-row { gap: 8px; font-size: 0.7rem; }
+  #send { min-width: 60px; padding: 8px 12px; }
+  #toasts { right: 8px; bottom: 170px; }
+  .overlay { padding: 12px; }
+  .tut-card { max-height: calc(100dvh - 24px); }
+  .tut-head { gap: 8px; }
+  .tut-head h2 { font-size: 1.15rem; }
+  .reveal-table { font-size: 0.73rem; }
+  .reveal-table td, .reveal-table th { padding: 8px 4px; overflow-wrap: anywhere; }
 }
-
-/* Keep wrapped headers, turn announcements, and the message box from covering actions. */
-@media (max-width: 760px), (max-height: 650px) {
-  #hud {
-    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
-    gap: 8px; padding: 8px; box-sizing: border-box;
-  }
-  #topbar {
-    grid-column: 1 / -1; grid-row: 1; position: static; min-height: 0;
-    flex-wrap: wrap; gap: 8px; padding: 8px 12px;
-  }
-  #turn-banner {
-    grid-column: 1 / -1; grid-row: 2; position: static; transform: none;
-    min-width: 0; white-space: normal; flex-wrap: wrap; font-size: 1rem;
-    padding: 6px 12px; border-radius: 12px;
-  }
-  #role-card, #action {
-    grid-row: 3; position: static; width: auto; min-width: 0; min-height: 0;
-    max-height: 100%; align-self: end;
-  }
-  #role-card { grid-column: 1; }
-  #action { grid-column: 2; }
-  #compose {
-    grid-column: 1 / -1; grid-row: 4; position: static; transform: none;
-    width: auto; min-width: 0; padding: 12px;
-  }
-  .compose-row { flex-wrap: wrap; gap: 8px; }
-  #compose-status { min-width: 120px; }
+@media (max-width: 380px) {
+  #room, #topbar .toggle { display: none; }
 }
-
-@media (max-width: 480px) {
-  #hud {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(0, 1fr) minmax(0, 1fr) auto;
-  }
-  #role-card { grid-column: 1; grid-row: 3; }
-  #action { grid-column: 1; grid-row: 4; }
-  #compose { grid-row: 5; }
+@media (max-height: 540px) and (min-width: 481px) {
+  #topbar { top: 8px; min-height: 48px; padding-block: 8px; }
+  #role-card, #action { top: 66px; max-height: calc(100dvh - 220px); overflow-y: auto; width: 190px; font-size: 0.75rem; padding: 10px; }
+  #compose { bottom: 8px; padding: 10px; }
+  #compose textarea { padding: 6px 10px; font-size: 0.8rem; }
+  .compose-row { margin-top: 6px; }
+  .banner { top: 32%; font-size: 1rem; }
 }
-
-.coach-card { max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); overflow: auto; }
-.overlay { align-items: safe center; }
-
 @media (prefers-reduced-motion: reduce) {
-  *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

@@ -1,29 +1,36 @@
 // Page structure (build/07 section 2). index.html holds only `#app`; this module builds the account
 // strip, the access gate, the owner review page, and every screen inside `#app`, so the document
-// stays a single shell. `#app` starts hidden and inert: nothing in the game can be focused or clicked
-// until the account is approved (section 3.1). Constraint attributes come from CONFIG_LIMITS.
+// stays a single shell. The ids, class names and element structure are the reference game's, so its
+// stylesheets (base.css, theme.css, menu.css) apply unchanged; the few F-only elements and ARIA
+// attributes are marked where they occur. `#app` starts hidden and inert: nothing in the game can be
+// focused or clicked until the account is approved (section 3.1). Constraint attributes come from
+// CONFIG_LIMITS.
 
-import { CONFIG_LIMITS, DEFAULT_CONFIG } from '../shared/protocol.js';
+import { CONFIG_LIMITS, DEFAULT_CONFIG, STATUS_REPORT_LIMIT } from '../shared/protocol.js';
+import { numberWord } from './dom.js';
 import { baseUrl } from './env.js';
 
 export const SHELL_ROOT_ID = 'app';
 
 /** Screens and overlays built inside the Shell_Root, in document order. */
-export const SHELL_ROOT_PARTS = Object.freeze(['landing', 'entry-dialog', 'settings-dialog', 'lobby', 'game', 'tutorial', 'mechanics'] as const);
+export const SHELL_ROOT_PARTS = Object.freeze(['landing', 'entry-dialog', 'settings-dialog', 'lobby', 'game', 'tutorial'] as const);
 /** Elements inserted immediately before the Shell_Root, in order (identified by id or class). */
 export const SHELL_SIBLINGS = Object.freeze(['account-controls', 'access-gate', 'access-review'] as const);
+
+/** The logo in the top bar. The page is built in script, so Vite bundles and rewrites this URL itself. */
+const MARK_URL = new URL('./assets/mark.svg', import.meta.url).href;
 
 function numberField(name: keyof typeof CONFIG_LIMITS, label: string, labelId?: string): string {
   const limits = CONFIG_LIMITS[name] as { min: number; max: number };
   const value = DEFAULT_CONFIG[name as keyof typeof DEFAULT_CONFIG];
   return (
-    `<label class="field"><span${labelId === undefined ? '' : ` id="${labelId}"`}>${label}</span>` +
+    `<label><span${labelId === undefined ? '' : ` id="${labelId}"`}>${label}</span>` +
     `<input type="number" name="${name}" min="${limits.min}" max="${limits.max}" step="1" value="${String(value)}" inputmode="numeric"></label>`
   );
 }
 
 function checkField(name: string, label: string, title?: string): string {
-  return `<label class="check"${title === undefined ? '' : ` title="${title}"`}><input type="checkbox" name="${name}" checked> <span>${label}</span></label>`;
+  return `<label class="check"${title === undefined ? '' : ` title="${title}"`}><input type="checkbox" name="${name}"><span>${label}</span></label>`;
 }
 
 function humanCountOptions(): string {
@@ -42,120 +49,127 @@ const LOBBY_RULES = [
   "Challenges: right after someone's message appears, you can raise your hand to answer it out of turn. The hands go up together, then the player who spoke gives the floor to one of them or keeps it, and the one chosen gets a short turn of their own. You get one challenge a day, and the next speaker cannot challenge since their turn is coming anyway. There are no challenges in the ice breaker or the trial.",
   'There is no chat history. Remember who said what; the characters are there to help you.',
   'After the discussion everyone marks every player they suspect. Anyone marked by more than half of the others stands trial, defends themselves in one turn, and then the table votes among the accused. You cannot vote for yourself. Most votes is out; a tie spares everyone.',
-  'React with a thumbs up or thumbs down to what people say. Each morning, raise your hand to request a status report: a majority must agree, and the table gets only two reports per game. Eliminated roles stay hidden until game over. The Hunters win by voting out every Infiltrator; the Infiltrators win once they equal or outnumber the Hunters. Asking whether someone is human or AI, or setting tests to expose them, is struck by the Narrator.',
+  `React with a thumbs up or thumbs down to what people say. Eliminated roles stay hidden until game over. If the host turns on status reports, each morning you can raise your hand to request one: a majority must agree, and the table gets only ${numberWord(STATUS_REPORT_LIMIT)} reports per game. The Hunters win by voting out every Infiltrator; the Infiltrators win once they equal or outnumber the Hunters. Asking whether someone is human or AI, or setting tests to expose them, is struck by the Narrator.`,
 ];
 
 function option(id: string, number: string, title: string, subtitle: string): string {
   return (
-    `<button type="button" id="${id}" class="room-option"><span class="option-number">${number}</span>` +
-    `<span class="option-text"><span class="option-title">${title}</span><span class="option-subtitle">${subtitle}</span></span>` +
+    `<button type="button" id="${id}" class="room-option"><span class="option-number" aria-hidden="true">${number}</span>` +
+    `<span><strong>${title}</strong><small>${subtitle}</small></span>` +
     '<span class="option-arrow" aria-hidden="true">↗</span></button>'
   );
 }
 
+// F-only: #account-sign-out (a fallback when the identity provider has no user menu).
 const ACCOUNT_HTML =
-  '<div id="account-signed-out" class="account-signed-out">' +
+  '<div id="account-signed-out" class="account-actions">' +
   '<button type="button" id="account-sign-in" class="small" disabled>Sign in</button>' +
   '<button type="button" id="account-sign-up" class="small primary" disabled>Sign up</button></div>' +
-  '<a id="account-review" href="/access-review" hidden>Review access requests</a>' +
+  '<a id="account-review" class="small" href="/access-review" hidden>Review access requests</a>' +
   '<div id="account-user" hidden></div>' +
   '<button type="button" id="account-sign-out" class="small" hidden>Sign out</button>' +
   '<span id="account-status" role="status">Loading account…</span>' +
   '<button type="button" id="account-retry" class="small" hidden>Retry sign-in</button>';
 
 const GATE_HTML =
-  '<div class="card gate-card"><p class="eyebrow">AI Against Humanity</p>' +
+  '<div class="access-card"><p class="eyebrow">AI Against Humanity</p>' +
   '<h1 id="access-title">Checking your access…</h1>' +
-  "<p id=\"access-message\">Sign in and get the game owner's approval to take your seat.</p>" +
+  "<p id=\"access-message\" role=\"status\">Sign in and get the game owner's approval to take your seat.</p>" +
   '<div class="row">' +
   '<button type="button" id="access-request" class="primary" hidden>Request access</button>' +
   '<button type="button" id="access-refresh" hidden>Check approval</button>' +
   '<button type="button" id="access-profile" hidden>Verify my email</button></div></div>';
 
 const REVIEW_HTML =
-  '<div class="card wide"><a href="/" id="review-back" class="link">← Back to the game</a>' +
+  '<div class="card wide"><a href="/" id="review-back">← Back to the game</a>' +
   '<p class="eyebrow">Owner controls</p><h1 id="review-title">Access requests</h1>' +
-  '<p class="muted">Approve or decline each request. Opening an email link never approves anyone; only these buttons do.</p>' +
+  '<p>Review verified accounts before they can enter a game. You can decline an approved account to revoke its access.</p>' +
   '<p id="review-status" role="status"></p><ul id="review-requests" class="review-list"></ul>' +
-  '<div class="row"><button type="button" id="review-more" hidden>Load more</button>' +
-  '<button type="button" id="review-refresh">Refresh requests</button></div></div>';
+  '<button type="button" id="review-more" hidden>Load more</button>' +
+  '<button type="button" id="review-refresh" class="small">Refresh requests</button></div>';
 
 const LANDING_HTML =
   '<div class="room-art" aria-hidden="true"></div><div class="room-dust" aria-hidden="true"></div>' +
-  '<header class="room-brand"><p class="room-kicker"><span aria-hidden="true"></span>A social deduction experiment</p>' +
-  '<h1 class="room-title">AI AGAINST<br><em>HUMANITY</em><span class="stop">.</span></h1>' +
+  '<header class="room-brand"><p class="room-kicker"><span></span> A social deduction experiment</p>' +
+  '<h1>AI AGAINST<br><em>HUMANITY</em><span class="title-period">.</span></h1>' +
   '<p class="room-tagline">Everyone has a secret.<br>Some were programmed to keep it.</p></header>' +
-  '<nav class="room-options" aria-label="Main menu options"><p class="room-caption">The door is open. For now.</p>' +
+  '<nav class="room-options" aria-label="Game options" aria-describedby="menu-instructions">' +
+  '<p class="room-options-caption" aria-hidden="true">The door is open. For now.</p>' +
   option('menu-new', '01', 'New game', 'Set the table') +
   option('menu-join', '02', 'Join a game', 'Find your people') +
   option('menu-settings', '03', 'Settings', 'Make yourself comfortable') +
   option('landing-help', '04', 'How to play', 'Learn who to trust') +
   '</nav>' +
   '<div class="room-darkness" aria-hidden="true"></div><div class="room-beam" aria-hidden="true"></div>' +
-  '<div class="room-vignette" aria-hidden="true"></div><div class="flashlight-cursor" aria-hidden="true"></div>' +
-  '<aside class="room-note" aria-hidden="true"><span class="boxed">EST. 00:00</span> NO ONE LEAVES UNCHANGED</aside>' +
-  '<footer class="room-footer"><p id="menu-instructions"><span class="pointer-hint">Move your light. Find your way in.</span>' +
-  '<span class="touch-hint">Tap an option. Take your seat.</span><small class="key-hint">Tab to explore · Enter to choose</small></p>' +
-  '<p class="room-toggles"><button type="button" id="menu-sound" class="text-button" aria-pressed="true">Sound on</button>' +
-  '<span aria-hidden="true">/</span><button type="button" id="menu-reveal" class="text-button" aria-pressed="false">Reveal menu</button></p></footer>';
+  '<div class="room-vignette" aria-hidden="true"></div><div class="flashlight-cursor" aria-hidden="true"><span></span></div>' +
+  '<aside class="room-note" aria-hidden="true"><span>EST. 00:00</span><span>NO ONE LEAVES UNCHANGED</span></aside>' +
+  '<footer class="room-footer"><div class="flashlight-hint"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="m7 22 7-7 5 5-7 7Zm7-7 1-5 7-3 3 3-3 7-3 3M23 3l1-2m5 8 2-1m-4-3 2-2"/></svg>' +
+  '<p id="menu-instructions"><span class="pointer-instruction">Move your light. Find your way in.</span>' +
+  '<span class="touch-instruction">Tap an option. Take your seat.</span><small>Tab to explore · Enter to choose</small></p></div>' +
+  '<div class="room-utilities"><button type="button" id="menu-sound" aria-pressed="true">Sound on</button>' +
+  '<span aria-hidden="true">/</span><button type="button" id="menu-reveal" aria-pressed="false">Reveal menu</button></div></footer>';
 
 const ENTRY_HTML =
-  '<button type="button" id="entry-close" class="dialog-close" aria-label="Close">×</button>' +
-  '<p class="eyebrow">Your seat</p><h2 id="entry-title">Take the first seat.</h2>' +
-  '<p id="entry-description">Start a table. Invite your friends. Let the suspicion in.</p>' +
+  '<button type="button" id="entry-close" class="dialog-close" aria-label="Back to main menu">×</button>' +
+  '<p class="eyebrow">Your seat is waiting</p><h2 id="entry-title">Take the first seat.</h2>' +
+  '<p id="entry-description" class="muted">Start a table. Invite your friends. Let the suspicion in.</p>' +
   '<label class="field"><span>Your name</span><input id="name" maxlength="20" autocomplete="nickname" placeholder="Only shown in the lobby"></label>' +
   '<button type="button" id="create" class="primary">Create a table <span aria-hidden="true">↗</span></button>' +
-  '<div id="join-fields" hidden><label class="field"><span>Table code</span>' +
-  '<input id="code" maxlength="4" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="CODE"></label>' +
-  '<button type="button" id="join" class="primary">Join</button></div>' +
+  '<div id="join-fields" hidden><label class="field-label" for="code">Table code</label>' +
+  '<div class="join"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE">' +
+  '<button type="button" id="join" class="primary">Join</button></div></div>' +
   '<p id="landing-error" class="error" role="alert" hidden></p>' +
-  '<p class="footnote">Familiar faces. Hidden allegiances.</p>';
+  '<p class="dialog-footnote">Familiar faces. Hidden allegiances.</p>';
 
+// F-only: #settings-test-status (the sound test's result line, empty and invisible until it has text) and the
+// licence and texture links that share the footnote line with the reference's "Voice credits".
 const SETTINGS_HTML =
-  '<button type="button" id="settings-close" class="dialog-close" aria-label="Close">×</button>' +
+  '<button type="button" id="settings-close" class="dialog-close" aria-label="Close settings">×</button>' +
   '<p class="eyebrow">Before the lights go out</p><h2 id="settings-title">Set the atmosphere.</h2>' +
-  '<p>Your preferences stay with you on this device.</p>' +
-  '<div class="setting-row"><label for="settings-sound"><b>Sound effects and music</b><span>Cracks in the dark, hatches, and a low, looping menu score.</span></label><input type="checkbox" id="settings-sound"></div>' +
-  '<div class="setting-row"><label for="settings-volume"><b>Audio volume</b></label>' +
-  '<span class="volume"><input type="range" id="settings-volume" min="0" max="100" step="1" value="65"><output id="settings-volume-value" for="settings-volume">65%</output>' +
-  '<button type="button" id="settings-test" class="small">Test sound</button></span></div>' +
+  '<p class="muted">Your preferences stay with you on this device.</p>' +
+  '<label class="setting-row"><span><strong>Sound effects and music</strong><small>Cracks in the dark, hatches, and a low, looping score.</small></span><input id="settings-sound" type="checkbox" checked></label>' +
+  '<div class="setting-volume"><label for="settings-volume">Audio volume <output id="settings-volume-value" for="settings-volume">65%</output></label>' +
+  '<input id="settings-volume" type="range" min="0" max="100" step="1" value="65"><button type="button" id="settings-test" class="link small">Test sound</button></div>' +
   '<p id="settings-test-status" class="muted" role="status"></p>' +
-  `<p class="setting-credits"><a id="settings-credits" href="${baseUrl()}voice-credits.txt" target="_blank" rel="noopener">Audio credits</a> · ` +
+  '<label class="setting-row"><span><strong>Keep the menu lit</strong><small>Show every option without searching.</small></span><input id="settings-reveal" type="checkbox"></label>' +
+  '<label class="setting-row"><span><strong>Reduce motion</strong><small>Still atmosphere and instant eliminations.</small></span><input id="settings-motion" type="checkbox"></label>' +
+  '<label class="setting-row"><span><strong>CRT screen</strong><small>Scanlines, chunky pixels and a soft glow. Turn off for a sharper picture.</small></span><input id="settings-crt" type="checkbox" checked></label>' +
+  '<label class="setting-row"><span><strong>React at the table</strong><small>Thumbs up and down sit under each message. The ice breaker question opens in the middle, then moves to the top right.</small></span><input id="settings-at-table" type="checkbox"></label>' +
+  '<div class="setting-row setting-theme"><span><strong>Interface style</strong><small>The look of the panels, buttons and speech bubbles. <button id="settings-theme-compare" class="link small" type="button">Compare them side by side</button></small></span><select id="settings-theme" aria-label="Interface style"><option value="lamplight">Lamplight</option><option value="crimson">Crimson</option><option value="phosphor">Phosphor</option></select></div>' +
+  '<div id="end-game-controls" hidden><button type="button" id="end-game" class="small">End game…</button>' +
+  '<div id="end-game-confirmation" role="group" aria-labelledby="end-game-question" hidden><p id="end-game-question">End this game and return everyone to the lobby? No winner will be declared and hidden roles will stay hidden.</p>' +
+  '<div class="row"><button type="button" id="cancel-end-game" class="small">Keep playing</button><button type="button" id="confirm-end-game" class="small">End game and return to lobby</button></div></div></div>' +
+  '<div class="row settings-actions"><button type="button" id="settings-main-menu" class="small link" hidden>← Main menu</button><span class="spacer"></span>' +
+  '<button type="button" id="settings-done" class="primary">Back to it <span aria-hidden="true">↗</span></button></div>' +
+  `<p class="dialog-footnote"><a id="settings-credits" href="${baseUrl()}voice-credits.txt" target="_blank" rel="noopener">Voice credits</a> · ` +
   `<a href="${baseUrl()}models/realistic/LICENSE.txt" target="_blank" rel="noopener">Character model licence</a> · ` +
-  `<a href="${baseUrl()}textures/bunker/LICENSE.txt" target="_blank" rel="noopener">Texture sources</a></p>` +
-  '<div class="setting-row"><label for="settings-reveal"><b>Keep the menu lit</b><span>Show every option without searching.</span></label><input type="checkbox" id="settings-reveal"></div>' +
-  '<div class="setting-row"><label for="settings-motion"><b>Reduce motion</b><span>Still atmosphere and instant eliminations.</span></label><input type="checkbox" id="settings-motion"></div>' +
-  '<div class="setting-row"><label for="settings-crt"><b>CRT screen</b><span>Scanlines, chunky pixels and a soft glow. Turn off for a sharper picture.</span></label><input type="checkbox" id="settings-crt"></div>' +
-  '<div id="end-game-controls" hidden><button type="button" id="end-game" class="danger">End game…</button>' +
-  '<div id="end-game-confirmation" hidden><p id="end-game-question">End this game and return everyone to the lobby? No winner will be declared and hidden roles will stay hidden.</p>' +
-  '<div class="row"><button type="button" id="cancel-end-game">Keep playing</button><button type="button" id="confirm-end-game" class="danger">End game and return to lobby</button></div></div></div>' +
-  '<div class="row"><button type="button" id="settings-main-menu" hidden>← Main menu</button>' +
-  '<button type="button" id="settings-done" class="primary">Back to it <span aria-hidden="true">↗</span></button></div>';
+  `<a href="${baseUrl()}textures/bunker/LICENSE.txt" target="_blank" rel="noopener">Texture sources</a></p>`;
 
 const LOBBY_HTML =
   '<div class="card wide">' +
-  '<button type="button" id="main-menu-lobby" class="link">← Main menu</button>' +
+  '<button type="button" id="main-menu-lobby">← Main menu</button>' +
   '<p class="eyebrow">Before the first suspicion</p>' +
   '<div class="lobby-head"><h2>Your table</h2><span id="llm-mode" class="pill"></span></div>' +
-  '<section class="table-invite" aria-labelledby="invite-title"><h3 id="invite-title">Invite your friends</h3>' +
-  '<p class="section-label">Table code</p><p id="lobby-code" class="code"></p>' +
-  '<button type="button" id="copy-lobby-code" class="small">Copy code</button>' +
+  '<section class="table-invite" aria-labelledby="table-invite-title"><h3 id="table-invite-title">Invite your friends</h3>' +
+  '<div class="row"><div class="table-invite-key"><span>Table code</span><strong id="lobby-code" class="code"></strong></div>' +
+  '<button type="button" id="copy-lobby-code">Copy code</button></div>' +
   '<p>Share this four-letter code. Your friends can choose <b>Join a game</b> from the main menu and enter it to take a seat.</p>' +
-  '<p id="table-invite-status" aria-live="polite"></p></section>' +
+  '<p id="table-invite-status" class="muted" role="status" aria-live="polite"></p></section>' +
   '<p class="muted">The AI join when the game starts with shuffled seats, names, and looks. Choose who is in disguise and how many human seats to fill; all humans play on the same team.</p>' +
-  '<p class="section-label">Human players <span id="human-seat-count"></span></p><ul id="lobby-players" aria-label="Human players"></ul>' +
-  '<p class="section-label">House settings</p>' +
-  '<form id="config" novalidate>' +
-  '<label class="field"><span>Who is in disguise</span><select name="infiltratorSide">' +
+  '<h3 class="section-label player-count-label">Human players <span id="human-seat-count" class="muted" aria-live="polite"></span></h3>' +
+  '<ul id="lobby-players" class="players" aria-label="Human players"></ul>' +
+  '<h3 class="section-label">House settings</h3>' +
+  '<form id="config" class="config">' +
+  '<label><span>Who is in disguise</span><select name="infiltratorSide">' +
   '<option value="ai">The AI: they pretend to be human, you hunt them</option>' +
   '<option value="humans">The humans: you pretend to be AI, they hunt you</option></select></label>' +
-  `<label class="field"><span>Human players (including you)</span><select name="humanCount">${humanCountOptions()}</select></label>` +
+  `<label><span>Human players (including you)</span><select name="humanCount">${humanCountOptions()}</select></label>` +
   numberField('aiCount', 'AI players (in disguise)', 'ai-label') +
-  '<label class="field"><span>AI model</span><select id="ai-model-all" title="Puts every AI on one model. Open Mix models to pick one per AI."></select></label>' +
-  '<details id="ai-model-mix"><summary>Mix models <span id="ai-model-mix-note"></span></summary>' +
+  '<label title="Puts every AI on one model. Open Mix models to pick one per AI."><span>AI model</span><select id="ai-model-all"></select></label>' +
+  '<details id="ai-model-mix" class="ai-model-mix"><summary>Mix models <span id="ai-model-mix-note" class="muted"></span></summary>' +
   '<p class="muted">Pick the model behind each AI. The picks are shuffled across the AI seats when the game starts, so the order here gives nothing away.</p>' +
-  '<div id="ai-model-list"></div></details>' +
-  '<details class="advanced-config"><summary>Advanced settings</summary><div class="advanced-grid">' +
+  '<div id="ai-model-list" class="ai-model-list"></div></details>' +
+  '<details class="advanced-config"><summary>Advanced settings</summary><div class="advanced-config-grid">' +
   numberField('turnSeconds', 'Seconds per turn') +
   numberField('discussionRounds', 'Discussion rounds') +
   numberField('accuseSeconds', 'Accusation seconds') +
@@ -166,6 +180,11 @@ const LOBBY_HTML =
   checkField('enableGuardian', 'Guardian') +
   checkField('enableExaminer', 'Examiner') +
   checkField('startWithDay', 'Start with a day') +
+  checkField(
+    'statusReports',
+    'Status reports',
+    `Each morning the table can vote by show of hands to hear how many Hunters and Infiltrators remain; a majority must agree, and the table gets only ${numberWord(STATUS_REPORT_LIMIT)} reports per game`,
+  ) +
   checkField('icebreaker', 'Ice breaker question', 'Day 1 opens with one question from the Narrator that everyone answers in turn') +
   checkField(
     'challenges',
@@ -174,30 +193,32 @@ const LOBBY_HTML =
   ) +
   numberField('challengeSeconds', 'Challenge seconds') +
   '</div></details></form>' +
-  '<div class="row start-row"><button type="button" id="start" class="primary" disabled>Start game</button><p id="lobby-hint"></p></div>' +
-  '<details class="rules"><summary>How to play</summary><button type="button" id="lobby-help" class="link">Open the full tutorial</button>' +
+  '<div class="row"><button type="button" id="start" class="primary" disabled>Start game</button><span id="lobby-hint" class="muted"></span></div>' +
+  '<details class="rules"><summary>How to play <button type="button" id="lobby-help" class="small link">Open the full tutorial</button></summary>' +
   `<ul>${LOBBY_RULES.map((rule) => `<li>${rule}</li>`).join('')}</ul></details>` +
   '</div>';
 
+// F-only ARIA kept on the HUD: live regions on #action, #narration, #compose-status and #toasts, labelled
+// panels, and the help button's name.
 const HUD_HTML =
-  '<div id="topbar"><span class="hud-mark" role="img" aria-label="AI Against Humanity">◆</span>' +
-  '<span id="phase" class="pill"></span><span id="timer" aria-label="Time left"></span><span class="spacer"></span>' +
-  '<label class="toggle" title="Auto camera"><input type="checkbox" id="autocam" checked> <span>Auto camera</span></label>' +
-  '<label class="toggle" title="See the table through your character\'s eyes (V)"><input type="checkbox" id="first-person"> <span>First person</span></label>' +
-  '<button type="button" id="copy-game-code" class="small table-code-button" title="Copy the table code to share"><span>Table code</span> <strong id="room" class="code"></strong></button>' +
+  `<div id="topbar"><img class="hud-mark" src="${MARK_URL}" width="28" height="28" alt="AI Against Humanity">` +
+  '<div id="phase" class="pill"></div><div id="timer" aria-label="Time left"></div><div class="spacer"></div>' +
+  '<label class="toggle"><input type="checkbox" id="autocam" checked aria-label="Auto camera"><span>Auto camera</span></label>' +
+  '<label class="toggle" title="See the table through your character\'s eyes (V)"><input type="checkbox" id="first-person" aria-label="First person"><span>First person</span></label>' +
+  '<button type="button" id="copy-game-code" class="small table-code-button" title="Copy the table code to share"><span>Table code</span><strong id="room" class="code"></strong></button>' +
   '<button type="button" id="game-settings" class="small round" title="Game settings" aria-label="Game settings">⚙</button>' +
   '<button type="button" id="main-menu-game" class="small" title="Return to main menu" aria-label="Return to main menu">Main menu</button>' +
   '<button type="button" id="help" class="small round" title="How to play" aria-label="How to play">?</button></div>' +
   '<div id="turn-banner" hidden><span id="turn-swatch" class="swatch"></span><span id="turn-text" role="status" aria-live="polite"></span>' +
-  '<span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span id="turn-clock"></span><span id="turn-wait" hidden></span></div>' +
+  '<span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span id="turn-clock" aria-hidden="true"></span><span id="turn-wait" hidden></span></div>' +
   '<section id="role-card" class="panel" aria-label="Your role"></section>' +
   '<div id="narration" class="banner" role="status" aria-live="polite" hidden></div>' +
   '<section id="action" class="panel" aria-label="What you can do now" aria-live="polite"></section>' +
   '<section id="compose" class="panel" aria-label="Message box" hidden>' +
-  '<div id="compose-question" class="icebreaker-question" hidden></div>' +
-  '<textarea id="draft" rows="2" aria-label="Your message to the table"></textarea>' +
+  '<p id="compose-question" class="icebreaker-question" hidden></p>' +
+  '<textarea id="draft" rows="2" aria-label="Your message to the table" placeholder="Type any time. You can only send on your turn, and the table sees it when your turn ends."></textarea>' +
   '<div class="compose-row"><span id="draft-count" class="muted">0</span><span id="compose-status" class="muted" aria-live="polite"></span>' +
-  '<label class="toggle auto-send" title="When your turn ends, whatever is in the box goes to the table, even if you never pressed Enter."><input type="checkbox" id="auto-send"> <span>Send what I typed when time runs out</span></label>' +
+  '<label class="toggle auto-send" title="When your turn ends, whatever is in the box goes to the table, even if you never pressed Enter."><input type="checkbox" id="auto-send"><span>Send what I typed when time runs out</span></label>' +
   '<button type="button" id="send" class="primary" disabled>Send</button></div></section>' +
   '<div id="toasts" aria-live="polite"></div>' +
   '<div id="identity" class="overlay" hidden></div>' +
@@ -206,13 +227,12 @@ const HUD_HTML =
 
 const APP_HTML =
   `<section id="landing" class="screen" aria-label="Main menu">${LANDING_HTML}</section>` +
-  `<dialog id="entry-dialog" class="room-dialog" aria-labelledby="entry-title">${ENTRY_HTML}</dialog>` +
+  `<dialog id="entry-dialog" class="room-dialog" aria-labelledby="entry-title" aria-describedby="entry-description">${ENTRY_HTML}</dialog>` +
   `<dialog id="settings-dialog" class="room-dialog" aria-labelledby="settings-title">${SETTINGS_HTML}</dialog>` +
   `<section id="lobby" class="screen" aria-label="Lobby" hidden>${LOBBY_HTML}</section>` +
   '<section id="game" class="screen" aria-label="Game" hidden><div id="scene"></div><div id="turn-vignette" aria-hidden="true"></div>' +
   `<div id="hud">${HUD_HTML}</div><div id="crt-overlay" aria-hidden="true"></div></section>` +
-  '<div id="tutorial" class="overlay top" hidden></div>' +
-  '<div id="mechanics" class="overlay top" hidden></div>';
+  '<div id="tutorial" hidden></div>';
 
 /**
  * Builds the page inside and around the Shell_Root. Checks for the root before touching the

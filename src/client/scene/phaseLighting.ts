@@ -20,6 +20,9 @@ import { EMERGENCY_POSITIONS, FLICKER_MS, lightingFor, tubeFlicker, type Lightin
 /** The tube's emissive intensity that counts as fully lit. */
 export const FIXTURE_FULL = 1.3;
 
+/** The spotlight colour on the accused while the final vote asks about them (build/08 section 14.1). */
+export const VOTE_TARGET_SPOT = 0xff2a1c;
+
 export interface LiveLighting {
   ambient: number;
   sun: number;
@@ -68,6 +71,7 @@ export class PhaseLighting {
   private tubeGlow: MeshStandardMaterial | null = null;
   private emergencyGlow: MeshStandardMaterial | null = null;
   private disposed = false;
+  private spotTint: Color | null = null;
 
   constructor(private readonly scene: Scene) {
     this.goal = lightingFor(this.phase, this.side);
@@ -121,6 +125,13 @@ export class PhaseLighting {
   /** The goal preset in force, for the scene's diagnostics. */
   get goalPreset(): Readonly<LightingGoal> {
     return this.goal;
+  }
+
+  /** Tints the spotlight (the accused in the final vote), or clears the tint with null. */
+  setSpotTint(color: number | null): void {
+    if (color === null) this.spotTint = null;
+    else if (this.spotTint === null) this.spotTint = new Color(color);
+    else this.spotTint.setHex(color);
   }
 
   /** The next `setPhase` jumps straight to its preset (first snapshot, reconnect, reset). */
@@ -181,7 +192,8 @@ export class PhaseLighting {
     live.ambientColor.lerp(goal.ambientColor, k);
     live.sunColor.lerp(goal.sunColor, k);
     live.lampColor.lerp(goal.lampColor, k);
-    live.spotColor.lerp(goal.spotColor, k);
+    // The spot colour has its own, faster ease, so a tint lands with the question.
+    live.spotColor.lerp(this.spotTint ?? goal.spotColor, reducedMotion ? 1 : Math.min(1, dt * 5));
     if (this.flickerFrom !== null && now - this.flickerFrom >= FLICKER_MS) this.flickerFrom = null;
     const tube = this.flickerFrom !== null ? tubeFlicker(now - this.flickerFrom) : 1;
     this.tube = tube;

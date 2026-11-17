@@ -1,5 +1,6 @@
 // Test-only Chrome DevTools Protocol driver for the opt-in browser release suite (tests/e2e). It
-// launches the locally installed Chrome or Edge headless, with no npm dependency, and offers
+// launches the locally installed Chrome or Edge headless (WebGL on the graphics card when there is one,
+// SwiftShader otherwise; AAH_E2E_GL=gpu|software forces either), with no npm dependency, and offers
 // real mouse, keyboard, viewport, media-preference and request-interception control. Nothing under
 // src/ imports this file. The browser suite is skipped unless AAH_E2E=1 and a browser is found.
 
@@ -358,17 +359,60 @@ export class Page {
   }
 }
 
+/** Which WebGL the suite draws the 3D room with. */
+export type GlMode = 'gpu' | 'software';
+
+/** A WebGL renderer string that means drawing on the CPU, not a graphics card. */
+export function isSoftwareRenderer(renderer: string): boolean {
+  return /swiftshader|llvmpipe|softpipe|basic render|software/i.test(renderer);
+}
+
+/**
+ * The renderer the suite asks for: AAH_E2E_GL=gpu or software forces one; anything else means
+ * "the graphics card if this machine has one". Players draw the room on a graphics card. On the CPU
+ * (SwiftShader) the room renders at about one frame a second per tab, and rebuilding it after a reload
+ * blocks the tab for minutes, which no player ever sees.
+ */
+export function requestedGl(): GlMode | 'auto' {
+  const value = process.env.AAH_E2E_GL;
+  return value === 'gpu' || value === 'software' ? value : 'auto';
+}
+
 /** A headless browser process. */
 export class Browser {
   private contexts: string[] = [];
+  /** The WebGL renderer the pages get, as the browser reports it. */
+  renderer = '';
 
   private constructor(
     private readonly conn: Connection,
     private readonly child: ChildProcess,
     private readonly userDataDir: string,
+    readonly gl: GlMode,
   ) {}
 
-  static async launch(options: { resolverRules?: string; extraArgs?: string[] } = {}): Promise<Browser> {
+  /**
+   * Launches headless Chrome or Edge. By default the 3D room is drawn on the machine's graphics card;
+   * when there is none (no WebGL, or only a software renderer), the browser is relaunched on SwiftShader
+   * so the 3D scene is still exercised.
+   */
+  static async launch(options: { resolverRules?: string; extraArgs?: string[]; gl?: GlMode } = {}): Promise<Browser> {
+    const wanted = options.gl ?? requestedGl();
+    if (wanted !== 'auto') {
+      const browser = await Browser.start(options, wanted);
+      browser.renderer = await browser.webglRenderer();
+      return browser;
+    }
+    const gpu = await Browser.start(options, 'gpu');
+    gpu.renderer = await gpu.webglRenderer();
+    if (gpu.renderer !== '' && !isSoftwareRenderer(gpu.renderer)) return gpu;
+    await gpu.close();
+    const software = await Browser.start(options, 'software');
+    software.renderer = await software.webglRenderer();
+    return software;
+  }
+
+  private static async start(options: { resolverRules?: string; extraArgs?: string[] }, gl: GlMode): Promise<Browser> {
     const binary = findBrowser();
     if (binary === null) throw new Error('No Chrome or Edge found; set AAH_CHROME.');
     const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aah-chrome-'));
@@ -379,8 +423,7 @@ export class Browser {
       '--no-first-run',
       '--no-default-browser-check',
       '--ignore-certificate-errors',
-      '--use-angle=swiftshader',
-      '--enable-unsafe-swiftshader',
+      ...(gl === 'software' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []),
       '--ignore-gpu-blocklist',
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
@@ -404,7 +447,26 @@ export class Browser {
       });
       ws.once('error', reject);
     });
-    return new Browser(new Connection(ws), child, userDataDir);
+    return new Browser(new Connection(ws), child, userDataDir, gl);
+  }
+
+  /** The unmasked WebGL renderer string of a throwaway page, or '' when the page has no WebGL. */
+  private async webglRenderer(): Promise<string> {
+    const target = await this.conn.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
+    try {
+      const { sessionId } = await this.conn.send<{ sessionId: string }>('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+      const result = await this.conn.send<{ result: { value?: string } }>(
+        'Runtime.evaluate',
+        {
+          expression: `(() => { const gl = document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl'); if (!gl) return ''; const info = gl.getExtension('WEBGL_debug_renderer_info'); return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); })()`,
+          returnByValue: true,
+        },
+        sessionId,
+      );
+      return result.result.value ?? '';
+    } finally {
+      await this.conn.send('Target.closeTarget', { targetId: target.targetId }).catch(() => undefined);
+    }
   }
 
   /** A page in its own storage context, so two identities never share local storage. */

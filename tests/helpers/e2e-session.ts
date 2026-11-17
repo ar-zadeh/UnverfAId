@@ -42,6 +42,8 @@ export class Session {
     const stack = await startStack(extraEnv);
     try {
       const browser = await Browser.launch({ resolverRules: stack.resolverRules });
+      // Say which renderer drew the room, so a slow run on a machine without a graphics card is explained.
+      console.log(`e2e browser WebGL (${browser.gl}): ${browser.renderer === '' ? 'none' : browser.renderer}`);
       return new Session(stack, browser);
     } catch (error) {
       await stack.close();

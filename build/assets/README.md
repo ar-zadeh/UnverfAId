@@ -33,6 +33,7 @@ and HTML as `./assets/...`, so Vite hashes and bundles those files.
 | `models/realistic/LICENSE.txt` | MIT licence of the Microsoft Rocketbox source avatars | Ship it with the models. |
 | `textures/bunker/` | `concrete_wall_006`, `damaged_concrete_floor`, `metal_plate_02`, each as `_diff.jpg`, `_nor_gl.jpg`, `_arm.jpg`, plus `LICENSE.txt` | `scene/roomSurfaces.ts` loads `textures/bunker/<name>_<map>.jpg`. Poly Haven, CC0, 1K. |
 | `voice-credits.txt` | Attribution text for the pleading voices (CC BY 4.0) | Reachable from Settings; must ship. |
+| `cards/` | `hunter`, `guardian`, `infiltrator`, `mastermind` as `.webp` (640×960) and `<key>-sign.webp` (160×160 emblem) | `roleCards.ts` (build/14): the dealt identity card and the role chip. Made by `pipeline/role-cards/`. |
 
 The 16 GLBs are self-contained (textures embedded), about 3–6 MB each and 72 MB
 in all. Each is a Rocketbox avatar converted by
@@ -46,6 +47,7 @@ the eyes is in [the scene document](../08-3d-scene-and-assets.md) §6.
 | --- | --- |
 | `mark.svg` | Favicon and the HUD mark (28×28). |
 | `menu-room.png` | Landing-page background (1586×992), CSS `.room-art`. |
+| `theme-preview-room.jpg` | The room with the interface hidden (640×400), behind the three previews in the look picker (build/13 section 4.1). |
 | `menu-room.svg`, `table.svg` | Vector versions of the menu room and the table; kept as sources. |
 | `menu-horror-thriller.mp3` | Menu and lobby music loop (`audio.ts`). |
 | `freesound_community-male-voice-screaming-loudly-6147.mp3`, `freesound_community-girl_scream-6465.mp3` | Fall screams, voices `male` and `female` (`audio.ts`). |
@@ -67,6 +69,7 @@ concrete and steel. Nothing blocks play, but the credits file blocks release.
 | `xiii-room-blender/` | `The XIII Room - high fidelity - 2.blend` (the last of the early Blender scenes; Blender 5.x) and its render. A concept scene, not the in-game bunker. The in-game room is generated in code (scene document §3). Earlier iterations (`The XIII Room.blend`, `- detailed`, `- high fidelity`) stay in the working tree only. |
 | `characters/` | Contact sheets and in-game captures of the cast: bodies, men's and women's faces, the wardrobe, the cast at the table and in first person. Use them to check an avatar conversion by eye. |
 | `hud-and-mockups/` | Five early HUD mock-ups (cyberpunk, retro mainframe, Victorian XIII room, modern WebGL, first-person diegetic) and the "hover actions" layout concept that the shipped table-anchored actions follow. |
+| `role-cards/` | The four illustrated role cards, 1024×1536 PNG (`01-hunters`, `02-guardian`, `03-infiltrator`, `04-mastermind`). The source of `runtime/public/cards/`. There is no Examiner card. |
 
 ## pipeline (how the binaries were made)
 
@@ -74,6 +77,7 @@ concrete and steel. Nothing blocks play, but the credits file blocks release.
 | --- | --- |
 | `character-conversion/` | `build_realistic_characters.py` (Blender background script that turns Rocketbox FBX avatars into the 16 GLBs: scale, rig mapping, eyes, hair, export), `build_character_wardrobe.py` (outfit variants), `inspect_character.py` (dump a rig), `realistic-characters-SOURCES.txt` and `character-wardrobe-SOURCES.txt` (where each avatar came from), `realistic-characters-provenance.json` (source revision, hashes and conversion record). |
 | `room-blender-v4/` | The modular headless Blender pipeline for the XIII room: `SPEC.md`, `build_all.py`, `harness.py`, the `mod_*.py` modules, `rb_*.py`/`rbm_*.py` helpers, `calib/` camera solutions and `tools/` (including `fetch_polyhaven.py`). 120 small files, about 1.5 MB. |
+| `role-cards/` | `export_role_cards.py`: Pillow script that writes the eight web files in `runtime/public/cards/` from `reference/role-cards/` (emblem crop centres are in the script). |
 
 Not copied, on purpose:
 

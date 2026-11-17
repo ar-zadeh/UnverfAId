@@ -1,23 +1,25 @@
 // @vitest-environment happy-dom
-// 04-client-hud: in-game guide, tutorial, and the "Watch a round" replay (build/07 sections 8 to 10).
+// 04-client-hud: in-game guide (build/07 section 8) and the guided practice tutorial (build/12).
 import { describe, expect, it } from 'vitest';
 import { Coach, COACH_OFF_KEY, resetCoachMarks, type Tour } from '../../src/client/coach.js';
-import {
-  REPLAY_BEATS,
-  REPLAY_MESSAGES,
-  REPLAY_PHASES,
-  REPLAY_SEATS,
-  accusationThreshold,
-  durationText,
-  majorityOf,
-  totalDurationMs,
-} from '../../src/client/mechanics.js';
+import { roleCardHtml } from '../../src/client/hud-model.js';
 import { SafeStorage } from '../../src/client/platform.js';
 import { TourGuide } from '../../src/client/tours.js';
-import { EXAMPLE_COUNT, EXAMPLE_MESSAGE, TUTORIAL_PAGES } from '../../src/client/tutorial.js';
+import {
+  JUMPS,
+  TUTORIAL_PROGRESS_KEY,
+  TUTORIAL_SEEN_KEY,
+  Tutorial,
+  readTutorialProgress,
+  resumePoint,
+  tutorialSeen,
+  type TutorialOptions,
+} from '../../src/client/tutorial.js';
 import { projectPrivateState, projectPublicState } from '../../src/server/projection.js';
-import { DEFAULT_CONFIG, cleanMessage, type TableSnapshot } from '../../src/shared/protocol.js';
-import { MemoryStorage, aiTable, humanAt, mountHud, turnFor, FIXTURE_CLOCK_MS } from '../helpers/hud.js';
+import type { TableSnapshot } from '../../src/shared/protocol.js';
+import { stubFrames, type FrameStub } from '../helpers/frames.js';
+import { MemoryStorage, aiTable, humanAt, lobbyMessage, mountHud, turnFor, FIXTURE_CLOCK_MS, HUD_START_MS, type HudHarness } from '../helpers/hud.js';
+
 
 function coach(storage = new MemoryStorage()) {
   document.body.innerHTML = '<div id="coach"></div><div id="action"></div>';
@@ -84,6 +86,51 @@ describe('phase tours', () => {
     expect(observer.c.runningId()).toBe('day-trial-observer');
   });
 
+  it('the lights-on tour mentions the morning status report only at a table that has them', () => {
+    const textOf = (t: ReturnType<typeof aiTable>): string => {
+      const g = guide(t, 3);
+      return (g.g.phaseTour(g.pub, g.priv)?.steps ?? []).map((step) => step.html).join(' ');
+    };
+    const off = aiTable('lights_on', { dayNumber: 1 });
+    expect(off.config.statusReports).toBe(false);
+    expect(textOf(off)).toContain('Eliminated roles stay hidden until game over.');
+    expect(textOf(off)).not.toMatch(/status report|team counts/i);
+    const on = aiTable('lights_on', { dayNumber: 1, config: { ...off.config, statusReports: true } });
+    expect(textOf(on)).toContain('A morning majority can request the remaining team counts');
+  });
+
+  it('in table mode the thumbs step points under the message and the challenge tour at the button on it (build/15)', () => {
+    const table = aiTable('day_discussion', { discussionRound: 1, turn: turnFor(1), upcomingSpeakers: [3, 4] });
+    const { coach: c } = coach();
+    const pub = projectPublicState(table, FIXTURE_CLOCK_MS);
+    const priv = projectPrivateState(table, humanAt(table, 4));
+    let atTable = true;
+    const g = new TourGuide(document, c, () => ({ pub, priv }), () => null, () => atTable);
+    const thumbs = (g.phaseTour(pub, priv)?.steps ?? []).find((step) => step.title === 'Thumbs up and thumbs down');
+    expect(thumbs?.target).toBe('.bubble-actions:not([hidden])');
+    expect(thumbs?.html).toContain('React silently to the latest message with the thumbs under it.');
+    expect(thumbs?.html).toContain('You can move the thumbs to the action panel in Settings.');
+    atTable = false;
+    expect((g.phaseTour(pub, priv)?.steps ?? []).find((step) => step.title === 'Thumbs up and thumbs down')?.target).toBe('#action .btns');
+
+    const call = aiTable('day_discussion', {
+      discussionRound: 1,
+      upcomingSpeakers: [3, 4],
+      challenge: { stage: 'call', holderSeat: 1, raisedSeats: [], challengerSeat: null, endsAt: FIXTURE_CLOCK_MS + 6_000, holderChoice: null },
+    });
+    const callPub = projectPublicState(call, FIXTURE_CLOCK_MS);
+    const steps: { target: unknown; html: string }[] = [];
+    const recording = { run: (t: Tour) => steps.push(...t.steps), stop() {}, cancelPending() {} } as unknown as Coach;
+    atTable = true;
+    const tg = new TourGuide(document, recording, () => null, () => null, () => atTable);
+    tg.challengeCall(callPub, projectPrivateState(call, humanAt(call, 4)));
+    expect(steps[0]?.target).toBe('.bubble-challenge:not([hidden])');
+    expect(steps[0]?.html).toContain('press <b>✋ Challenge</b> under the message');
+    tg.challengeCall(callPub, projectPrivateState(call, humanAt(call, 1)));
+    expect(steps[1]?.target).toBe('#action');
+    expect(steps[1]?.html).toContain('give the floor</b> to one of them with the button over their head');
+  });
+
   it('there is a tour for the status vote and none for an eliminated player', () => {
     const vote = aiTable('day_status_vote', {}, { eliminated: [{ seat: 4, by: 'blackout' }] });
     const alive = guide(vote, 3);
@@ -94,110 +141,498 @@ describe('phase tours', () => {
   });
 });
 
-describe('tutorial', () => {
-  it('opens only on request, at page 1, with 16 pages, and returns focus to the opener', () => {
-    const h = mountHud();
-    expect(h.$('#tutorial').hidden).toBe(true);
-    const help = h.$('#landing-help');
-    help.focus();
-    help.click();
-    expect(h.$('#tutorial').hidden).toBe(false);
-    expect(h.$('.tut-counter').textContent).toBe(`1 / ${TUTORIAL_PAGES.length}`);
-    expect(TUTORIAL_PAGES).toHaveLength(16);
-    h.key('ArrowRight', {}, h.$('.tut-next'));
-    expect(h.$('.tut-counter').textContent).toBe('2 / 16');
-    h.key('Escape', {}, h.$('.tut-next'));
-    expect(h.$('#tutorial').hidden).toBe(true);
-    expect(h.doc.activeElement).toBe(help);
-    help.click();
-    expect(h.$('.tut-counter').textContent).toBe('1 / 16');
+// ---------------------------------------------------------------------------
+// Guided practice tutorial (build/12)
+// ---------------------------------------------------------------------------
+
+interface Calls {
+  start: number;
+  states: number;
+  close: number;
+  gestures: string[];
+  narration: string[];
+}
+
+/** A Tutorial on a bare document, with every option recorded. */
+function bareTutorial(storage = new MemoryStorage(), live = false) {
+  document.body.innerHTML = '<button id="opener">How to play</button><div id="tutorial" hidden></div>';
+  const calls: Calls = { start: 0, states: 0, close: 0, gestures: [], narration: [] };
+  const options: TutorialOptions = {
+    onStart: () => {
+      calls.start += 1;
+    },
+    onState: () => {
+      calls.states += 1;
+    },
+    onClose: () => {
+      calls.close += 1;
+    },
+    onGesture: (kind) => calls.gestures.push(kind),
+    onNarration: (text) => calls.narration.push(text),
+    liveTable: () => live,
+    rectOf: () => null,
+  };
+  const tutorial = new Tutorial(document.getElementById('tutorial') as HTMLElement, new SafeStorage(storage), options);
+  return { tutorial, calls, storage, $: (selector: string) => document.querySelector(selector) as HTMLElement };
+}
+
+/** Counts writes of the seen flag. */
+function countingStorage(): { storage: MemoryStorage; writes: () => number } {
+  const storage = new MemoryStorage();
+  let writes = 0;
+  const set = storage.setItem.bind(storage);
+  storage.setItem = (key: string, value: string) => {
+    if (key === TUTORIAL_SEEN_KEY) writes += 1;
+    set(key, value);
+  };
+  return { storage, writes: () => writes };
+}
+
+function inGame(h: HudHarness, table: TableSnapshot, seat = 1): void {
+  h.receive({ t: 'welcome', playerId: humanAt(table, seat), roomCode: 'QMTR', reconnectToken: 'tok' });
+  h.receive(lobbyMessage({ phase: 'day_discussion' }));
+  h.state(table, humanAt(table, seat), HUD_START_MS);
+}
+
+/** Opens the welcome dialog through the landing button and starts the practice table. */
+function startPractice(h: HudHarness): void {
+  h.app.tutorial.open();
+  h.click('[data-practice-start]');
+}
+
+const next = (h: HudHarness): void => h.click('[data-practice-next]');
+const stepOf = (h: HudHarness): string => h.$('#tutorial').dataset.step ?? '';
+
+/** Lets a scripted 15-second turn run to its end. */
+function runTurn(frames: FrameStub): void {
+  frames.step(16);
+  frames.step(15_000);
+}
+
+/** Continues past the opening briefing card, which needs no action. */
+function passBriefing(h: HudHarness): void {
+  expect(stepOf(h)).toBe('briefing');
+  next(h);
+  expect(stepOf(h)).toBe('environment');
+}
+
+/** Plays the basic lessons through the real controls, up to the lessons card. */
+function playBasics(h: HudHarness, frames: FrameStub): void {
+  passBriefing(h);
+  h.click('#role-card .find-me');
+  next(h);
+  next(h);
+  expect(stepOf(h)).toBe('bot_message');
+  runTurn(frames);
+  h.click('#action [data-g="thumbs_up"]');
+  next(h);
+  h.click('#action [data-g="thumbs_down"]');
+  next(h);
+  expect(stepOf(h)).toBe('compose');
+  h.type('i think birch agrees too fast');
+  h.click('#send');
+  next(h);
+  next(h);
+  next(h);
+  expect(stepOf(h)).toBe('accuse');
+  h.click('#action button[data-select-seat="1"]');
+  next(h);
+  next(h);
+  next(h);
+  expect(stepOf(h)).toBe('bot_defence');
+  runTurn(frames);
+  next(h);
+  h.type('i only asked what birch thinks');
+  h.click('#send');
+  next(h);
+  next(h);
+  expect(stepOf(h)).toBe('vote');
+  h.click('#action [data-hand="up"]');
+  for (let i = 0; i < 5; i += 1) next(h);
+  expect(stepOf(h)).toBe('lessons');
+}
+
+describe('tutorial seen flag', () => {
+  it('handles a first visit, version 10 against 11, and storage that throws', () => {
+    const storage = new MemoryStorage();
+    expect(tutorialSeen(new SafeStorage(storage))).toBe(false);
+    storage.setItem(TUTORIAL_SEEN_KEY, '10');
+    expect(tutorialSeen(new SafeStorage(storage))).toBe(false);
+    storage.setItem(TUTORIAL_SEEN_KEY, '11');
+    expect(tutorialSeen(new SafeStorage(storage))).toBe(true);
+    storage.setItem(TUTORIAL_SEEN_KEY, 'yes');
+    expect(tutorialSeen(new SafeStorage(storage))).toBe(false);
+    expect(tutorialSeen(new SafeStorage(new MemoryStorage(true)))).toBe(false);
   });
 
-  it('takes numbers from the shared defaults and the shared cleaner', () => {
-    const setup = TUTORIAL_PAGES[2]?.html ?? '';
-    expect(setup).toContain(`${DEFAULT_CONFIG.turnSeconds} seconds per speaking turn`);
-    expect(setup).toContain(`messages up to ${DEFAULT_CONFIG.maxMessageChars} characters`);
-    expect(EXAMPLE_COUNT).toBe(Array.from(cleanMessage(EXAMPLE_MESSAGE, DEFAULT_CONFIG.maxMessageChars)).length);
-    expect(TUTORIAL_PAGES[8]?.html).toContain(`${EXAMPLE_COUNT}/${DEFAULT_CONFIG.maxMessageChars}`);
-    expect(TUTORIAL_PAGES.map((p) => p.html).join(' ')).toContain('Status vote');
-  });
-
-  it('the guide reset on the last page clears marks, including the off switch', () => {
-    const h = mountHud();
-    h.storage.setItem('aah.coach.day-accuse', '1');
-    h.storage.setItem(COACH_OFF_KEY, '1');
-    h.app.tutorial.open();
-    h.app.tutorial.go(15);
-    expect(h.$('#tut-coach-state').textContent).toBe('turned off.');
-    h.click('#tut-coach-reset');
-    expect(h.storage.getItem('aah.coach.day-accuse')).toBeNull();
-    expect(h.storage.getItem(COACH_OFF_KEY)).toBeNull();
-    expect(h.$('#tut-coach-state').textContent).toBe('reset. Every phase will be explained again next game.');
+  it('a first visit after approval opens the welcome dialog; a seen tutorial or a saved room does not', () => {
+    // With a look already picked; the look picker that comes first otherwise is tested in ui-theme.test.ts.
+    const picked = new MemoryStorage();
+    picked.setItem('aah.preferences', JSON.stringify({ uiTheme: 'lamplight' }));
+    const first = mountHud({ storage: picked });
+    first.app.approved('user_a');
+    expect((first.$('.practice-welcome') as HTMLDialogElement).open).toBe(true);
+    const seen = new MemoryStorage();
+    seen.setItem(TUTORIAL_SEEN_KEY, '11');
+    const again = mountHud({ storage: seen });
+    again.app.approved('user_a');
+    expect((again.$('.practice-welcome') as HTMLDialogElement).open).toBe(false);
+    const room = new MemoryStorage();
+    room.setItem('aah.membership', '{}');
+    const back = mountHud({ storage: room });
+    back.app.approved('user_a');
+    expect((back.$('.practice-welcome') as HTMLDialogElement).open).toBe(false);
   });
 });
 
-describe('Watch a round', () => {
-  it('derives duration and the phase strip from the beat data and includes the status vote', () => {
-    expect(totalDurationMs()).toBe(REPLAY_BEATS.reduce((s, b) => s + b.ms, 0));
-    expect(totalDurationMs()).toBeGreaterThan(100_000);
-    expect(totalDurationMs()).toBeLessThan(140_000);
-    expect(durationText()).toBe(`${Math.floor(totalDurationMs() / 60_000)} min ${String(Math.round(totalDurationMs() / 1000) % 60).padStart(2, '0')} s`);
-    for (const phase of REPLAY_PHASES) expect(REPLAY_BEATS.some((b) => b.phase === phase)).toBe(true);
-    expect(REPLAY_BEATS).toHaveLength(17);
-  });
+describe('practice tutorial interface', () => {
+  it('shows the invitation without creating a table or redirecting input, and opening it twice is harmless', () => {
+    stubFrames();
+    const t = bareTutorial(new MemoryStorage(), true);
+    t.tutorial.open();
+    t.tutorial.open();
+    expect((t.$('.practice-welcome') as HTMLDialogElement).open).toBe(true);
+    expect(t.$('#tutorial').dataset.mode).toBe('invitation');
+    expect(t.$('.practice-welcome-live').hidden).toBe(false);
+    expect(t.$('.practice-card').hidden).toBe(true);
+    expect(t.tutorial.isOpen).toBe(false);
+    t.tutorial.act({ t: 'gesture', kind: 'thumbs_up' });
+    t.tutorial.findSelf();
+    expect(t.calls).toEqual({ start: 0, states: 0, close: 0, gestures: [], narration: [] });
+    expect(document.querySelectorAll('.practice-welcome')).toHaveLength(1);
 
-  it('tallies follow the real thresholds: a 3-of-5 status vote passes, 3 of 4 accusers is a trial, 2 of 4 is not', () => {
-    expect(majorityOf(5)).toBe(3);
-    expect(accusationThreshold(5)).toBe(3);
-    const accuse = REPLAY_BEATS.find((b) => b.phase === 'Accuse');
-    expect(accuse?.caption).toContain('3 of the other 4 accuse Birch; 2 of 4 accuse Cedar. 3 are needed, so only Birch stands trial.');
-    const status = REPLAY_BEATS.find((b) => b.phase === 'Status vote');
-    expect(status?.caption).toContain('3 Hunters and 2 Infiltrators');
-    const composer = REPLAY_BEATS[11];
-    expect(composer?.panel).toContain(`${Array.from(cleanMessage(REPLAY_MESSAGES.draft, DEFAULT_CONFIG.maxMessageChars)).length}/`);
-  });
-
-  it('the player view never shows a role; private facts appear only in labelled cutaways and the game-over beat', () => {
-    const roleWords = ['Examiner', 'Guardian', 'Mastermind', 'Infiltrator', 'Hunter'];
-    for (const beat of REPLAY_BEATS) {
-      if (beat.view !== 'player') expect(beat.viewLabel ?? '').not.toBe('');
-      if (beat.view === 'player') {
-        // The replica panels are public UI state: team totals may appear, no seat's role does.
-        for (const word of roleWords) expect(beat.panel).not.toMatch(new RegExp(`\\b${word}\\b`));
-        for (const seat of REPLAY_SEATS) expect(beat.caption).not.toMatch(new RegExp(`${seat} is (the|an?) `));
-      }
-    }
-    expect(REPLAY_BEATS.at(-1)?.view).toBe('gameover');
+    // Through the App: a live table keeps receiving this player's actions while the dialog shows.
     const h = mountHud();
-    h.app.mechanics.open();
-    for (let i = 0; i < REPLAY_BEATS.length - 1; i += 1) {
-      const tags = [...h.$('#mechanics').querySelectorAll('.tag')].map((t) => t.textContent ?? '');
-      for (const tag of tags) for (const word of ['Examiner', 'Guardian', 'Infiltrator', 'Hunter']) expect(tag).not.toContain(word);
-      h.key('ArrowRight', {}, h.$('.mech-next'));
-    }
-    const final = [...h.$('#mechanics').querySelectorAll('.tag')].map((t) => t.textContent ?? '');
-    expect(final.some((t) => t.includes('Examiner'))).toBe(true);
-    expect(final).toHaveLength(REPLAY_SEATS.length);
+    inGame(h, aiTable('day_discussion', { turn: turnFor(2), upcomingSpeakers: [1] }));
+    h.click('#help');
+    expect((h.$('.practice-welcome') as HTMLDialogElement).open).toBe(true);
+    expect(h.$('#room').textContent).toBe('QMTR');
+    h.click('#action [data-g="thumbs_up"]');
+    expect(h.net.last('gesture')).toEqual({ t: 'gesture', kind: 'thumbs_up' });
   });
 
-  it('captures its keys, autoplays to the end, and closing returns to the same tutorial page', async () => {
+  it('starts the table only after Start guided practice, and starting twice is harmless', () => {
+    const frames = stubFrames();
+    const t = bareTutorial();
+    t.tutorial.open();
+    expect(t.calls.start).toBe(0);
+    t.$('[data-practice-start]').click();
+    t.$('[data-practice-start]').click();
+    t.tutorial.open();
+    expect(t.calls.start).toBe(1);
+    expect(t.calls.states).toBe(1);
+    expect(t.tutorial.isOpen).toBe(true);
+    expect((t.$('.practice-welcome') as HTMLDialogElement).open).toBe(false);
+    expect(t.$('#tutorial').dataset.mode).toBe('practice');
+    expect(t.$('#tutorial').dataset.step).toBe('briefing');
+    expect(t.$('.practice-card').hidden).toBe(false);
+    expect(t.$('#practice-title').textContent).toBe('Before we begin');
+    expect(t.$('.practice-counter').textContent).toBe('1 / 22');
+    expect(t.$('.practice-progress').getAttribute('style')).toContain('grid-template-columns:4fr 5fr 7fr 5fr');
+    expect(t.$('.practice-task').hidden).toBe(true);
+    expect((t.$('[data-practice-next]') as HTMLButtonElement).disabled).toBe(false);
+    expect(t.$('[data-practice-next]').textContent).toBe('Let’s begin');
+    t.$('[data-practice-next]').click();
+    expect(t.$('#tutorial').dataset.step).toBe('environment');
+    expect(t.$('#practice-title').textContent).toBe('First, find yourself');
+    expect(t.$('.practice-counter').textContent).toBe('2 / 22');
+    expect(t.$('.practice-task-label').textContent).toBe('Try it');
+    expect((t.$('[data-practice-next]') as HTMLButtonElement).disabled).toBe(true);
+    expect(t.$('[data-practice-next]').textContent).toBe('I found my character');
+    expect(t.$('[data-practice-voice]').hidden).toBe(true);
+    expect(frames.pending()).toBe(1);
+    t.tutorial.findSelf();
+    expect(t.$('.practice-task-label').textContent).toBe('Done');
+    expect(t.$('.practice-body').textContent).toContain('That is you: Cedar.');
+    expect((t.$('[data-practice-next]') as HTMLButtonElement).disabled).toBe(false);
+    t.$('[data-practice-close]').click();
+    expect(t.calls.close).toBe(1);
+    expect(frames.pending()).toBe(0);
+    expect(t.tutorial.isOpen).toBe(false);
+  });
+
+  it('Skip leaves the screen alone, marks the tutorial seen once and restores focus', () => {
+    const { storage, writes } = countingStorage();
+    const h = mountHud({ storage });
+    const help = h.$('#landing-help');
+    help.focus();
+    help.click();
+    expect(h.app.tutorial.isOpen).toBe(false);
+    h.click('[data-practice-decline]');
+    expect(h.app.currentScreen()).toBe('landing');
+    expect(h.$('#tutorial').hidden).toBe(true);
+    expect(h.doc.activeElement).toBe(help);
+    expect(storage.getItem(TUTORIAL_SEEN_KEY)).toBe('11');
+    help.click();
+    h.key('Escape', {}, h.$('[data-practice-start]'));
+    h.$('.practice-welcome').dispatchEvent(new Event('cancel', { cancelable: true }));
+    expect(h.$('#tutorial').hidden).toBe(true);
+    expect(writes()).toBe(1);
+  });
+
+  it('close(false) marks nothing', () => {
+    stubFrames();
+    const t = bareTutorial();
+    t.tutorial.open();
+    t.tutorial.close(false);
+    t.tutorial.open();
+    t.$('[data-practice-start]').click();
+    t.tutorial.close(false);
+    expect(t.storage.getItem(TUTORIAL_SEEN_KEY)).toBeNull();
+    expect(t.calls.close).toBe(1);
+  });
+
+  it('plays the whole practice game on the real game screen without sending anything', () => {
+    const frames = stubFrames();
     const h = mountHud();
-    h.app.tutorial.open();
-    h.app.tutorial.go(15);
-    h.click('#tut-watch');
-    expect(h.app.mechanics.isOpen()).toBe(true);
-    h.key('ArrowRight', {}, h.$('.mech-next'));
-    expect(h.app.mechanics.beatIndex()).toBe(1);
-    expect(h.app.tutorial.currentPage()).toBe(15);
-    h.key(' ', {}, h.$('.mech-next'));
-    expect(h.app.mechanics.isPlaying()).toBe(false);
-    h.key(' ', {}, h.$('.mech-next'));
-    await h.advance(totalDurationMs());
-    expect(h.app.mechanics.beatIndex()).toBe(REPLAY_BEATS.length - 1);
-    expect(h.app.mechanics.isPlaying()).toBe(false);
-    h.key('Escape', {}, h.$('.mech-next'));
-    expect(h.app.mechanics.isOpen()).toBe(false);
-    expect(h.app.tutorial.isOpen()).toBe(true);
-    expect(h.app.tutorial.currentPage()).toBe(15);
+    h.click('#landing-help');
+    h.click('[data-practice-start]');
+    expect(h.app.currentScreen()).toBe('game');
+    expect(h.$('#game').classList.contains('practice-mode')).toBe(true);
+    expect(h.$('#room').textContent).toBe('PRACTICE');
+    expect(h.$('#identity').hidden).toBe(true);
+    expect(h.$('#role-card').textContent).toContain('Cedar');
+    playBasics(h, frames);
+    expect(h.storage.getItem(TUTORIAL_SEEN_KEY)).toBe('11');
+    expect(h.$('[data-practice-next]').hidden).toBe(true);
+    expect([...h.doc.querySelectorAll('[data-lesson]')].map((b) => b.textContent)).toEqual([
+      expect.stringContaining('Guardian'),
+      expect.stringContaining('Infiltrator Mastermind'),
+    ]);
+
+    h.click('[data-lesson="guardian"]');
+    expect(h.$('.practice-counter').textContent).toBe('Optional lesson');
+    h.click('#action button[data-aim="3"]');
+    h.click('#action button[data-order]');
+    next(h);
+    expect(stepOf(h)).toBe('guardian_run');
+    expect([...h.$('#action').querySelectorAll('button')].every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+    runTurn(frames);
+    expect(stepOf(h)).toBe('guardian_result');
+    expect(h.$('#narration').textContent).toBe('Lights on. Nobody was erased: the Guardian protected Dune.');
+    next(h);
+
+    h.click('[data-lesson="infiltrator"]');
+    h.click('#action button[data-aim="5"]');
+    h.click('#action button[data-order]');
+    next(h);
+    runTurn(frames);
+    expect(h.$('#narration').textContent).toBe('Lights on. Fern was erased. Their role stays hidden.');
+    next(h);
+    expect(h.$('[data-lesson="guardian"] .practice-choice-note').textContent).toBe('✓ Practised · try again');
+    // Started from the main menu, so the ending opens a real game.
+    expect(h.$('.practice-launch-title').textContent).toBe('Ready for a real game?');
+    expect(h.$('[data-launch="create"]').classList.contains('primary')).toBe(true);
+    expect(h.$('[data-finish]').classList.contains('quiet')).toBe(true);
+    h.click('[data-launch="create"]');
+    expect(h.app.tutorial.isOpen).toBe(false);
+    expect(h.app.currentScreen()).toBe('landing');
+    expect(h.$('#game').classList.contains('practice-mode')).toBe(false);
+    expect((h.$('#entry-dialog') as HTMLDialogElement).open).toBe(true);
+    expect(h.$('#create').hidden).toBe(false);
+    expect(h.doc.activeElement?.id).toBe('name');
+    expect(h.net.sent).toEqual([]);
+  });
+
+  it('keeps a live table running behind practice and returns to its latest state', () => {
+    stubFrames();
+    const h = mountHud();
+    const table = aiTable('day_discussion', { turn: turnFor(2), upcomingSpeakers: [1] });
+    inGame(h, table);
+    startPractice(h);
+    expect(h.$('.practice-live').hidden).toBe(false);
+    expect(h.$('#room').textContent).toBe('PRACTICE');
+    const later = aiTable('day_accuse');
+    h.state(later, humanAt(later, 1), HUD_START_MS);
+    h.receive({ t: 'narration', text: 'The discussion is over.', kind: 'phase' });
+    expect(h.$('#room').textContent).toBe('PRACTICE');
+    passBriefing(h);
+    h.click('#role-card .find-me');
+    next(h);
+    next(h);
+    expect(h.net.sent).toEqual([]);
+    h.click('[data-practice-close]');
+    expect(h.app.currentScreen()).toBe('game');
+    expect(h.$('#room').textContent).toBe('QMTR');
+    expect(h.app.snapshot().pub?.phase).toBe('day_accuse');
+    expect(h.$('#narration').textContent).toBe('The discussion is over.');
+    expect(h.$('#narration').hidden).toBe(false);
+  });
+});
+
+describe('practice progress, resume and chapter jumps', () => {
+  const save = (storage: MemoryStorage, value: unknown): void => storage.setItem(TUTORIAL_PROGRESS_KEY, JSON.stringify(value));
+
+  it('reads saved progress defensively', () => {
+    const storage = new MemoryStorage();
+    const safe = new SafeStorage(storage);
+    expect(readTutorialProgress(safe)).toBeNull();
+    storage.setItem(TUTORIAL_PROGRESS_KEY, '{not json');
+    expect(readTutorialProgress(safe)).toBeNull();
+    save(storage, { step: 'guardian', completed: [] });
+    expect(readTutorialProgress(safe)).toBeNull();
+    save(storage, { step: 'vote', completed: ['infiltrator', 'bogus', 3, 'guardian'] });
+    expect(readTutorialProgress(safe)).toEqual({ step: 'vote', completed: ['guardian', 'infiltrator'] });
+    save(storage, { step: 'vote' });
+    expect(readTutorialProgress(safe)).toEqual({ step: 'vote', completed: [] });
+    expect(readTutorialProgress(new SafeStorage(new MemoryStorage(true)))).toBeNull();
+  });
+
+  it('resumes at the start of the saved chapter, never before speaker or at the lessons card', () => {
+    expect(resumePoint(null)).toBeNull();
+    expect(resumePoint({ step: 'environment', completed: [] })).toBeNull();
+    expect(resumePoint({ step: 'speaker', completed: [] })).toEqual({ step: 'briefing', chapter: 'The room' });
+    expect(resumePoint({ step: 'message_result', completed: [] })).toEqual({ step: 'thumbs_up', chapter: 'React and speak' });
+    expect(resumePoint({ step: 'defence', completed: [] })).toEqual({ step: 'accuse', chapter: 'The trial' });
+    expect(resumePoint({ step: 'outcomes', completed: [] })).toEqual({ step: 'vote', chapter: 'The verdict' });
+    expect(resumePoint({ step: 'lessons', completed: [] })).toBeNull();
+    expect(JUMPS.map((j) => j.step)).toEqual(['briefing', 'thumbs_up', 'accuse', 'vote', 'lessons']);
+  });
+
+  it('a first visit offers only Start guided practice and Skip for now', () => {
+    stubFrames();
+    const t = bareTutorial();
+    t.tutorial.open();
+    expect(t.$('[data-practice-start]').textContent).toBe('Start guided practice');
+    expect(t.$('[data-practice-restart]').hidden).toBe(true);
+    expect(t.$('.practice-jump').hidden).toBe(true);
+    expect(t.$('.practice-expectation').textContent).toBe('About 8 minutes. Leave whenever you like; next time you can pick up where you left off.');
+  });
+
+  it('Continue resumes the saved chapter; Start from the beginning starts at card 1 and keeps progress', () => {
+    stubFrames();
+    const storage = new MemoryStorage();
+    save(storage, { step: 'defence', completed: ['guardian'] });
+    const t = bareTutorial(storage);
+    t.tutorial.open();
+    expect(t.$('[data-practice-start]').textContent).toBe('Continue: The trial');
+    expect(t.$('[data-practice-restart]').hidden).toBe(false);
+    const actions = [...t.$('.practice-welcome-actions').querySelectorAll('button')].map((b) => b.textContent);
+    expect(actions).toEqual(['Continue: The trial', 'Start from the beginning', 'Skip for now']);
+    expect(t.$('.practice-jump').hidden).toBe(false);
+    expect([...t.$('.practice-jump').querySelectorAll('button[data-jump]')].map((b) => b.textContent)).toEqual([
+      'The room',
+      'React and speak',
+      'The trial',
+      'The verdict',
+      'Blackout roles',
+    ]);
+    t.$('[data-practice-start]').click();
+    expect(t.$('#tutorial').dataset.step).toBe('accuse');
+    expect(t.$('.practice-counter').textContent).toBe('10 / 22');
+    t.tutorial.close(false);
+
+    t.tutorial.open();
+    t.$('[data-practice-restart]').click();
+    expect(t.$('#tutorial').dataset.step).toBe('briefing');
+    t.$('[data-practice-next]').click();
+    expect(t.$('#tutorial').dataset.step).toBe('environment');
+    expect(readTutorialProgress(new SafeStorage(storage))).toEqual({ step: 'defence', completed: ['guardian'] });
+  });
+
+  it('a chapter chip starts at its step with the finished lessons restored, and progress is saved as you go', () => {
+    stubFrames();
+    const storage = new MemoryStorage();
+    save(storage, { step: 'environment', completed: ['infiltrator'] });
+    const t = bareTutorial(storage);
+    t.tutorial.open();
+    expect(t.$('[data-practice-start]').textContent).toBe('Start guided practice');
+    expect(t.$('[data-practice-restart]').hidden).toBe(true);
+    t.$('[data-jump="lessons"]').click();
+    expect(t.$('#tutorial').dataset.step).toBe('lessons');
+    expect(t.$('[data-lesson="infiltrator"] .practice-choice-note').textContent).toBe('✓ Practised · try again');
+    expect(t.$('[data-lesson="guardian"] .practice-choice-note').textContent).toBe('Choose a player and prevent an erase');
+    expect(readTutorialProgress(new SafeStorage(storage))).toEqual({ step: 'lessons', completed: ['infiltrator'] });
+    t.tutorial.close(false);
+
+    t.tutorial.open();
+    t.$('[data-jump="vote"]').click();
+    expect(t.$('#tutorial').dataset.step).toBe('vote');
+    // The furthest step stays the lessons card.
+    expect(readTutorialProgress(new SafeStorage(storage))?.step).toBe('lessons');
+  });
+});
+
+describe('HUD in practice mode', () => {
+  it('stops the live coach and restores auto-send', () => {
+    stubFrames();
+    const h = mountHud();
+    const table = aiTable('day_discussion', { turn: turnFor(2), upcomingSpeakers: [1] });
+    inGame(h, table);
+    expect(h.$('#coach').hidden).toBe(false);
+    h.click('#auto-send');
+    expect(h.app.prefs.get().autoSend).toBe(true);
+    startPractice(h);
+    expect(h.$('#coach').hidden).toBe(true);
+    const box = h.$('#auto-send') as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    box.click();
+    expect(box.checked).toBe(true);
+    expect(h.app.prefs.get().autoSend).toBe(true);
+    box.click();
+    expect(h.app.prefs.get().autoSend).toBe(true);
+    h.click('[data-practice-close]');
+    expect((h.$('#auto-send') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('shows the status-report block only outside practice', () => {
+    const table = aiTable('day_discussion');
+    const pub = projectPublicState(
+      { ...table, config: { ...table.config, statusReports: true }, latestStatusReport: { day: 1, hunters: 3, infiltrators: 1 } },
+      FIXTURE_CLOCK_MS,
+    );
+    const priv = projectPrivateState(table, humanAt(table, 1));
+    expect(roleCardHtml(pub, priv)).toContain('<h4>Status report</h4>');
+    expect(roleCardHtml(pub, priv, true)).not.toContain('Status report');
+  });
+
+  it('reads "Paused" on the clock, then "15s" once a bot turn runs', () => {
+    const frames = stubFrames();
+    const h = mountHud();
+    startPractice(h);
+    passBriefing(h);
+    h.click('#role-card .find-me');
+    next(h);
+    expect(h.$('#timer').textContent).toBe('Paused');
+    expect(h.$('#turn-clock').textContent).toBe('Paused');
+    expect(h.$('#timer').classList.contains('urgent')).toBe(false);
+    next(h);
+    expect(h.$('#timer').textContent).toBe('15s');
+    frames.step(16);
+    frames.step(5_000);
+    h.app.frame();
+    expect(h.$('#timer').textContent).toBe('10s');
+    expect(h.$('.practice-clock').textContent).toBe('Game running · 10s left');
+    // There is no pause button; Continue skips the rest of Ash's turn instead.
+    expect(h.maybe('[data-practice-pause]')).toBeNull();
+    expect(h.maybe('.practice-paused')).toBeNull();
+    expect(h.$('[data-practice-next]').hidden).toBe(false);
+    next(h);
+    expect(stepOf(h)).toBe('thumbs_up');
+    expect(h.$('#timer').textContent).toBe('Paused');
+    expect(h.$('.practice-clock').textContent).toBe('Game paused · continue when you’re ready');
+  });
+
+  it('practice narration has no timer, while live narration hides after 8000 ms', async () => {
+    const live = mountHud();
+    inGame(live, aiTable('lights_on', { dayNumber: 1 }));
+    live.receive({ t: 'narration', text: 'Lights on.', kind: 'lights_on' });
+    await live.advance(7_999);
+    expect(live.$('#narration').hidden).toBe(false);
+    await live.advance(1);
+    expect(live.$('#narration').hidden).toBe(true);
+
+    const frames = stubFrames();
+    const h = mountHud();
+    startPractice(h);
+    playBasics(h, frames);
+    h.click('[data-lesson="guardian"]');
+    h.click('#action button[data-aim="3"]');
+    h.click('#action button[data-order]');
+    next(h);
+    runTurn(frames);
+    expect(h.$('#narration').hidden).toBe(false);
+    await h.advance(60_000);
+    expect(h.$('#narration').hidden).toBe(false);
   });
 });

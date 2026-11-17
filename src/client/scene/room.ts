@@ -1,8 +1,8 @@
 // The bunker: the council chamber of a concrete shelter with a surveillance aesthetic (build/08
 // section 3). Bare concrete, electronics racks and tape machines on the side walls, a sealed steel door
 // on the back wall, lockers and fuel drums on the front wall, a fluorescent tube over a round steel
-// table. Everything is built from primitives; only three surfaces are photographs. The signs use the
-// Narrator's vocabulary (roomPanels.SIGNS). Props are decorative: doors create no way back in.
+// table. Everything is built from primitives; only three surfaces are photographs. The signs are the
+// reference game's (roomPanels.SIGNS). Props are decorative: doors create no way back in.
 
 import {
   AdditiveBlending,

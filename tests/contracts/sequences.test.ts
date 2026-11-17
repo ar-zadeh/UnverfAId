@@ -242,10 +242,10 @@ describe('CON-SEQ-01: start and a speaking turn, the content per recipient', () 
     }
   });
 
-  it('CON-SEQ-01: the reviewing states say reviewing true and show no submitted text', () => {
+  it('CON-SEQ-01: the reviewing states say reviewing true and keep the speaker\'s own sent text (G sentText)', () => {
     const reviewing = messagesTo(startAndSpeakingTurn, 'P2').filter((m) => m.t === 'state').at(-2);
     expect(reviewing?.t === 'state' && reviewing.pub.reviewing).toBe(true);
-    expect(reviewing?.t === 'state' && reviewing.priv.sentText).toBeNull();
+    expect(reviewing?.t === 'state' && reviewing.priv.sentText).toBe('Maybe the lights were the lie');
   });
 });
 

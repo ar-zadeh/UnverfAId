@@ -134,6 +134,7 @@ export interface BuildTableOptions {
   enableExaminer?: boolean;
   icebreaker?: boolean;
   challenges?: boolean;
+  statusReports?: boolean;
   /** Day number override. Default: 0 before the first day, otherwise 1. */
   dayNumber?: number;
   /** Exact role per seat, in seat order. Counts must match the rules or the builder throws. */
@@ -296,6 +297,7 @@ export function buildTable(options: BuildTableOptions): TableSnapshot {
     enableExaminer: options.enableExaminer ?? DEFAULT_CONFIG.enableExaminer,
     icebreaker: options.icebreaker ?? DEFAULT_CONFIG.icebreaker,
     challenges: options.challenges ?? DEFAULT_CONFIG.challenges,
+    statusReports: options.statusReports ?? DEFAULT_CONFIG.statusReports,
     aiModels: [],
   };
   assertConfigFits(config);
@@ -375,7 +377,7 @@ export function buildTable(options: BuildTableOptions): TableSnapshot {
           speakerSeat: speaker,
           endsAt: FIXTURE_CLOCK_MS + config.turnSeconds * 1000,
           open: !reviewing,
-          pendingText: rng() < 0.5 ? null : randomPick(rng, TURN_PHRASES),
+          ...mirroredText(rng() < 0.5 ? null : randomPick(rng, TURN_PHRASES)),
         };
   const upcomingSpeakers =
     speaker === null
@@ -764,6 +766,7 @@ export function withPendingText(snapshot: TableSnapshot, text: string | null): T
   const next = clone(snapshot);
   if (next.turn) {
     next.turn.pendingText = text;
+    next.turn.sentText = text;
   }
   return next;
 }
@@ -903,3 +906,8 @@ export const arbTableOptions: fc.Arbitrary<BuildTableOptions> = fc
 
 /** Arbitrary table snapshots: both modes, 4 to 16 seats, all 11 phases, random hidden data. */
 export const arbTableSnapshot: fc.Arbitrary<TableSnapshot> = arbTableOptions.map((o) => buildTable(o));
+
+/** A generated turn text: queued for screening and sent by the speaker (G `sentText` follows explicit sends). */
+function mirroredText(text: string | null): { pendingText: string | null; sentText: string | null } {
+  return { pendingText: text, sentText: text };
+}
