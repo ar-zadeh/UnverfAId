@@ -67,7 +67,7 @@ describe('system prompt, AI in disguise, AI Infiltrator (05 section 8.2)', () =>
     // A table that turned them on is told how they work.
     const withReports = buildSystemPrompt(identity, gameConfig({ turnSeconds: 30, maxMessageChars: 240, statusReports: true }), tableInfo());
     expect(withReports).toContain(
-      "- Eliminated players' roles stay hidden until the game ends. At the beginning of each morning while reports remain, everyone still alive may raise a hand to request a status report. MORE THAN HALF of all living players must raise a hand. The table has only TWO reports for the whole game: a successful vote spends one and reveals the remaining Hunter and Infiltrator counts",
+      "- Eliminated players' roles stay hidden until the game ends. From Day 2, at the beginning of each morning while reports remain, everyone still alive may raise a hand to request a status report. MORE THAN HALF of all living players must raise a hand. The table has only TWO reports for the whole game: a successful vote spends one and reveals the remaining Hunter and Infiltrator counts",
     );
   });
 

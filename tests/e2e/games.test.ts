@@ -143,10 +143,13 @@ describe.skipIf(!E2E_ENABLED)('browser games against the real server', () => {
     const audit = auditAll(session.players);
     expect(audit.gameOvers).toBe(3);
     expect(audit.states).toBeGreaterThan(100);
-    // This table turned status reports on in the lobby, so the vote ran; every hand was raised and one of the two reports was spent.
-    // Bee's seat was at the table from the start; the host's current tab only joined after the disconnect, and a game
-    // decided on Day 1 holds its only status vote before that.
-    expect([...beeSeat.bot.phases].some((phase) => /status report/.test(phase)), `Bee phases: ${[...beeSeat.bot.phases].join(' | ')}`).toBe(true);
+    // This table turned status reports on in the lobby, but Day 1 never holds the vote: the first one is the Day 2 morning.
+    // Bee's seat was at the table from the start, so Bee saw every morning this game had.
+    const beePhases = [...beeSeat.bot.phases];
+    expect(beePhases.some((phase) => /^Day 1\b.*status report/.test(phase)), `Bee phases: ${beePhases.join(' | ')}`).toBe(false);
+    if (beePhases.some((phase) => /^Day [2-9]/.test(phase))) {
+      expect(beePhases.some((phase) => /status report/.test(phase)), `Bee phases: ${beePhases.join(' | ')}`).toBe(true);
+    }
     for (const player of [host, beeSeat, cy]) expect(player.page.pageErrors).toEqual([]);
   }, 1_200_000);
 });

@@ -2,10 +2,8 @@
 // ENG-SVC-03, and ENG-AI-02. Offline: a fake clock, a recording host, scripted Brains, and a constant
 // random source that the test sets. No Math.random, no Date.now, no real timers.
 //
-// The fixed pause is scaled, the reaction window is not. These tests turn status reports on (off by default), so
-// discussion opens at 34,000 ms after the start at pauseScale 1 (intro 10,000 + Day 1 status window 15,000 + result
-// hold 9,000). At pauseScale 0.1 it opens
-// at 16,900 ms (1,000 + 15,000 + 900). Turns are 10 s, so a turn holds two full 4,000 ms windows and one
+// The fixed pause is scaled, the reaction window is not. Day 1 never holds a status vote (build/03 section 5), so
+// discussion opens when the intro ends: 10,000 ms after the start at pauseScale 1, and 1,000 ms at pauseScale 0.1. Turns are 10 s, so a turn holds two full 4,000 ms windows and one
 // partial window of 2,000 ms.
 //
 // The harness builds its own Game rather than using createGame, because the 0.5 gate of ENG-REACT-04 needs
@@ -29,17 +27,17 @@ import { createFakeClock, settle, type FakeClock } from '../helpers/fake-clock.j
 import { createRecordingHost, type RecordingHost } from '../helpers/recording-host.js';
 import { createScriptedBrain, type ScriptedBrainHandle } from '../helpers/scripted-brain.js';
 import { createDelayHandle, createScriptedModerator } from '../helpers/scripted-moderator.js';
-import { aiSeatsOf, codenameOf, humanIdOf, humanSeatsOf, killSeats } from '../helpers/engine-fixtures.js';
+import { aiSeatsOf, codenameOf, holdUntilDayTwo, humanIdOf, humanSeatsOf, killSeats } from '../helpers/engine-fixtures.js';
 import { createGame, DEFAULT_START_MS } from '../helpers/game-driver.js';
 
 /** Window width of ENG-REACT-02. Never scaled. */
 const WINDOW_MS = 4_000;
 /** The turn length of `turnSeconds` 10 in every test here. */
 const TURN_MS = 10_000;
-/** Discussion opens at this offset from the start when pauseScale is 1. */
-const DISCUSSION_AT = 34_000;
-/** Discussion opens at this offset from the start when pauseScale is 0.1 (1,000 + 15,000 + 900). */
-const DISCUSSION_AT_SCALE_01 = 16_900;
+/** Discussion opens at this offset from the start when pauseScale is 1: the end of the intro. */
+const DISCUSSION_AT = 10_000;
+/** Discussion opens at this offset from the start when pauseScale is 0.1: the scaled intro. */
+const DISCUSSION_AT_SCALE_01 = 1_000;
 
 type Kind = 'thumbs_up' | 'thumbs_down';
 type Answer = { kind: Kind } | null;
@@ -116,7 +114,7 @@ function buildHarness(options: HarnessOptions = {}): Harness {
     brain: brainFactory,
     moderator: options.moderator,
     pauseScale: options.pauseScale,
-    config: { statusReports: true, icebreaker: false, turnSeconds: 10, discussionRounds: 2, ...options.config },
+    config: { icebreaker: false, turnSeconds: 10, discussionRounds: 2, ...options.config },
   });
   return {
     game: driver.game,
@@ -358,10 +356,14 @@ describe('ENG-REACT-01: no gesture outside an open Segment', () => {
     expect(gesturesTo(h)).toEqual([expectedGesture(other, 'thumbs_up', opened + 12_000)]);
   });
 
-  it('ENG-REACT-01: no gesture is accepted during the Day 1 status window or in blackout', async () => {
-    const day = buildHarness();
+  it('ENG-REACT-01: no gesture is accepted during the status window or in blackout', async () => {
+    // The first status window is the Day 2 morning. Day 1 and its blackout are 1,000 ms holds, so the window opens at
+    // 15,000 ms and closes at 30,000 ms.
+    const day = buildHarness({ config: { statusReports: true } });
+    holdUntilDayTwo(day);
     await reach(day, 20_000);
     expect(day.game.phase).toBe('day_status_vote');
+    expect(day.game.snapshot().dayNumber).toBe(2);
     gesture(day, humanSeatsOf(day.game)[0] ?? 0, 'thumbs_up');
     expect(await observeUntil(day, DEFAULT_START_MS + 40_000)).toEqual([]);
     expect(gesturesTo(day)).toEqual([]);

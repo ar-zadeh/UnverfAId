@@ -49,7 +49,7 @@ const LOBBY_RULES = [
   "Challenges: right after someone's message appears, you can raise your hand to answer it out of turn. The hands go up together, then the player who spoke gives the floor to one of them or keeps it, and the one chosen gets a short turn of their own. You get one challenge a day, and the next speaker cannot challenge since their turn is coming anyway. There are no challenges in the ice breaker or the trial.",
   'There is no chat history. Remember who said what; the characters are there to help you.',
   'After the discussion everyone marks every player they suspect. Anyone marked by more than half of the others stands trial, defends themselves in one turn, and then the table votes among the accused. You cannot vote for yourself. Most votes is out; a tie spares everyone.',
-  `React with a thumbs up or thumbs down to what people say. Eliminated roles stay hidden until game over. If the host turns on status reports, each morning you can raise your hand to request one: a majority must agree, and the table gets only ${numberWord(STATUS_REPORT_LIMIT)} reports per game. The Hunters win by voting out every Infiltrator; the Infiltrators win once they equal or outnumber the Hunters. Asking whether someone is human or AI, or setting tests to expose them, is struck by the Narrator.`,
+  `React with a thumbs up or thumbs down to what people say. Eliminated roles stay hidden until game over. If the host turns on status reports, every morning from Day 2 you can raise your hand to request one: a majority must agree, and the table gets only ${numberWord(STATUS_REPORT_LIMIT)} reports per game. The Hunters win by voting out every Infiltrator; the Infiltrators win once they equal or outnumber the Hunters. Asking whether someone is human or AI, or setting tests to expose them, is struck by the Narrator.`,
 ];
 
 function option(id: string, number: string, title: string, subtitle: string): string {
@@ -183,7 +183,7 @@ const LOBBY_HTML =
   checkField(
     'statusReports',
     'Status reports',
-    `Each morning the table can vote by show of hands to hear how many Hunters and Infiltrators remain; a majority must agree, and the table gets only ${numberWord(STATUS_REPORT_LIMIT)} reports per game`,
+    `From Day 2, each morning the table can vote by show of hands to hear how many Hunters and Infiltrators remain; a majority must agree, and the table gets only ${numberWord(STATUS_REPORT_LIMIT)} reports per game`,
   ) +
   checkField('icebreaker', 'Ice breaker question', 'Day 1 opens with one question from the Narrator that everyone answers in turn') +
   checkField(

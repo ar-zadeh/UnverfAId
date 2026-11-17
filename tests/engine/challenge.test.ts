@@ -7,8 +7,8 @@
 // No Math.random and no Date.now.
 //
 // Timeline at pauseScale 1 with icebreaker off, `turnSeconds` 10 and `challengeSeconds` 10, and status reports on (they are
-// off by default, but every time below includes the morning vote). The intro (10 s), the status window (15 s) and its
-// result hold (9 s) put the first discussion turn at DISCUSSION_AT = 34,000 ms.
+// off by default). Day 1 never holds the status vote (build/03 section 5), so the first discussion turn opens when the
+// 10 s intro ends, at DISCUSSION_AT = 10,000 ms.
 // A message sent 1 s into a turn is revealed at the turn's end, and that reveal starts the challenge call. The
 // call is CHALLENGE_CALL_SECONDS (6 s), the grant is CHALLENGE_GRANT_SECONDS (6 s), and a challenge answer lasts
 // `challengeSeconds`. Day 1 orders speakers by ascending seat, so the first holder is the lowest living seat, the
@@ -33,7 +33,7 @@ import { codenameOf, humanSeatsOf, killSeats, narrationsOf, noticesOf, seatAt } 
 /** One regular discussion turn (turnSeconds 10). */
 const TURN_MS = 10_000;
 /** The first discussion turn opens at this offset from the start. */
-const DISCUSSION_AT = 34_000;
+const DISCUSSION_AT = 10_000;
 /** CHALLENGE_CALL_SECONDS and CHALLENGE_GRANT_SECONDS, in milliseconds. */
 const CALL_MS = 6_000;
 const GRANT_MS = 6_000;
@@ -223,17 +223,17 @@ describe('ENG-CHAL-01: a challenge follows a revealed discussion message only', 
     const order = await openDiscussion(driver);
     const holder = seatAt(order, 0);
     say(driver, holder, 'Hello there');
-    await at(driver, 44_000);
+    await at(driver, 20_000);
 
     expect(driver.game.snapshot().lastReveal?.text).toBe('Hello there');
     expect(driver.game.snapshot().challenge).toMatchObject({ stage: 'call', holderSeat: holder });
-    expect(publicNow(driver).phaseEndsAt).toBe(DEFAULT_START_MS + 44_000 + CALL_MS);
+    expect(publicNow(driver).phaseEndsAt).toBe(DEFAULT_START_MS + 20_000 + CALL_MS);
   });
 
   it('ENG-CHAL-01: a silent message opens no call, and the next turn opens at the reveal', async () => {
     const driver = build({ seed: 41, kill: (d) => [...d.aiSeats] });
     const order = await openDiscussion(driver);
-    await at(driver, 44_000);
+    await at(driver, 20_000);
 
     expect(driver.game.snapshot().lastReveal?.passed).toBe(true);
     expect(driver.game.snapshot().challenge).toBeNull();
@@ -245,7 +245,7 @@ describe('ENG-CHAL-01: a challenge follows a revealed discussion message only', 
     const driver = build({ seed: 41, kill: (d) => [...d.aiSeats], moderator });
     const order = await openDiscussion(driver);
     say(driver, seatAt(order, 0), 'Hello there');
-    await at(driver, 44_000);
+    await at(driver, 20_000);
 
     expect(driver.game.snapshot().lastReveal?.blocked).toBe(true);
     expect(driver.game.snapshot().challenge).toBeNull();
@@ -256,7 +256,7 @@ describe('ENG-CHAL-01: a challenge follows a revealed discussion message only', 
     const driver = build({ seed: 41, kill: (d) => [...d.aiSeats], config: { challenges: false } });
     const order = await openDiscussion(driver);
     say(driver, seatAt(order, 0), 'Hello there');
-    await at(driver, 44_000);
+    await at(driver, 20_000);
 
     expect(driver.game.snapshot().lastReveal?.text).toBe('Hello there');
     expect(driver.game.snapshot().challenge).toBeNull();
@@ -268,7 +268,7 @@ describe('ENG-CHAL-01: a challenge follows a revealed discussion message only', 
     const driver = build({ seed: 41, kill: (d) => [...d.aiSeats, ...humanSeatsOf(d.game).slice(2)] });
     const order = await openDiscussion(driver);
     say(driver, seatAt(order, 0), 'Hello there');
-    await at(driver, 44_000);
+    await at(driver, 20_000);
 
     expect(driver.game.snapshot().challenge).toBeNull();
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(seatAt(order, 1));
@@ -285,15 +285,15 @@ describe('ENG-CHAL-02: eligibility excludes the holder, the next speaker, and th
     const order = await openDiscussion(driver);
     const [holder, next, third, fourth] = [0, 1, 2, 3].map((i) => seatAt(order, i));
     say(driver, holder, 'Hello there');
-    await at(driver, 44_000);
+    await at(driver, 20_000);
 
     raise(driver, holder);
     raise(driver, next);
     raise(driver, third);
     raise(driver, fourth);
-    await at(driver, 49_000);
+    await at(driver, 25_000);
     expect(driver.game.snapshot().challenge?.raisedSeats).toEqual([third, fourth]);
-    await at(driver, 50_000);
+    await at(driver, 26_000);
     expect(publicNow(driver).challenge?.hands).toEqual([third, fourth]);
   });
 
@@ -304,11 +304,11 @@ describe('ENG-CHAL-02: eligibility excludes the holder, the next speaker, and th
     const dead = humanSeatsOf(driver.game)[3];
     if (dead === undefined) throw new Error('the fourth human seat is needed');
     say(driver, holder, 'Hello there');
-    await at(driver, 44_000);
+    await at(driver, 20_000);
 
     raise(driver, dead);
     raise(driver, third);
-    await at(driver, 49_000);
+    await at(driver, 25_000);
     expect(driver.game.snapshot().challenge?.raisedSeats).toEqual([third]);
   });
 
@@ -343,7 +343,7 @@ describe('ENG-CHAL-03: early hands are private and carried into the call', () =>
     const order = await openDiscussion(driver);
     const [holder, next, third, fourth] = [0, 1, 2, 3].map((i) => seatAt(order, i));
     say(driver, holder, 'Hello there');
-    await at(driver, 36_000);
+    await at(driver, 12_000);
 
     const before = stateCounts(driver);
     raise(driver, fourth);
@@ -364,11 +364,11 @@ describe('ENG-CHAL-03: early hands are private and carried into the call', () =>
     const order = await openDiscussion(driver);
     const [holder, , third, fourth] = [0, 1, 2, 3].map((i) => seatAt(order, i));
     say(driver, holder, 'Hello there');
-    await at(driver, 36_000);
+    await at(driver, 12_000);
     raise(driver, fourth);
     raise(driver, third);
     raise(driver, third, false);
-    await at(driver, 44_000);
+    await at(driver, 20_000);
 
     expect(driver.game.snapshot().challenge?.raisedSeats).toEqual([fourth]);
     expect(driver.game.snapshot().earlyChallengeHands).toEqual([]);
@@ -382,10 +382,10 @@ describe('ENG-CHAL-03: early hands are private and carried into the call', () =>
     const order = await openDiscussion(driver);
     const [holder, next, , fourth] = [0, 1, 2, 3].map((i) => seatAt(order, i));
     say(driver, holder, 'Hello there');
-    await at(driver, 36_000);
+    await at(driver, 12_000);
     raise(driver, fourth);
     // The hand is carried into the call. The holder keeps the floor, so the next turn opens at the grant end.
-    await at(driver, 56_000);
+    await at(driver, 32_000);
 
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(next);
     expect(driver.game.snapshot().earlyChallengeHands).toEqual([]);
@@ -403,12 +403,12 @@ describe('ENG-CHAL-04: the call lasts six seconds and ends silently with no hand
     const order = await openDiscussion(driver);
     const holder = seatAt(order, 0);
     say(driver, holder, 'Hello there');
-    await at(driver, 44_000);
-    expect(driver.game.snapshot().challenge).toMatchObject({ stage: 'call', endsAt: DEFAULT_START_MS + 50_000 });
+    await at(driver, 20_000);
+    expect(driver.game.snapshot().challenge).toMatchObject({ stage: 'call', endsAt: DEFAULT_START_MS + 26_000 });
 
-    await at(driver, 49_999);
+    await at(driver, 25_999);
     expect(driver.game.snapshot().challenge?.stage).toBe('call');
-    await at(driver, 50_000);
+    await at(driver, 26_000);
 
     expect(driver.game.snapshot().challenge).toBeNull();
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(seatAt(order, 1));
@@ -420,9 +420,9 @@ describe('ENG-CHAL-04: the call lasts six seconds and ends silently with no hand
     const driver = build({ seed: 45, kill: (d) => [...d.aiSeats] });
     const order = await openDiscussion(driver);
     say(driver, seatAt(order, 0), 'Hello there');
-    await at(driver, 44_000);
+    await at(driver, 20_000);
     raise(driver, seatAt(order, 2));
-    await at(driver, 50_000);
+    await at(driver, 26_000);
 
     expect(driver.game.snapshot().challenge).toMatchObject({ stage: 'grant', holderSeat: seatAt(order, 0) });
     expect(driver.game.snapshot().turn).toBeNull();
@@ -518,14 +518,14 @@ describe('ENG-CHAL-05: the grant publishes every raised hand together, in ascend
     const [holder, , third, fourth] = [0, 1, 2, 3].map((i) => seatAt(order, i));
     const holderId = driver.humanBySeat.get(holder) ?? '';
     say(driver, holder, 'Hello there');
-    await at(driver, 36_000);
+    await at(driver, 12_000);
     raise(driver, fourth);
-    await at(driver, 45_000);
+    await at(driver, 21_000);
     raise(driver, third);
-    await at(driver, 49_000);
+    await at(driver, 25_000);
     expect(handsShownDuringCall(driver.host.messagesTo(holderId, 'state'))).toBe(false);
 
-    await at(driver, 50_000);
+    await at(driver, 26_000);
     const grantStates = driver.host.messagesTo(holderId, 'state').filter((state) => state.pub.challenge?.stage === 'grant');
     expect(grantStates).toHaveLength(1);
     expect(grantStates[0]?.pub.challenge?.hands).toEqual([third, fourth]);
@@ -535,7 +535,7 @@ describe('ENG-CHAL-05: the grant publishes every raised hand together, in ascend
     const driver = build({ seed: 46, kill: (d) => [...d.aiSeats] });
     const order = await openDiscussion(driver);
     say(driver, seatAt(order, 0), 'Hello there');
-    await at(driver, 44_000);
+    await at(driver, 20_000);
     const real = publicNow(driver);
     if (real.challenge === null) throw new Error('the call should be open');
     const leaked: StateMessage = {
@@ -553,13 +553,13 @@ describe('ENG-CHAL-05 and ENG-CHAL-12: the holder choice stays private until the
     const order = await openDiscussion(driver);
     const [holder, next, third, fourth] = [0, 1, 2, 3].map((i) => seatAt(order, i));
     say(driver, holder, 'Hello there');
-    await at(driver, 44_000);
+    await at(driver, 20_000);
     raise(driver, third);
-    await at(driver, 50_000);
-    expect(publicNow(driver).phaseEndsAt).toBe(DEFAULT_START_MS + 50_000 + GRANT_MS);
+    await at(driver, 26_000);
+    expect(publicNow(driver).phaseEndsAt).toBe(DEFAULT_START_MS + 26_000 + GRANT_MS);
 
     grant(driver, holder, third);
-    await at(driver, 52_000);
+    await at(driver, 28_000);
     expect(privateOf(driver, holder).challengeChoice).toBe(third);
     for (const seat of [next, third, fourth]) {
       expect(privateOf(driver, seat).challengeChoice).toBeNull();
@@ -569,12 +569,12 @@ describe('ENG-CHAL-05 and ENG-CHAL-12: the holder choice stays private until the
       expect(choiceShown(driver.host.messagesTo(memberId, 'state'))).toBe(false);
     }
     // Still open: the answer has not started, and the choice has not been published.
-    await at(driver, 55_999);
+    await at(driver, 31_999);
     expect(driver.game.snapshot().turn).toBeNull();
     expect(driver.game.snapshot().challenge?.stage).toBe('grant');
 
     // The window closes at the grant end. Only then does the answer turn open for the picked hand.
-    await at(driver, 56_000);
+    await at(driver, 32_000);
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(third);
     expect(driver.game.snapshot().challenge?.stage).toBe('speaking');
   });
@@ -604,10 +604,10 @@ describe('ENG-CHAL-06 and ENG-CHAL-07: a human holder keeps the floor by default
     const order = await openDiscussion(driver);
     const [holder, next, third, fourth] = [0, 1, 2, 3].map((i) => seatAt(order, i));
     say(driver, holder, 'Hello there');
-    await at(driver, 36_000);
+    await at(driver, 12_000);
     raise(driver, fourth);
     raise(driver, third);
-    await at(driver, 56_000);
+    await at(driver, 32_000);
 
     const holderName = codenameOf(driver.game, holder);
     const thirdName = codenameOf(driver.game, third);
@@ -635,13 +635,13 @@ describe('ENG-CHAL-06 and ENG-CHAL-07: a human holder keeps the floor by default
     const order = await openDiscussion(driver);
     const [holder, next, third] = [0, 1, 2].map((i) => seatAt(order, i));
     say(driver, holder, 'Hello there');
-    await at(driver, 44_000);
+    await at(driver, 20_000);
     raise(driver, third);
-    await at(driver, 50_000);
+    await at(driver, 26_000);
     grant(driver, holder, next);
-    await at(driver, 52_000);
+    await at(driver, 28_000);
     expect(privateOf(driver, holder).challengeChoice).toBeNull();
-    await at(driver, 56_000);
+    await at(driver, 32_000);
 
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(next);
     expect(driver.game.snapshot().challengesUsed).toEqual([]);
@@ -652,11 +652,11 @@ describe('ENG-CHAL-06 and ENG-CHAL-07: a human holder keeps the floor by default
     const order = await openDiscussion(driver);
     const [holder, , third] = [0, 1, 2].map((i) => seatAt(order, i));
     say(driver, holder, 'Hello there');
-    await at(driver, 44_000);
+    await at(driver, 20_000);
     raise(driver, third);
-    await at(driver, 50_000);
+    await at(driver, 26_000);
     grant(driver, holder, third);
-    await at(driver, 56_000);
+    await at(driver, 32_000);
 
     expect(driver.game.snapshot().challengesUsed).toEqual([third]);
   });
@@ -666,16 +666,16 @@ describe('ENG-CHAL-06 and ENG-CHAL-07: a human holder keeps the floor by default
     const order = await openDiscussion(driver);
     const [holder, next, third] = [0, 1, 2].map((i) => seatAt(order, i));
     say(driver, holder, 'Hello there');
-    await at(driver, 44_000);
+    await at(driver, 20_000);
     raise(driver, third);
-    await at(driver, 50_000);
+    await at(driver, 26_000);
     grant(driver, holder, third);
-    await at(driver, 52_000);
+    await at(driver, 28_000);
     // `next` did not raise a hand, so this grant is invalid. It is ignored and does not replace the choice.
     grant(driver, holder, next);
-    await at(driver, 54_000);
+    await at(driver, 30_000);
     expect(privateOf(driver, holder).challengeChoice).toBe(third);
-    await at(driver, 56_000);
+    await at(driver, 32_000);
 
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(third);
     expect(driver.game.snapshot().challengesUsed).toEqual([third]);
@@ -686,17 +686,17 @@ describe('ENG-CHAL-06 and ENG-CHAL-07: a human holder keeps the floor by default
     const order = await openDiscussion(driver);
     const [holder, next, third] = [0, 1, 2].map((i) => seatAt(order, i));
     say(driver, holder, 'Hello there');
-    await at(driver, 44_000);
+    await at(driver, 20_000);
     raise(driver, third);
-    await at(driver, 50_000);
+    await at(driver, 26_000);
     grant(driver, holder, third);
-    await at(driver, 51_000);
+    await at(driver, 27_000);
     expect(privateOf(driver, holder).challengeChoice).toBe(third);
     // An explicit null is a valid choice, so it replaces the earlier valid choice. The wire shows it as 'keep'.
     grant(driver, holder, null);
-    await at(driver, 52_000);
+    await at(driver, 28_000);
     expect(privateOf(driver, holder).challengeChoice).toBe('keep');
-    await at(driver, 56_000);
+    await at(driver, 32_000);
 
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(next);
     expect(driver.game.snapshot().challengesUsed).toEqual([]);
@@ -715,11 +715,11 @@ describe('ENG-CHAL-06 and ENG-CHAL-07: a human holder keeps the floor by default
     const order = await openDiscussion(driver);
     const [holder, , third] = [0, 1, 2].map((i) => seatAt(order, i));
     say(driver, holder, 'Hello there');
-    await at(driver, 44_000);
+    await at(driver, 20_000);
     raise(driver, third);
-    await at(driver, 50_000);
+    await at(driver, 26_000);
     grant(driver, holder, third);
-    await at(driver, 56_000);
+    await at(driver, 32_000);
 
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(third);
     expect(driver.game.snapshot().challengesUsed).toEqual([third]);
@@ -730,14 +730,14 @@ describe('ENG-CHAL-06 and ENG-CHAL-07: a human holder keeps the floor by default
     const order = await openDiscussion(driver);
     const [holder, next, third] = [0, 1, 2].map((i) => seatAt(order, i));
     say(driver, holder, 'Hello there');
-    await at(driver, 44_000);
+    await at(driver, 20_000);
     raise(driver, third);
-    await at(driver, 50_000);
+    await at(driver, 26_000);
     grant(driver, holder, third);
-    await at(driver, 52_000);
+    await at(driver, 28_000);
     // The chosen challenger dies during the grant window, so the accepted choice is no longer a living hand.
     killSeats(driver.game, [third]);
-    await at(driver, 56_000);
+    await at(driver, 32_000);
 
     expect(driver.game.snapshot().challenge).toBeNull();
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(next);
@@ -755,12 +755,12 @@ describe('ENG-CHAL-06 and ENG-CHAL-07: a human holder keeps the floor by default
     const order = await openDiscussion(driver);
     const [holder, next, third] = [0, 1, 2].map((i) => seatAt(order, i));
     say(driver, holder, 'Hello there');
-    await at(driver, 44_000);
+    await at(driver, 20_000);
     raise(driver, third);
-    await at(driver, 50_000);
+    await at(driver, 26_000);
     grant(driver, holder, third);
-    await at(driver, 52_000);
-    await at(driver, 56_000);
+    await at(driver, 28_000);
+    await at(driver, 32_000);
 
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(third);
     expect(driver.game.snapshot().challenge).toMatchObject({ stage: 'speaking', challengerSeat: third });
@@ -781,11 +781,11 @@ async function grantedDay(seed: number): Promise<{ driver: GameDriver; order: nu
   const order = await openDiscussion(driver);
   const [holder, , , fourth] = [0, 1, 2, 3].map((i) => seatAt(order, i));
   say(driver, holder, 'Hello there');
-  await at(driver, 36_000);
+  await at(driver, 12_000);
   raise(driver, fourth);
-  await at(driver, 51_000);
+  await at(driver, 27_000);
   grant(driver, holder, fourth);
-  await at(driver, 56_000);
+  await at(driver, 32_000);
   return { driver, order };
 }
 
@@ -812,7 +812,7 @@ describe('ENG-CHAL-08 and ENG-CHAL-09: a granted challenger answers, and the ord
     );
     expect(driver.game.snapshot().challengesUsed).toEqual([challenger]);
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(challenger);
-    expect(driver.game.snapshot().turn?.endsAt).toBe(DEFAULT_START_MS + 56_000 + ANSWER_MS);
+    expect(driver.game.snapshot().turn?.endsAt).toBe(DEFAULT_START_MS + 32_000 + ANSWER_MS);
   });
 
   it('ENG-CHAL-08: the answer is revealed with challengeTo set to the holder, and logged as a challenge answer', async () => {
@@ -820,7 +820,7 @@ describe('ENG-CHAL-08 and ENG-CHAL-09: a granted challenger answers, and the ord
     const holder = seatAt(order, 0);
     const challenger = seatAt(order, 3);
     say(driver, challenger, 'Answer');
-    await at(driver, 66_000);
+    await at(driver, 42_000);
 
     const answer = revealsTo(driver, driver.humanBySeat.get(holder) ?? '').find((reveal) => reveal.seat === challenger);
     expect(answer).toEqual({ seat: challenger, challengeTo: holder });
@@ -834,7 +834,7 @@ describe('ENG-CHAL-08 and ENG-CHAL-09: a granted challenger answers, and the ord
     const [holder, next, third, challenger] = [0, 1, 2, 3].map((i) => seatAt(order, i));
     // During the answer, the upcoming speakers start from the holder's place in the order.
     expect(driver.game.snapshot().upcomingSpeakers).toEqual([next, third, challenger]);
-    await at(driver, 96_000);
+    await at(driver, 72_000);
 
     const revealSeats = revealsTo(driver, driver.humanBySeat.get(holder) ?? '').map((reveal) => reveal.seat);
     expect(revealSeats).toEqual([holder, challenger, next, third, challenger]);
@@ -850,14 +850,14 @@ describe('ENG-CHAL-11: a player given the floor today gets the warn notice and r
     const { driver, order } = await grantedDay(49);
     const [holder, next, , floored] = [0, 1, 2, 3].map((i) => seatAt(order, i));
     // The next speaker holds the second challenge. The first holder is eligible there, and the floored seat is not.
-    await at(driver, 66_000);
+    await at(driver, 42_000);
     say(driver, next, 'Second challenge');
-    await at(driver, 76_000);
+    await at(driver, 52_000);
     expect(driver.game.snapshot().challenge).toMatchObject({ stage: 'call', holderSeat: next });
 
     raise(driver, floored);
     raise(driver, holder);
-    await at(driver, 77_000);
+    await at(driver, 53_000);
 
     expect(noticesOf(driver.host, driver.humanBySeat.get(floored) ?? '')).toContainEqual({ text: CHALLENGE_USED, level: 'warn' });
     expect(driver.game.snapshot().challenge?.raisedSeats).toEqual([holder]);
@@ -919,11 +919,11 @@ describe('ENG-CHAL-06: an AI holder gives the floor to the first named hand, els
     await driver.advanceToPhase('day_discussion');
     raise(driver, next);
     raise(driver, named);
-    await at(driver, 44_000);
+    await at(driver, 20_000);
     expect(driver.game.snapshot().lastReveal?.text).toBe(says);
-    await at(driver, 50_000);
+    await at(driver, 26_000);
     await settle();
-    await at(driver, 56_000);
+    await at(driver, 32_000);
 
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(named);
     expect(transcriptFor(driver, named)).toContain(
@@ -943,8 +943,8 @@ describe('ENG-CHAL-06: an AI holder gives the floor to the first named hand, els
     driver.run();
     await driver.advanceToPhase('day_discussion');
     raise(driver, named);
-    await at(driver, 44_000);
-    await at(driver, 56_000);
+    await at(driver, 20_000);
+    await at(driver, 32_000);
 
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(next);
     expect(transcriptFor(driver, next)).toContain(
@@ -960,14 +960,14 @@ describe('ENG-CHAL-06: an AI holder gives the floor to the first named hand, els
     driver.run();
     await driver.advanceToPhase('day_discussion');
     raise(driver, named);
-    await at(driver, 44_000);
-    await at(driver, 50_000);
+    await at(driver, 20_000);
+    await at(driver, 26_000);
     await settle();
     // The AI has answered by now, but the window still runs to its end.
-    await at(driver, 55_999);
+    await at(driver, 31_999);
     expect(driver.game.snapshot().challenge?.stage).toBe('grant');
     expect(driver.game.snapshot().turn).toBeNull();
-    await at(driver, 56_000);
+    await at(driver, 32_000);
 
     expect(brainFor(ai, holder).calls.filter((call) => call.method === 'grant')).toHaveLength(1);
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(next);
@@ -981,18 +981,18 @@ describe('ENG-CHAL-06: an AI holder gives the floor to the first named hand, els
     driver.run();
     await driver.advanceToPhase('day_discussion');
     raise(driver, named);
-    await at(driver, 44_000);
+    await at(driver, 20_000);
     for (const memberId of driver.host.members()) {
       driver.host.setConnected(memberId, false);
     }
-    await at(driver, 50_000);
+    await at(driver, 26_000);
     await settle();
     expect(brainFor(ai, holder).calls.filter((call) => call.method === 'grant')).toHaveLength(0);
-    await at(driver, 55_999);
+    await at(driver, 31_999);
     expect(driver.game.snapshot().challenge?.stage).toBe('grant');
     expect(driver.game.snapshot().turn).toBeNull();
     // No usable answer and no named hand: the floor stays with the holder, and the table moves on.
-    await at(driver, 56_000);
+    await at(driver, 32_000);
 
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(next);
     expect(driver.game.snapshot().challengesUsed).toEqual([]);
@@ -1012,11 +1012,11 @@ describe('ENG-CHAL-06: an AI holder gives the floor to the first named hand, els
     await driver.advanceToPhase('day_discussion');
     raise(driver, named);
     raise(driver, other);
-    await at(driver, 44_000);
+    await at(driver, 20_000);
     expect(driver.game.snapshot().lastReveal?.text).toBe(says);
-    await at(driver, 50_000);
+    await at(driver, 26_000);
     await settle();
-    await at(driver, 56_000);
+    await at(driver, 32_000);
 
     const grantCalls = brainFor(ai, holder).calls.filter((call) => call.method === 'grant');
     expect(grantCalls).toHaveLength(1);
@@ -1041,12 +1041,12 @@ describe('ENG-CHAL-10: with challenges off there is no call, no challenge messag
     const order = await openDiscussion(driver);
     const [holder, , third] = [0, 1, 2].map((i) => seatAt(order, i));
     say(driver, holder, 'Hello there');
-    await at(driver, 36_000);
+    await at(driver, 12_000);
     raise(driver, third);
     expect(privateOf(driver, third).challengeRaised).toBe(false);
-    await at(driver, 44_000);
+    await at(driver, 20_000);
     grant(driver, holder, third);
-    await at(driver, 52_000);
+    await at(driver, 28_000);
 
     const states = driver.host.messagesTo(driver.humanBySeat.get(holder) ?? '', 'state');
     expect(states.every((state) => state.pub.challenge === null)).toBe(true);
@@ -1059,7 +1059,7 @@ describe('ENG-CHAL-10: with challenges off there is no call, no challenge messag
     const order = await openDiscussion(driver);
     const [holder, , third] = [0, 1, 2].map((i) => seatAt(order, i));
     say(driver, holder, 'Hello there');
-    await at(driver, 36_000);
+    await at(driver, 12_000);
     raise(driver, third);
     expect(privateOf(driver, third).challengeRaised).toBe(true);
   });
@@ -1101,19 +1101,19 @@ describe('ENG-LIFE-07 and ENG-AI-06: with no Audience no challenge call starts, 
     driver.run();
     await driver.advanceToPhase('day_discussion');
     raise(driver, named);
-    await at(driver, 45_000);
+    await at(driver, 21_000);
     for (const memberId of driver.host.members()) {
       driver.host.setConnected(memberId, false);
     }
     // The grant opens at 50 s with nobody connected: its AI call does not start, and the window keeps its clock.
-    await at(driver, 50_000);
+    await at(driver, 26_000);
     await settle();
     expect(brainFor(ai, holder).calls.filter((call) => call.method === 'grant')).toHaveLength(0);
-    await at(driver, 55_999);
+    await at(driver, 31_999);
     expect(driver.game.snapshot().challenge?.stage).toBe('grant');
     expect(driver.game.snapshot().turn).toBeNull();
     // At the window end, with no usable answer, ENG-CHAL-06 gives the floor to the hand the AI's message named.
-    await at(driver, 56_000);
+    await at(driver, 32_000);
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(named);
   });
 

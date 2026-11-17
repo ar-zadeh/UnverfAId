@@ -30,8 +30,9 @@ import { createGame, playScripted, type GameDriver } from '../helpers/game-drive
 const SENTINEL = 'SENTINEL-7-PRIVATE';
 
 /**
- * A real game recorded from its first message to the first blackout: scripted humans, three humans and two AI, day first.
- * The recording starts before the game runs, so the trace holds the intro, the status vote, the discussion, and the reveals.
+ * A real game recorded from its first message to the Day 2 blackout: scripted humans, three humans and two AI, day first.
+ * The recording starts before the game runs, so the trace holds the intro, the discussions, the reveals, and the Day 2
+ * status vote (the first one a game can hold: there is none on Day 1).
  */
 async function recordedGame(): Promise<{ driver: GameDriver; trace: Trace }> {
   const driver = createGame({
@@ -43,7 +44,10 @@ async function recordedGame(): Promise<{ driver: GameDriver; trace: Trace }> {
     config: { ...QUIET_CONFIG, startWithDay: true, statusReports: true },
   });
   const trace = recordTrace(driver);
-  await playScripted(driver, { scriptSeed: 4, until: (game) => game.game.phase === 'blackout' });
+  await playScripted(driver, {
+    scriptSeed: 4,
+    until: (game) => game.game.phase === 'blackout' && game.game.snapshot().dayNumber === 2,
+  });
   return { driver, trace };
 }
 

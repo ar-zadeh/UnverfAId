@@ -2,7 +2,7 @@
 // reaction Segment of the linger (ENG-REACT-01, ENG-REACT-03). Offline: the fake clock and the recording host
 // from the game driver, scripted Brains, and scripted moderators. No Math.random and no Date.now.
 //
-// Timeline at pauseScale 1 (the same as turns.test.ts, with status reports on): discussion opens at 34,000 ms after the start, and each
+// Timeline at pauseScale 1 (the same as turns.test.ts; Day 1 never holds a status vote): discussion opens at 10,000 ms after the start, and each
 // 10 s turn runs back to back. The last reveal of the slot is the moment the linger starts. The linger holds
 // `readingMs(text)` scaled by pauseMs: 8,000 ms for a 100-character text, and the 6,000 ms minimum for a struck,
 // passed, or silent message.
@@ -24,7 +24,7 @@ const TEXT_100 = 'a'.repeat(100);
 /** The minimum linger of ENG-LING-02, for a struck, passed, or silent message. */
 const MINIMUM_MS = 6_000;
 /** Discussion opens at this offset when pauseScale is 1. */
-const DISCUSSION_AT = 34_000;
+const DISCUSSION_AT = 10_000;
 /** One regular turn of `turnSeconds` 10. */
 const TURN_MS = 10_000;
 
@@ -58,7 +58,6 @@ function build(options: {
     brain: scriptedBrainFactory({ behaviors: { speak: () => ({ text: aiText }), statusVote: () => false } }).factory,
     ...(options.moderator === undefined ? {} : { moderator: options.moderator }),
     config: {
-      statusReports: true,
       icebreaker: false,
       turnSeconds: 10,
       discussionRounds: options.discussionRounds ?? 1,
@@ -91,11 +90,11 @@ describe('ENG-LING-01 and ENG-LING-02: the linger length after the last discussi
     const driver = build({ aiText: TEXT_100, challenges: false });
     killHumanSeats(driver);
     driver.run();
-    // Two AI turns of 10 s, so the second one reveals its message at 54,000 ms.
+    // Two AI turns of 10 s, so the second one reveals its message at 30,000 ms.
     await driver.clock.advanceTo(DEFAULT_START_MS + DISCUSSION_AT + 2 * TURN_MS);
     expect(driver.game.snapshot().lastReveal?.text).toBe(TEXT_100);
     const lingerAt = revealedAt(driver);
-    expect(lingerAt).toBe(DEFAULT_START_MS + 54_000);
+    expect(lingerAt).toBe(DEFAULT_START_MS + 30_000);
     expect(driver.game.snapshot().phaseEndsAt).toBe(lingerAt + 8_000);
 
     await driver.clock.advanceTo(lingerAt + 7_999);
@@ -143,15 +142,15 @@ describe('ENG-LING-01 and ENG-LING-02: the linger length after the last discussi
     const driver = build({ aiText: null, pauseScale: 0.5 });
     killHumanSeats(driver);
     driver.run();
-    // Intro 5,000 ms, status window 15,000 ms (not scaled), result hold 4,500 ms: discussion opens at 24,500 ms.
-    await driver.clock.advanceTo(DEFAULT_START_MS + 24_500);
-    expect(driver.game.snapshot().turn?.endsAt).toBe(DEFAULT_START_MS + 34_500);
-    await driver.clock.advanceTo(DEFAULT_START_MS + 44_500);
-    expect(driver.game.snapshot().phaseEndsAt).toBe(DEFAULT_START_MS + 47_500);
+    // Intro 5,000 ms and no status vote on Day 1: discussion opens at 5,000 ms. Turns are not scaled.
+    await driver.clock.advanceTo(DEFAULT_START_MS + 5_000);
+    expect(driver.game.snapshot().turn?.endsAt).toBe(DEFAULT_START_MS + 15_000);
+    await driver.clock.advanceTo(DEFAULT_START_MS + 25_000);
+    expect(driver.game.snapshot().phaseEndsAt).toBe(DEFAULT_START_MS + 28_000);
 
-    await driver.clock.advanceTo(DEFAULT_START_MS + 47_499);
+    await driver.clock.advanceTo(DEFAULT_START_MS + 27_999);
     expect(driver.game.phase).toBe('day_discussion');
-    await driver.clock.advanceTo(DEFAULT_START_MS + 47_500);
+    await driver.clock.advanceTo(DEFAULT_START_MS + 28_000);
     expect(driver.game.phase).toBe('day_accuse');
   });
 });
@@ -196,7 +195,7 @@ describe('ENG-LING-01: the linger measures the reveal it is given (the challenge
     const driver = build({ aiText: TEXT_100, challenges: false });
     killHumanSeats(driver);
     driver.run();
-    await driver.clock.advanceTo(DEFAULT_START_MS + 62_000);
+    await driver.clock.advanceTo(DEFAULT_START_MS + 38_000);
     expect(driver.game.phase).toBe('day_accuse');
 
     const now = driver.clock.now();

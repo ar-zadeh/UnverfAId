@@ -4,8 +4,10 @@
 // Math.random and no Date.now.
 //
 // Private machinery is reached by bracket access. The kill helper edits a seat record of the private
-// table. The day helper replaces the placeholder slots after the vote (discussion and later) with short
-// holds, so a test can reach Day 2 and Day 3. Every accepted case has a contrasting case.
+// table. The vote is never held on Day 1 (build/03 section 5), so openVote holds every slot before Day 2
+// (`holdUntilDayTwo`) and opens the first possible vote, the Day 2 morning. The day helper replaces the slots
+// after the vote (discussion and later) with short holds, so a test can reach Day 3 and Day 4. Every accepted case
+// has a contrasting case.
 
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Game } from '../../src/server/game.js';
@@ -15,7 +17,7 @@ import { scriptedBrainFactory, type BrainCall, type ScriptedBrainFactory } from 
 import { createGame, STEP_MS, type CreateGameOptions, type GameDriver } from '../helpers/game-driver.js';
 import { withBrainDoubles, withReferenceWrapper } from '../helpers/engine-doubles.js';
 import type { RecordingHost } from '../helpers/recording-host.js';
-import { createDriverRegistry, humanSeatsOf, killSeats, lastPubOf, livingCodenamesOf, narrowTo, phaseEndOf, stepUntil, requireLastState, seatAt } from '../helpers/engine-fixtures.js';
+import { codenameOf, createDriverRegistry, holdUntilDayTwo, humanSeatsOf, killSeats, lastPubOf, livingCodenamesOf, narrowTo, phaseEndOf, stepUntil, requireLastState, seatAt } from '../helpers/engine-fixtures.js';
 
 /** The status window: `statusVoteMs(30)` = min(15 000, 30 000) ms, unscaled. */
 const WINDOW_MS = 15_000;
@@ -49,13 +51,15 @@ function voteGame(options: CreateGameOptions): GameDriver {
 
 /**
  * Builds a driver, applies `prepare` before the Game starts, starts it, and steps to the status window of
- * Day 1. The window opens at the end of the intro, so the window is open when this returns.
+ * Day 2, the first morning that can hold one. Day 1 and the blackout after it are short holds, so nobody dies
+ * and no Brain is asked before the window. The window is open when this returns.
  */
 async function openVote(
   options: CreateGameOptions,
   prepare: (driver: GameDriver) => void = () => {},
 ): Promise<GameDriver> {
   const driver = voteGame(options);
+  holdUntilDayTwo(driver);
   prepare(driver);
   void driver.run();
   await driver.advanceToPhase('day_status_vote');
@@ -154,16 +158,16 @@ function countLeaks(messages: readonly ServerMessage[], entries: readonly unknow
 }
 
 // ---------------------------------------------------------------------------------------------
-// ENG-STAT-01, ENG-STAT-02: the vote opens on Day 1 with its public fields and announcement
+// ENG-STAT-01, ENG-STAT-02: the vote opens on Day 2 with its public fields and announcement
 // ---------------------------------------------------------------------------------------------
 
-describe('ENG-STAT-01 and ENG-STAT-02: Day 1 opens a status vote', () => {
-  it('ENG-STAT-01 Day 1 opens the vote before discussion, with two reports left and no hands', async () => {
+describe('ENG-STAT-01 and ENG-STAT-02: Day 2 opens a status vote', () => {
+  it('ENG-STAT-01 Day 2 opens the vote before discussion, with two reports left and no hands', async () => {
     const driver = await openVote(SIX);
     const snap = driver.game.snapshot();
 
     expect(snap.phase).toBe('day_status_vote');
-    expect(snap.dayNumber).toBe(1);
+    expect(snap.dayNumber).toBe(2);
     expect(snap.statusReportsRemaining).toBe(2);
     expect(snap.statusVote).toEqual({
       raisedSeats: [],
@@ -207,10 +211,10 @@ describe('ENG-STAT-01 and ENG-STAT-02: Day 1 opens a status vote', () => {
     expect(driver.game['log'].entries()).toContainEqual(expect.objectContaining({ kind: 'narration', text }));
   });
 
-  it('ENG-TRANS-06 the Day 1 header is in the Transcript', async () => {
+  it('ENG-TRANS-06 the Day 2 header is in the Transcript', async () => {
     const driver = await openVote(SIX);
     expect(driver.game['log'].entries()).toContainEqual(
-      expect.objectContaining({ kind: 'phase', phase: 'day', number: 1 }),
+      expect.objectContaining({ kind: 'phase', phase: 'day', number: 2 }),
     );
   });
 
@@ -222,6 +226,83 @@ describe('ENG-STAT-01 and ENG-STAT-02: Day 1 opens a status vote', () => {
       latestStatusReport: null,
       statusVote: { hands: [], eligible: 6, required: 4, resolved: false, approved: null },
     });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// build/03 section 5: never on Day 1. Nobody has been voted out yet, so a report would only repeat the dealt
+// counts. These run the real Day 1, with no held slots.
+// ---------------------------------------------------------------------------------------------
+
+describe('never on Day 1: the first possible vote is the Day 2 morning', () => {
+  /** Quiet AI that would raise a status hand whenever asked. */
+  function eagerAi(): ScriptedBrainFactory {
+    return scriptedBrainFactory({
+      behaviors: {
+        speak: () => ({ text: null }),
+        accuse: () => [],
+        vote: () => null,
+        react: () => null,
+        challenge: () => false,
+        statusVote: () => true,
+      },
+    });
+  }
+
+  it('with statusReports on, Day 1 goes straight to the discussion: no vote state, no AI statusVote call, and 2 reports left', async () => {
+    const scripted = eagerAi();
+    const driver = voteGame({ ...SIX, brain: scripted.factory, extraMembers: ['spectator'] });
+    expect(driver.game.snapshot().config.statusReports).toBe(true);
+    void driver.run();
+    const dayOne: Phase[] = [];
+
+    await stepUntil(
+      driver,
+      () => driver.game.phase === 'blackout',
+      () => {
+        if (driver.game.snapshot().dayNumber === 1) dayOne.push(driver.game.phase);
+      },
+    );
+    await settle();
+
+    expect(dayOne[0]).toBe('day_discussion');
+    expect(dayOne).not.toContain('day_status_vote');
+    expect(statusCalls(scripted)).toEqual([]);
+    expect(driver.game.snapshot()).toMatchObject({ statusReportsRemaining: 2, statusVote: null, latestStatusReport: null });
+    for (const memberId of driver.host.members()) {
+      for (const state of driver.host.messagesTo(memberId, 'state')) {
+        expect(state.pub.phase).not.toBe('day_status_vote');
+        expect(state.pub.statusVote).toBeNull();
+        expect(state.pub.statusReportsRemaining).toBe(2);
+      }
+      expect(driver.host.messagesTo(memberId, 'narration').some((message) => /status report/i.test(message.text))).toBe(false);
+    }
+    expect(JSON.stringify(driver.game['log'].entries())).not.toMatch(/"kind":"status(Vote|Report)"/);
+  });
+
+  it('contrast: Day 2 opens the vote before the first speaking turn, and asks each living AI once', async () => {
+    const scripted = eagerAi();
+    const driver = voteGame({ ...SIX, brain: scripted.factory });
+    void driver.run();
+    const dayTwo: string[] = [];
+
+    await stepUntil(
+      driver,
+      () => driver.game.snapshot().dayNumber === 2 && driver.game.snapshot().turn !== null,
+      () => {
+        const snap = driver.game.snapshot();
+        if (snap.dayNumber === 2) dayTwo.push(`${snap.phase}:${snap.turn === null ? 'no turn' : 'turn'}`);
+      },
+    );
+
+    expect(dayTwo[0]).toBe('day_status_vote:no turn');
+    const firstTurn = dayTwo.findIndex((entry) => entry.endsWith(':turn'));
+    expect(firstTurn).toBeGreaterThan(0);
+    expect(dayTwo[firstTurn]).toBe('day_discussion:turn');
+    const living = driver.game.snapshot().seats.filter((seat) => seat.alive && driver.aiSeats.includes(seat.seat));
+    expect(statusCalls(scripted)).toHaveLength(living.length);
+    expect(statusCalls(scripted).every((call) => call.ctx.day === 2)).toBe(true);
+    expect(driver.game['log'].entries()).toContainEqual(expect.objectContaining({ kind: 'statusVote', day: 2 }));
   });
 });
 
@@ -418,7 +499,7 @@ describe('ENG-STAT-04 and ENG-AI-01: the AI asks', () => {
     }
     for (const call of calls) {
       expect(call.budgetMs).toBe(AI_BUDGET_MS);
-      expect(call.ctx).toMatchObject({ reportsRemaining: 2, required: 4, day: 1 });
+      expect(call.ctx).toMatchObject({ reportsRemaining: 2, required: 4, day: 2 });
     }
   });
 
@@ -441,7 +522,7 @@ describe('ENG-STAT-04 and ENG-AI-01: the AI asks', () => {
       'signal',
       'transcript',
     ]);
-    expect(call.ctx).toMatchObject({ transcript: expect.any(String), living, allies: [], day: 1 });
+    expect(call.ctx).toMatchObject({ transcript: expect.any(String), living, allies: expect.any(Array), day: 2 });
     expect(JSON.stringify(call.ctx)).not.toMatch(COUNT_KEY);
   });
 
@@ -456,13 +537,19 @@ describe('ENG-STAT-04 and ENG-AI-01: the AI asks', () => {
     expect(driver.host.messagesTo('h0', 'narration').length).toBeGreaterThan(0);
   });
 
-  it('ENG-TRANS-04 an AI Infiltrator gets no allies before the first blackout', async () => {
+  it('ENG-TRANS-04 the first vote follows the first blackout, so each AI Infiltrator is told its partner', async () => {
     const scripted = scriptedBrainFactory({ behaviors: { statusVote: false } });
     const driver = await openVote({ ...SIX, brain: scripted.factory });
     await closeWindow(driver);
 
-    const allies = statusCalls(scripted).map((call) => call.ctx.allies);
-    expect(allies).toEqual([[], []]);
+    const aiSeats = [...driver.aiSeats];
+    scripted.brains.forEach((handle, index) => {
+      const seat = scripted.received[index]?.identity.seat;
+      const partners = aiSeats.filter((other) => other !== seat).map((other) => codenameOf(driver.game, other));
+      const asks = handle.calls.filter((call) => call.method === 'statusVote');
+      expect(asks).toHaveLength(1);
+      expect(asks[0]?.ctx.allies).toEqual(partners);
+    });
   });
 
   it('ENG-STAT-04 a true answer that arrives in the window raises the AI hand at once', async () => {
@@ -672,15 +759,15 @@ describe('ENG-AI-06 and ENG-LIFE-07: the Audience gate', () => {
     expect(driver.game.snapshot().statusVote).toMatchObject({ resolved: true, approved: false });
 
     driver.host.setConnected('h0', true);
-    await stepUntil(driver, () => driver.game.phase === 'day_status_vote' && driver.game.snapshot().dayNumber === 2);
+    await stepUntil(driver, () => driver.game.phase === 'day_status_vote' && driver.game.snapshot().dayNumber === 3);
 
     expect(statusCalls(scripted)).toHaveLength(2);
     for (const call of statusCalls(scripted)) {
-      expect(call.ctx).toMatchObject({ reportsRemaining: 2, day: 2 });
+      expect(call.ctx).toMatchObject({ reportsRemaining: 2, day: 3 });
     }
   });
 
-  it('ENG-AI-06 contrast: with an Audience connected, Day 1 asks each AI once', async () => {
+  it('ENG-AI-06 contrast: with an Audience connected, Day 2 asks each AI once', async () => {
     const scripted = scriptedBrainFactory({ behaviors: { statusVote: true } });
     const driver = await openVote({ ...SIX, brain: scripted.factory });
     await settle();
@@ -732,8 +819,8 @@ describe('ENG-STAT-06: an approved report', () => {
 
     const snap = driver.game.snapshot();
     expect(snap.statusReportsRemaining).toBe(1);
-    expect(snap.latestStatusReport).toEqual({ day: 1, hunters: 4, infiltrators: 2 });
-    expect(lastPubOf(driver.host, 'h0').latestStatusReport).toEqual({ day: 1, hunters: 4, infiltrators: 2 });
+    expect(snap.latestStatusReport).toEqual({ day: 2, hunters: 4, infiltrators: 2 });
+    expect(lastPubOf(driver.host, 'h0').latestStatusReport).toEqual({ day: 2, hunters: 4, infiltrators: 2 });
     expect(snap.statusVote).toMatchObject({ approved: true, resolved: true });
   });
 
@@ -745,7 +832,7 @@ describe('ENG-STAT-06: an approved report', () => {
     raise(driver, humanSeatsOf(driver.game));
     await closeWindow(driver);
 
-    expect(driver.game.snapshot().latestStatusReport).toEqual({ day: 1, hunters: 4, infiltrators: 2 });
+    expect(driver.game.snapshot().latestStatusReport).toEqual({ day: 2, hunters: 4, infiltrators: 2 });
   });
 
   it('ENG-STAT-06 contrast: with the Guardian and Examiner switched off, the same four Hunters are plain hunters and the count is still four', async () => {
@@ -756,7 +843,7 @@ describe('ENG-STAT-06: an approved report', () => {
     raise(driver, humanSeatsOf(driver.game));
     await closeWindow(driver);
 
-    expect(driver.game.snapshot().latestStatusReport).toEqual({ day: 1, hunters: 4, infiltrators: 2 });
+    expect(driver.game.snapshot().latestStatusReport).toEqual({ day: 2, hunters: 4, infiltrators: 2 });
   });
 
   it('ENG-STAT-06, ENG-NARR-03 the statusReport announcement is a vote narration and is not logged', async () => {
@@ -782,7 +869,7 @@ describe('ENG-STAT-06: an approved report', () => {
     expect(entries).toContainEqual(
       expect.objectContaining({
         kind: 'statusVote',
-        day: 1,
+        day: 2,
         raisedSeats: humans,
         eligible: 6,
         required: 4,
@@ -790,7 +877,7 @@ describe('ENG-STAT-06: an approved report', () => {
         reportsRemaining: 1,
       }),
     );
-    expect(entries).toContainEqual(expect.objectContaining({ kind: 'statusReport', day: 1, hunters: 4, infiltrators: 2 }));
+    expect(entries).toContainEqual(expect.objectContaining({ kind: 'statusReport', day: 2, hunters: 4, infiltrators: 2 }));
   });
 
   it('ENG-STAT-06 the report is never recounted: a later death leaves it unchanged; contrast: the living count does change', async () => {
@@ -803,7 +890,7 @@ describe('ENG-STAT-06: an approved report', () => {
     killSeats(driver.game, [seatAt(hunters, 0), seatAt(hunters, 1)]);
 
     expect(driver.game.snapshot().latestStatusReport).toEqual(approved);
-    expect(driver.game.snapshot().latestStatusReport).toEqual({ day: 1, hunters: 4, infiltrators: 2 });
+    expect(driver.game.snapshot().latestStatusReport).toEqual({ day: 2, hunters: 4, infiltrators: 2 });
     expect(driver.game.snapshot().seats.filter((seat) => seat.alive && seat.role !== 'infiltrator')).toHaveLength(2);
   });
 });
@@ -861,12 +948,12 @@ describe('ENG-STAT-07 and ENG-TRANS-06: a rejected vote', () => {
     };
     const stateControl: ServerMessage = {
       ...state,
-      pub: { ...state.pub, latestStatusReport: { day: 1, hunters: 4, infiltrators: 2 } },
+      pub: { ...state.pub, latestStatusReport: { day: 2, hunters: 4, infiltrators: 2 } },
     };
 
     expect(countLeaks([...messages, narrationControl], entries)).not.toEqual([]);
     expect(countLeaks([...messages, stateControl], entries)).not.toEqual([]);
-    expect(countLeaks(messages, [...entries, { kind: 'statusReport', day: 1, hunters: 4, infiltrators: 2 }])).not.toEqual([]);
+    expect(countLeaks(messages, [...entries, { kind: 'statusReport', day: 2, hunters: 4, infiltrators: 2 }])).not.toEqual([]);
   });
 
   it('ENG-STAT-07 contrast: an approved vote is flagged by the same check, so the check sees real counts', async () => {
@@ -884,15 +971,16 @@ describe('ENG-STAT-07 and ENG-TRANS-06: a rejected vote', () => {
 // ---------------------------------------------------------------------------------------------
 
 describe('ENG-STAT-09: no vote once no report remains', () => {
-  it('ENG-STAT-09 with no report left, Day 1 opens no vote and the phases go straight to discussion', async () => {
+  it('ENG-STAT-09 with no report left, Day 2 opens no vote and the phases go straight to discussion', async () => {
     const driver = voteGame(SIX);
+    holdUntilDayTwo(driver);
     driver.game['table'].statusReportsRemaining = 0;
     void driver.run();
     const seen = new Set<string>();
 
     await stepUntil(
       driver,
-      () => driver.game.phase === 'day_discussion',
+      () => driver.game.phase === 'day_discussion' && driver.game.snapshot().dayNumber === 2,
       () => seen.add(driver.game.phase),
     );
 
@@ -901,10 +989,9 @@ describe('ENG-STAT-09: no vote once no report remains', () => {
   });
 
   it('ENG-STAT-09 contrast: with one report left, the same table opens the vote', async () => {
-    const driver = voteGame(SIX);
-    driver.game['table'].statusReportsRemaining = 1;
-    void driver.run();
-    await driver.advanceToPhase('day_status_vote');
+    const driver = await openVote(SIX, (d) => {
+      d.game['table'].statusReportsRemaining = 1;
+    });
 
     expect(driver.game.snapshot().statusVote).toMatchObject({ open: true, eligible: 6 });
   });
@@ -923,7 +1010,7 @@ describe('ENG-STAT-09: no vote once no report remains', () => {
     expect(stateCount(driver.host, 'h0')).toBe(before);
   });
 
-  it('ENG-STAT-09 two approved reports spend both, and Day 3 opens no vote', async () => {
+  it('ENG-STAT-09 two approved reports spend both on Day 2 and Day 3, and Day 4 opens no vote', async () => {
     const driver = voteGame(SIX);
     passDayPhases(driver);
     void driver.run();
@@ -933,7 +1020,7 @@ describe('ENG-STAT-09: no vote once no report remains', () => {
       seen.push(`${snap.dayNumber}:${snap.phase}`);
     };
 
-    for (const day of [1, 2]) {
+    for (const day of [2, 3]) {
       await stepUntil(
         driver,
         () => driver.game.phase === 'day_status_vote' && driver.game.snapshot().dayNumber === day,
@@ -944,16 +1031,17 @@ describe('ENG-STAT-09: no vote once no report remains', () => {
     }
     await stepUntil(
       driver,
-      () => driver.game.phase === 'day_discussion' && driver.game.snapshot().dayNumber === 3,
+      () => driver.game.phase === 'day_discussion' && driver.game.snapshot().dayNumber === 4,
       observe,
     );
 
-    expect(seen).toContain('1:day_status_vote');
+    expect(seen.filter((entry) => entry.startsWith('1:day_status_vote'))).toEqual([]);
     expect(seen).toContain('2:day_status_vote');
-    expect(seen.filter((entry) => entry.startsWith('3:day_status_vote'))).toEqual([]);
+    expect(seen).toContain('3:day_status_vote');
+    expect(seen.filter((entry) => entry.startsWith('4:day_status_vote'))).toEqual([]);
     expect(driver.game.snapshot()).toMatchObject({
       statusReportsRemaining: 0,
-      latestStatusReport: { day: 2, hunters: 4, infiltrators: 2 },
+      latestStatusReport: { day: 3, hunters: 4, infiltrators: 2 },
     });
 
     const before = stateCount(driver.host, 'h0');
@@ -1031,7 +1119,7 @@ describe('the statusReports setting: off by default, nothing of the vote happens
     }
   });
 
-  it('contrast: the same table with the setting on opens the vote on Day 1 and asks each AI once', async () => {
+  it('contrast: the same table with the setting on opens the vote on Day 2 and asks each AI once', async () => {
     const scripted = scriptedBrainFactory({ behaviors: { statusVote: true } });
     const driver = await openVote({ ...SIX, brain: scripted.factory });
     await settle();
@@ -1058,7 +1146,7 @@ describe("mode 'humans': the AI form the majority of the vote", () => {
     await closeWindow(driver);
 
     expect(driver.game.snapshot().statusVote).toMatchObject({ approved: true, eligible: 6, required: 4 });
-    expect(driver.game.snapshot().latestStatusReport).toEqual({ day: 1, hunters: 4, infiltrators: 2 });
+    expect(driver.game.snapshot().latestStatusReport).toEqual({ day: 2, hunters: 4, infiltrators: 2 });
   });
 
   it('ENG-STAT-07 contrast: with the AI abstaining, the two humans alone cannot approve and nothing is spent', async () => {
@@ -1104,7 +1192,7 @@ const SCENARIOS: readonly Scenario[] = [
       approved: true,
       handCount: 4,
       aiHands: 2,
-      report: { day: 1, hunters: 4, infiltrators: 2 },
+      report: { day: 2, hunters: 4, infiltrators: 2 },
       asks: 2,
       budgets: [AI_BUDGET_MS, AI_BUDGET_MS],
     },

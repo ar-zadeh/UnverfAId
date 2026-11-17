@@ -39,8 +39,8 @@ import { humanIdOf, humanSeatsOf } from '../helpers/engine-fixtures.js';
 
 /** Window width of ENG-REACT-02. Never scaled. */
 const WINDOW_MS = 4_000;
-/** Discussion opens at this offset from the start at pauseScale 1. */
-const DISCUSSION_AT = 34_000;
+/** Discussion opens at this offset from the start at pauseScale 1: the end of the intro (no status vote on Day 1). */
+const DISCUSSION_AT = 10_000;
 /** AI seats per game. They are killed after the turn opens, so only human gestures reach the publications. */
 const AI_SEATS = 2;
 /** The first member, whose inbox the publications are read from. Every member receives the same gestures. */
@@ -407,7 +407,6 @@ async function runTurn(scenario: Scenario, arrivals: readonly Request[], wrap: H
   };
   const config: GameConfig = {
     ...DEFAULT_CONFIG,
-    statusReports: true,
     icebreaker: false,
     turnSeconds: scenario.turnSeconds,
     discussionRounds: 2,

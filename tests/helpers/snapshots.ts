@@ -175,6 +175,8 @@ const EXAMINATION_PHASES: ReadonlySet<Phase> = new Set<Phase>([
 function defaultDayNumber(phase: Phase, startWithDay: boolean): number {
   if (phase === 'lobby' || phase === 'intro') return 0;
   if (phase === 'blackout' || phase === 'lights_on') return startWithDay ? 1 : 0;
+  // The first status vote is the Day 2 morning (build/03 section 5).
+  if (phase === 'day_status_vote') return 2;
   return 1;
 }
 
@@ -512,8 +514,10 @@ export function buildTable(options: BuildTableOptions): TableSnapshot {
 
   const aliveSeats = seats.filter((s) => s.alive);
   const dayNumber = options.dayNumber ?? defaultDayNumber(phase, startWithDay);
+  // The first status vote is the Day 2 morning (build/03 section 5), so the fixture spends one report each morning from
+  // Day 2: a report exists from Day 3, and it is the previous morning's.
   const latestStatusReport =
-    dayNumber >= 2
+    dayNumber >= 3
       ? {
           day: dayNumber - 1,
           hunters: aliveSeats.filter((s) => s.role !== 'infiltrator').length,
@@ -526,7 +530,7 @@ export function buildTable(options: BuildTableOptions): TableSnapshot {
     roomCode,
     phase,
     dayNumber,
-    statusReportsRemaining: Math.max(0, STATUS_REPORT_LIMIT - Math.max(0, dayNumber - 1)),
+    statusReportsRemaining: Math.max(0, STATUS_REPORT_LIMIT - Math.max(0, dayNumber - 2)),
     config,
     seats,
     phaseEndsAt: clockSeconds === null ? null : FIXTURE_CLOCK_MS + clockSeconds * 1000,

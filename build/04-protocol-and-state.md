@@ -270,7 +270,7 @@ A → start
 
 ```
 all ← state {phase:'intro', …}        all ← narration {kind:'info'}      each ← notice (role)
-… status vote (only when `config.statusReports` is on), ice breaker announcement …
+… ice breaker announcement (Day 1 never holds the status vote, even with `config.statusReports` on) …
 all ← state {phase:'day_discussion', currentSpeakerSeat: 2, turnEndsAt}
 P2 → say {text}                       P2 ← notice "Sent. …"   P2 ← state {priv.submitted:true, sentText}
 P2 → say {text2}                      P2 ← notice "Updated. …"

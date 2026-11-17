@@ -52,7 +52,7 @@ describe('phase labels', () => {
     expect(phaseLabel(view(humansTable('blackout', { dayNumber: 1, blackoutRound: 1 }), 0).pub)).toBe('Blackout 2 · signal 1/2');
     expect(phaseLabel(view(aiTable('day_discussion', { icebreaker: { question: null } }), 1).pub)).toBe('Day 1 · ice breaker');
     expect(phaseLabel(view(aiTable('day_discussion', { discussionRound: 2 }), 1).pub)).toBe('Day 1 · discussion 2');
-    expect(phaseLabel(view(aiTable('day_status_vote'), 1).pub)).toBe('Day 1 · status report vote');
+    expect(phaseLabel(view(aiTable('day_status_vote'), 1).pub)).toBe('Day 2 · status report vote');
     expect(phaseLabel(view(aiTable('day_result'), 1).pub)).toBe('Day 1 · verdict');
   });
 });
@@ -283,7 +283,7 @@ describe('status reports and evidence', () => {
     vi.resetModules();
     vi.doMock('../../src/shared/protocol.js', async (original) => ({ ...(await original<object>()), STATUS_REPORT_LIMIT: 3 }));
     const model = await import('../../src/client/hud-model.js');
-    const { pub, priv } = view(withReports({ statusReportsRemaining: 2, latestStatusReport: { day: 1, hunters: 3, infiltrators: 1 } }), 3);
+    const { pub, priv } = view(withReports({ dayNumber: 2, statusReportsRemaining: 2, latestStatusReport: { day: 2, hunters: 3, infiltrators: 1 } }), 3);
     expect(text(model.roleCardHtml(pub, priv))).toContain('2 of 3 reports remaining.');
     vi.doUnmock('../../src/shared/protocol.js');
     vi.resetModules();
@@ -305,7 +305,7 @@ describe('status reports and evidence', () => {
   });
 
   it('a spectator card shows the report block only on a table that holds them', () => {
-    const report = { latestStatusReport: { day: 1, hunters: 3, infiltrators: 1 } };
+    const report = { dayNumber: 2, latestStatusReport: { day: 2, hunters: 3, infiltrators: 1 } };
     const off = spectator(aiTable('day_discussion', report));
     expect(text(roleCardHtml(off.pub, off.priv))).not.toMatch(/status report/i);
     const on = spectator(withReports(report));

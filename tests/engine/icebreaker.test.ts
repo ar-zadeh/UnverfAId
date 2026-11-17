@@ -8,11 +8,10 @@
 // constructs the Game from the same helper doubles. Private fields are reached by bracket access, as the
 // other engine tests do: `killSeats` marks seats dead, and the Day 2 check sets the day number.
 //
-// Timeline with the default config plus status reports on (they are off by default, and the vote shapes the times
-// below). The intro holds 10,000 ms. The Day 1 status window is 15,000 ms and
-// its result hold 9,000 ms, so discussion opens at 34,000 ms. The ice breaker deadline is 40,000 ms
+// Timeline with the default config (status reports off; Day 1 never holds the status vote anyway, build/03
+// section 5). The intro holds 10,000 ms, so discussion opens at 10,000 ms. The ice breaker deadline is 40,000 ms
 // (ICEBREAKER_WAIT_MS). A turn lasts turnSeconds, 30,000 ms. With 4 humans and 2 AI there are 6 ice
-// breaker turns, so the ice breaker ends at 214,000 ms.
+// breaker turns, so the ice breaker ends at 190,000 ms.
 //
 // Each accepted case has a contrasting case. The deadline checks use a question at 39,999 ms (accepted)
 // against one at 40,000 ms (discarded), and the late-after-abort check has a control that resolves the
@@ -38,8 +37,8 @@ import { createScriptedModerator, type ScriptedModeratorHandle } from '../helper
 import { aiSeatsOf, killSeats, narrationTexts, nth } from '../helpers/engine-fixtures.js';
 import { createGame, DEFAULT_START_MS } from '../helpers/game-driver.js';
 
-/** Clock time when discussion opens with status reports on (intro + status window + result hold). */
-const DISCUSSION_MS = 34_000;
+/** Clock time when discussion opens: the end of the intro. */
+const DISCUSSION_MS = 10_000;
 /** The ice breaker deadline with pauseScale 1: gameStartedAt + ICEBREAKER_WAIT_MS. */
 const DEADLINE_MS = 40_000;
 /** One speaking turn: turnSeconds 30. */
@@ -116,7 +115,7 @@ function build(options: BuildOptions): Built {
     questions: options.questions,
     history: options.history,
     pauseScale: options.pauseScale,
-    config: { statusReports: true, ...options.config },
+    config: { ...options.config },
   });
   games.push(driver.game);
   return { game: driver.game, clock: driver.clock, host: driver.host, history: driver.history, humanIds, screens };
@@ -370,7 +369,7 @@ describe('ENG-ICE-02: the generated question, the deadline, and the fallback', (
     expect(p.requests[0]?.deadlineAt).toBe(atMs(DEADLINE_MS));
     expect(p.requests[0]?.side).toBe('ai');
 
-    // With pauseScale 1.5 the intro is 15,000 ms, the result hold 13,500 ms, and the deadline 60,000 ms.
+    // With pauseScale 1.5 the intro is 15,000 ms and the deadline 60,000 ms.
     const scaledClock = createFakeClock(DEFAULT_START_MS);
     const scaled = scriptedProvider(scaledClock);
     const s = build({ clock: scaledClock, mode: 'ai', seed: 21, questions: scaled.provider, pauseScale: 1.5 });
@@ -532,10 +531,11 @@ describe('ENG-ICE-02 ENG-LIFE-07 ENG-AI-06: no provider, no Audience, and the ca
   });
 
   it('ENG-INTRO-04 ENG-ICE-02: a deadline already past when discussion opens uses the fallback at once and starts no call', async () => {
-    // With pauseScale 0.5 the deadline is 20,000 ms, and discussion opens at 24,500 ms.
+    // With pauseScale 0.5 the deadline is 20,000 ms. A day-first Day 1 opens at the end of the 5,000 ms intro, before
+    // it, so this table opens with a blackout: its two unscaled 15,000 ms rounds put the Day 1 discussion after it.
     const clock = createFakeClock(DEFAULT_START_MS);
     const p = scriptedProvider(clock, { when: () => atMs(21_000), value: 'Too slow?' });
-    const b = build({ clock, mode: 'ai', seed: 34, questions: p.provider, pauseScale: 0.5 });
+    const b = build({ clock, mode: 'ai', seed: 34, questions: p.provider, pauseScale: 0.5, config: { startWithDay: false } });
     void b.game.run();
     await until(clock, () => b.game.phase === 'day_discussion', 'discussion');
     expect(p.requests).toHaveLength(0);

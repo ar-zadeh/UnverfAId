@@ -146,7 +146,7 @@ function tableLines(identity: BrainIdentity, config: GameConfig, table: TableInf
   );
   // Status reports are an optional table setting (off by default), so the AI hear about them only when they exist.
   const statusReports = config.statusReports
-    ? ` At the beginning of each morning while reports remain, everyone still alive may raise a hand to request a status report. MORE THAN HALF of all living players must raise a hand. The table has only ${numberWord(STATUS_REPORT_LIMIT)} reports for the whole game: a successful vote spends one and reveals the remaining Hunter and Infiltrator counts (Guardians and Examiners count as Hunters), without identifying individual roles. A rejected vote spends none.`
+    ? ` From Day 2, at the beginning of each morning while reports remain, everyone still alive may raise a hand to request a status report. MORE THAN HALF of all living players must raise a hand. The table has only ${numberWord(STATUS_REPORT_LIMIT)} reports for the whole game: a successful vote spends one and reveals the remaining Hunter and Infiltrator counts (Guardians and Examiners count as Hunters), without identifying individual roles. A rejected vote spends none.`
     : '';
   lines.push(`- Eliminated players' roles stay hidden until the game ends.${statusReports}`);
   lines.push(

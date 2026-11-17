@@ -1,6 +1,6 @@
 // Shared fixtures for the 02-rules-engine suites (ENG-TEST-01, ENG-TEST-08). Test-only: nothing under src/ imports it.
 // Read helpers go through the public surfaces (the recording host and `Game.snapshot()`). Two helpers reach into the
-// private table or queue on purpose, and their declarations say so: `killSeats` and `spyQueue`.
+// private table, slots or queue on purpose, and their declarations say so: `killSeats`, `holdUntilDayTwo` and `spyQueue`.
 // Failing controls (host wrappers that cheat) live in engine-controls.ts. Expected values and oracles live in
 // engine-oracles.ts. A suite's own scenario builders stay in that suite's file.
 
@@ -355,6 +355,38 @@ export function narrowTo(driver: GameDriver, living: number): void {
   const alive = driver.game.snapshot().seats.filter((seat) => seat.alive).length;
   if (alive !== living) {
     throw new Error(`narrowTo: expected ${living} living players, found ${alive}`);
+  }
+}
+
+/**
+ * Test-only: replaces every slot before Day 2 with a short hold, so a test reaches the Day 2 morning (the first
+ * possible status vote, build/03 section 5) with the table it set up. Day 1's discussion, accusations and result, and
+ * the blackouts and lights on before Day 2, each set their phase and wait `holdMs` on the Clock. A held blackout still
+ * writes its Transcript header, so the allies are introduced as after a real one. Nobody dies and no Brain is asked.
+ * From Day 2 the real slots run. Call it before the Game starts.
+ */
+export function holdUntilDayTwo(driver: Pick<GameDriver, 'game' | 'clock'>, holdMs = 1_000): void {
+  const { game, clock } = driver;
+  const table = game['table'];
+  const slots = {
+    discussion: 'day_discussion',
+    accusations: 'day_accuse',
+    dayResultNoTrial: 'day_result',
+    blackout: 'blackout',
+    lightsOn: 'lights_on',
+  } as const;
+  for (const [slot, phase] of Object.entries(slots) as [keyof typeof slots, (typeof slots)[keyof typeof slots]][]) {
+    const real = game[slot].bind(game);
+    game[slot] = async (): Promise<void> => {
+      if (table.dayNumber >= 2) {
+        return real();
+      }
+      if (phase === 'blackout') {
+        game['log'].addPhase('blackout', game['blackoutNumber']());
+      }
+      game['beginPhase'](phase);
+      await game['waitUntil'](clock.now() + holdMs);
+    };
   }
 }
 

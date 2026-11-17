@@ -169,8 +169,9 @@ Status hands are separate from elimination votes and reactions:
   that `config.statusReports` is public and accurate in every phase and mode, and
   that the HUD role card, tours, AI prompt and lobby copy show reports only when
   the setting is on. Run a reconnect with it on and off.
-- With the setting on, Day 1 and later mornings vote before speaking while
-  reports remain. Duration is `min(voteSeconds, 15)` seconds. Require more than
+- With the setting on, Day 1 never votes: it goes straight to the discussion,
+  with no `day_status_vote` state, no AI `statusVote` call, and both reports
+  left. From Day 2, each morning votes before speaking while reports remain. Duration is `min(voteSeconds, 15)` seconds. Require more than
   half living players, for example four of six.
 - Hands are immediately public, sorted, idempotent, and removable. Resolve only
   at deadline. Failure spends/reveals nothing; success spends one of two reports

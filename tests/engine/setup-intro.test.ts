@@ -31,7 +31,7 @@ import {
   type GameDriver,
 } from '../helpers/game-driver.js';
 import { createRecordingHost } from '../helpers/recording-host.js';
-import { humanSeatRecordsOf, recordingBrains } from '../helpers/engine-fixtures.js';
+import { holdUntilDayTwo, humanSeatRecordsOf, recordingBrains } from '../helpers/engine-fixtures.js';
 
 // ---------------------------------------------------------------------------
 // Literal expectations (build/03 section 4, build/06 section 5, ENG-INTRO-01 to 03)
@@ -729,7 +729,7 @@ describe('ENG-NARR-03: the announce function logs only logged templates', () => 
 // ---------------------------------------------------------------------------
 
 describe('ENG-LIFE-01 and ENG-SVC-03: the intro holds for the scaled INTRO_MS', () => {
-  it('scale 1: intro holds until 10,000 ms, then day 1 starts its status vote', async () => {
+  it('scale 1 with status reports on: intro holds until 10,000 ms, then Day 1 opens the discussion, because Day 1 never holds the vote', async () => {
     const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1, config: { statusReports: true } });
     const outcome = driver.run();
     expect(driver.game.phase).toBe('intro');
@@ -739,15 +739,27 @@ describe('ENG-LIFE-01 and ENG-SVC-03: the intro holds for the scaled INTRO_MS', 
     expect(driver.game.phase).toBe('intro');
 
     await driver.clock.advance(1);
-    expect(driver.game.phase).toBe('day_status_vote');
+    expect(driver.game.phase).toBe('day_discussion');
     expect(driver.game.snapshot().dayNumber).toBe(1);
-    // The status vote window is 15,000 ms (never 25,000 ms). It opens at the end of the 10,000 ms intro,
-    // so its deadline is 25,000 ms after game start: statusVoteStartedAt + min(15,000, voteSeconds * 1000),
-    // with the default voteSeconds of 30.
-    const INTRO_MS = 10_000;
+    expect(driver.game.snapshot().statusVote).toBeNull();
+    expect(driver.game.snapshot().statusReportsRemaining).toBe(2);
+
+    driver.game.abort();
+    await expect(outcome).resolves.toEqual({ kind: 'aborted' });
+  });
+
+  it('scale 1 with status reports on: the Day 2 vote window is 15,000 ms, min(15,000, voteSeconds * 1000) at the default voteSeconds of 30', async () => {
+    const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1, config: { statusReports: true } });
+    // Day 1 and its blackout are 1,000 ms holds, so the Day 2 vote opens at 10,000 + 5 × 1,000 = 15,000 ms.
+    holdUntilDayTwo(driver);
+    const outcome = driver.run();
+    await driver.clock.advance(15_000);
+    expect(driver.game.phase).toBe('day_status_vote');
+    expect(driver.game.snapshot().dayNumber).toBe(2);
+    const VOTE_OPENS_AT = 15_000;
     const DEFAULT_VOTE_SECONDS = 30;
     const WINDOW_MS = Math.min(15_000, DEFAULT_VOTE_SECONDS * 1000);
-    expect(driver.game.snapshot().phaseEndsAt).toBe(DEFAULT_START_MS + INTRO_MS + WINDOW_MS);
+    expect(driver.game.snapshot().phaseEndsAt).toBe(DEFAULT_START_MS + VOTE_OPENS_AT + WINDOW_MS);
 
     driver.game.abort();
     await expect(outcome).resolves.toEqual({ kind: 'aborted' });
@@ -771,13 +783,14 @@ describe('ENG-LIFE-01 and ENG-SVC-03: the intro holds for the scaled INTRO_MS', 
     await expect(outcome).resolves.toEqual({ kind: 'aborted' });
   });
 
-  it('ENG-LIFE-01 and ENG-SVC-03: voteSeconds 10 gives a 10,000 ms status vote window, so the deadline is start + 20,000 ms', async () => {
+  it('ENG-LIFE-01 and ENG-SVC-03: voteSeconds 10 gives a 10,000 ms status vote window, so the Day 2 deadline is start + 25,000 ms', async () => {
     const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1, config: { voteSeconds: 10, statusReports: true } });
+    holdUntilDayTwo(driver);
     const outcome = driver.run();
-    await driver.clock.advance(10_000);
+    await driver.clock.advance(15_000);
     expect(driver.game.phase).toBe('day_status_vote');
-    // statusVoteStartedAt (start + 10,000) + min(15,000, 10 * 1000) = start + 20,000.
-    expect(driver.game.snapshot().phaseEndsAt).toBe(DEFAULT_START_MS + 10_000 + 10_000);
+    // statusVoteStartedAt (start + 15,000, after the held Day 1) + min(15,000, 10 * 1000) = start + 25,000.
+    expect(driver.game.snapshot().phaseEndsAt).toBe(DEFAULT_START_MS + 15_000 + 10_000);
 
     driver.game.abort();
     await expect(outcome).resolves.toEqual({ kind: 'aborted' });
@@ -800,14 +813,16 @@ describe('ENG-LIFE-01 and ENG-SVC-03: the intro holds for the scaled INTRO_MS', 
 
   it('the status vote window waits on its window-end timer and sends nothing more while it waits', async () => {
     const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1, config: { statusReports: true } });
+    holdUntilDayTwo(driver);
     const outcome = driver.run();
-    await driver.clock.advance(10_000);
+    await driver.clock.advance(15_000);
+    expect(driver.game.phase).toBe('day_status_vote');
     const sent = driver.host.publicLog.length;
-    // The status vote opened at 10,000 ms and its window ends 15,000 ms later. The pending timers are the
-    // window-end wait and any per-AI call deadline timers. A call deadline sits before the window end, so
-    // the earliest pending due time must be the window end. The exact timer count is not asserted: it
-    // depends on whether the fallback AI calls settle within the clock's microtask turns.
-    const windowEnd = DEFAULT_START_MS + 10_000 + 15_000;
+    // The Day 2 status vote opened at 15,000 ms (Day 1 and its blackout are held) and its window ends 15,000 ms
+    // later. The pending timers are the window-end wait and any per-AI call deadline timers. A call deadline sits
+    // before the window end, so the earliest pending due time must be the window end. The exact timer count is not
+    // asserted: it depends on whether the fallback AI calls settle within the clock's microtask turns.
+    const windowEnd = DEFAULT_START_MS + 15_000 + 15_000;
     expect(driver.clock.nextDueAt()).toBe(windowEnd);
 
     // Wait up to one millisecond before the window end. At the window end the vote closes and its
@@ -825,10 +840,9 @@ describe('ENG-LIFE-01 and ENG-SVC-03: the intro holds for the scaled INTRO_MS', 
   it('a placeholder slot parks: no timer is left, and no state is sent while it waits (discussion placeholder)', async () => {
     const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1 });
     const outcome = driver.run();
-    // Status reports are off by default, so the intro (10,000 ms) hands straight to the discussion. With them on it would be:
-    // intro 10,000 ms, then the status vote window 15,000 ms (25,000 ms), then the result hold
-    // pauseMs(RESULT_MS) = 9,000 ms at scale 1 (34,000 ms) when status reports are on. Discussion is no longer a parked placeholder
-    // (task 8.1): its first real turn opens at 10,000 ms and runs its full turnSeconds (30 s).
+    // Day 1 never holds the status vote (and status reports are off by default), so the intro (10,000 ms) hands
+    // straight to the discussion. Discussion is no longer a parked placeholder (task 8.1): its first real turn opens
+    // at 10,000 ms and runs its full turnSeconds (30 s).
     await driver.clock.advance(10_000);
     expect(driver.game.phase).toBe('day_discussion');
     const turnOpenedAt = driver.clock.now();
@@ -878,10 +892,11 @@ describe('ENG-LIFE-02: day-first and blackout-first numbering', () => {
     await expect(outcome).resolves.toEqual({ kind: 'aborted' });
   });
 
-  it('day-first with status reports on: the first slot is the status vote with dayNumber 1, and the first blackout is Blackout 2', async () => {
+  it('day-first with status reports on: Day 1 opens with the discussion, the first blackout is Blackout 2, and the first status vote is Day 2', async () => {
     const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1, config: { statusReports: true } });
     const game = driver.game;
     const calls: string[] = [];
+    let blackouts = 0;
     const day = (name: Slot): SlotBody => async () => {
       calls.push(`${name}:${game.snapshot().dayNumber}`);
     };
@@ -890,25 +905,34 @@ describe('ENG-LIFE-02: day-first and blackout-first numbering', () => {
       discussion: day('discussion'),
       accusations: day('accusations'),
       dayResultNoTrial: day('dayResultNoTrial'),
+      lightsOn: day('lightsOn'),
       blackout: async () => {
+        blackouts += 1;
         calls.push(`blackout:${blackoutNumberOf(game)}`);
-        game.abort();
-        await neverSettles();
+        if (blackouts === 2) {
+          game.abort();
+          await neverSettles();
+        }
       },
     });
     const outcome = driver.run();
     await driver.clock.advance(10_000);
     await expect(outcome).resolves.toEqual({ kind: 'aborted' });
     expect(calls).toEqual([
-      'statusVote:1',
       'discussion:1',
       'accusations:1',
       'dayResultNoTrial:1',
       'blackout:2',
+      'lightsOn:1',
+      'statusVote:2',
+      'discussion:2',
+      'accusations:2',
+      'dayResultNoTrial:2',
+      'blackout:3',
     ]);
   });
 
-  it('blackout-first: blackout 1 at dayNumber 0, then lights on, then day 1, then blackout 2', async () => {
+  it('blackout-first: blackout 1 at dayNumber 0, then lights on, then day 1 with no status vote, then blackout 2, and the vote on Day 2', async () => {
     const driver = createGame({ mode: 'ai', humans: 4, ais: 2, seed: 1, config: { startWithDay: false, statusReports: true } });
     const game = driver.game;
     const calls: string[] = [];
@@ -921,7 +945,7 @@ describe('ENG-LIFE-02: day-first and blackout-first numbering', () => {
         blackouts += 1;
         const number = blackoutNumberOf(game);
         calls.push(`blackout:${blackouts}:${game.snapshot().dayNumber}:${number}`);
-        if (blackouts === 2) {
+        if (blackouts === 3) {
           game.abort();
           await neverSettles();
         }
@@ -938,11 +962,16 @@ describe('ENG-LIFE-02: day-first and blackout-first numbering', () => {
     expect(calls).toEqual([
       'blackout:1:0:1',
       'lightsOn:0',
-      'statusVote:1',
       'discussion:1',
       'accusations:1',
       'dayResultNoTrial:1',
       'blackout:2:1:2',
+      'lightsOn:1',
+      'statusVote:2',
+      'discussion:2',
+      'accusations:2',
+      'dayResultNoTrial:2',
+      'blackout:3:2:3',
     ]);
   });
 
@@ -962,16 +991,30 @@ describe('ENG-LIFE-02: day-first and blackout-first numbering', () => {
       discussion: day('discussion'),
       accusations: day('accusations'),
       dayResultNoTrial: day('dayResultNoTrial'),
+      lightsOn: day('lightsOn'),
       blackout: async () => {
         calls.push('blackout');
-        game.abort();
-        await neverSettles();
+        // Day 1 never holds the vote, so the check that matters is the Day 2 morning: abort at the second blackout.
+        if (calls.filter((call) => call === 'blackout').length === 2) {
+          game.abort();
+          await neverSettles();
+        }
       },
     });
     const outcome = driver.run();
     await driver.clock.advance(10_000);
     await expect(outcome).resolves.toEqual({ kind: 'aborted' });
-    expect(calls).toEqual(['discussion', 'accusations', 'dayResultNoTrial', 'blackout']);
+    expect(calls).toEqual([
+      'discussion',
+      'accusations',
+      'dayResultNoTrial',
+      'blackout',
+      'lightsOn',
+      'discussion',
+      'accusations',
+      'dayResultNoTrial',
+      'blackout',
+    ]);
   });
 
   it('contrast: with the default settings the status vote slot is never entered, though a report remains', async () => {
@@ -990,16 +1033,30 @@ describe('ENG-LIFE-02: day-first and blackout-first numbering', () => {
       discussion: day('discussion'),
       accusations: day('accusations'),
       dayResultNoTrial: day('dayResultNoTrial'),
+      lightsOn: day('lightsOn'),
       blackout: async () => {
         calls.push('blackout');
-        game.abort();
-        await neverSettles();
+        // Run through the Day 2 morning, the first one that could hold a vote with the setting on.
+        if (calls.filter((call) => call === 'blackout').length === 2) {
+          game.abort();
+          await neverSettles();
+        }
       },
     });
     const outcome = driver.run();
     await driver.clock.advance(10_000);
     await expect(outcome).resolves.toEqual({ kind: 'aborted' });
-    expect(calls).toEqual(['discussion:1', 'accusations:1', 'dayResultNoTrial:1', 'blackout']);
+    expect(calls).toEqual([
+      'discussion:1',
+      'accusations:1',
+      'dayResultNoTrial:1',
+      'blackout',
+      'lightsOn:1',
+      'discussion:2',
+      'accusations:2',
+      'dayResultNoTrial:2',
+      'blackout',
+    ]);
   });
 });
 

@@ -5,7 +5,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { withBrainDoubles, withModeratorDouble } from '../helpers/engine-doubles.js';
-import { QUIET_CONFIG, humanSeatRecordsOf, noticeTexts, privateOf, quietBrainFactory } from '../helpers/engine-fixtures.js';
+import { QUIET_CONFIG, holdUntilDayTwo, humanSeatRecordsOf, noticeTexts, privateOf, quietBrainFactory, stepUntil } from '../helpers/engine-fixtures.js';
 import { settle } from '../helpers/fake-clock.js';
 import { allowAllModerator, createGame, playScripted, type GameDriver } from '../helpers/game-driver.js';
 import {
@@ -51,11 +51,13 @@ function checkNoMessageAfter(trace: Trace, abortAt: number): string[] {
 
 /**
  * The trace of a day with one AI status hand. `mode` decides when the held hand is answered: never ('none'), after its
- * window closed ('late'), or inside the window ('early'). Every AI status call is held by the doubles.
+ * window closed ('late'), or inside the window ('early'). Every AI status call is held by the doubles. The first vote is
+ * the Day 2 morning, so Day 1 and its blackout are short holds and the case runs to the Day 2 result.
  */
 async function statusCase(seed: number, mode: 'none' | 'late' | 'early'): Promise<{ trace: Trace; reportPublished: boolean }> {
   const doubles = withBrainDoubles(quietBrainFactory(), { statusVote: { kind: 'deferred' } });
   const driver = dayTable(seed, doubles.factory);
+  holdUntilDayTwo(driver);
   const trace = recordTrace(driver);
   void driver.run();
   if (mode === 'early') {
@@ -65,7 +67,7 @@ async function statusCase(seed: number, mode: 'none' | 'late' | 'early'): Promis
       held.resolve(true);
     }
   }
-  await driver.advanceToPhase('day_result');
+  await stepUntil(driver, () => driver.game.phase === 'day_result' && driver.game.snapshot().dayNumber === 2);
   if (mode === 'late') {
     for (const held of doubles.held.filter((entry) => entry.method === 'statusVote')) {
       held.resolve(true);
@@ -288,9 +290,10 @@ describe('ENG-TEST-07: the failing controls of the cancellation checks', () => {
     // A late status hand is applied only in the trace of a window the control reopens, so the late-hand check rejects it.
     const doubles = withBrainDoubles(quietBrainFactory(), { statusVote: { kind: 'deferred' } });
     const statusDriver = dayTable(103, doubles.factory);
+    holdUntilDayTwo(statusDriver);
     const statusTrace = recordTrace(statusDriver);
     void statusDriver.run();
-    await statusDriver.advanceToPhase('day_discussion');
+    await stepUntil(statusDriver, () => statusDriver.game.phase === 'day_discussion' && statusDriver.game.snapshot().dayNumber === 2);
     expect(checkNoLateStatusHand(statusTrace)).toEqual([]);
     expect(checkNoLateStatusHand(lateStatusControl(statusTrace, 'h0'))).not.toEqual([]);
     expect(privateOf(statusDriver.host, 'h0')?.statusVoteRaised).toBe(false);

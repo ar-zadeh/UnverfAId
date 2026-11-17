@@ -37,6 +37,7 @@ import { createFakeClock, settle, type FakeClock } from '../helpers/fake-clock.j
 import { createRecordingHost, type PublicMessage, type RecordingHost } from '../helpers/recording-host.js';
 import { APPROVED_PREFIX, livingCounts } from '../helpers/engine-oracles.js';
 import { forgingHost } from '../helpers/engine-controls.js';
+import { holdUntilDayTwo } from '../helpers/engine-fixtures.js';
 import { createGame, fallbackBrainFactory, STEP_MS } from '../helpers/game-driver.js';
 
 /** Runs per property. ENG-TEST-10 requires at least 100. */
@@ -184,10 +185,13 @@ function buildGame(scenario: Scenario, forged: boolean): { game: Game; clock: Fa
     wrapHost: forged ? (host) => forgingHost(host, () => driver?.game) : undefined,
   });
   driver = built;
+  // The first status vote is the Day 2 morning (build/03 section 5). Day 1 and its blackout are short holds, so nobody
+  // dies before the vote.
+  holdUntilDayTwo(built);
   return { game: built.game, clock: built.clock, host: built.host };
 }
 
-/** The expected vote outcome. Eligible is the living count, and every seat is alive on Day 1. */
+/** The expected vote outcome. Eligible is the living count, and every seat is alive at the Day 2 vote (Day 1 is held). */
 function oracleFor(scenario: Scenario, seats: readonly SnapshotSeat[]): Oracle {
   const living = seats.filter((seat) => seat.alive);
   const eligible = living.length;
@@ -313,7 +317,7 @@ function killSeat(game: Game, seat: number): void {
 }
 
 /**
- * Plays one Day 1 status vote. Humans send `status_vote` messages, AI seats answer through their Brains, the
+ * Plays one Day 2 status vote. Humans send `status_vote` messages, AI seats answer through their Brains, the
  * window closes at the Game's own deadline, and then a random living seat dies and the state is pushed. The Game
  * then runs past the result hold. The Game is aborted in every case, and its run promise is awaited.
  */
@@ -385,7 +389,7 @@ async function playVote(scenario: Scenario, forged: boolean): Promise<Trace> {
 function checkVote(trace: Trace): void {
   const { oracle, closed, final, host, entries, reportsAtStart } = trace;
   const report: StatusReport | null = oracle.approved
-    ? { day: 1, hunters: oracle.hunters, infiltrators: oracle.infiltrators }
+    ? { day: 2, hunters: oracle.hunters, infiltrators: oracle.infiltrators }
     : null;
   const remaining = oracle.approved ? reportsAtStart - 1 : reportsAtStart;
 
@@ -453,7 +457,7 @@ function leakFree(trace: Trace): string[] {
 // ---------------------------------------------------------------------------------------------
 
 describe('Property 20: hidden-count leakage (ENG-STAT-06, ENG-STAT-07, ENG-TEST-10)', () => {
-  it('ENG-STAT-06, ENG-STAT-07: every generated Day 1 vote publishes the oracle outcome, and a rejection leaks no count', async () => {
+  it('ENG-STAT-06, ENG-STAT-07: every generated Day 2 vote publishes the oracle outcome, and a rejection leaks no count', async () => {
     let approvals = 0;
     let rejections = 0;
     await fc.assert(
@@ -494,7 +498,7 @@ describe('Property 20: hidden-count leakage (ENG-STAT-06, ENG-STAT-07, ENG-TEST-
     const approved: ServerMessage = {
       t: 'narration',
       kind: 'vote',
-      text: approvedText({ day: 1, hunters: 4, infiltrators: 2 }, 1),
+      text: approvedText({ day: 2, hunters: 4, infiltrators: 2 }, 1),
     };
     const rejected: ServerMessage = {
       t: 'narration',
@@ -503,6 +507,6 @@ describe('Property 20: hidden-count leakage (ENG-STAT-06, ENG-STAT-07, ENG-TEST-
     };
     expect(leakViolations([approved], [])).not.toEqual([]);
     expect(leakViolations([rejected], [])).toEqual([]);
-    expect(leakViolations([], [{ kind: 'statusReport', day: 1, hunters: 4, infiltrators: 2 }])).not.toEqual([]);
+    expect(leakViolations([], [{ kind: 'statusReport', day: 2, hunters: 4, infiltrators: 2 }])).not.toEqual([]);
   });
 });

@@ -5,9 +5,9 @@
 // requirements (ENG-TURN-03, ENG-TURN-04, ENG-SCR-04) and from the timing brief (turnSeconds 30 s,
 // DRAFT_SETTLE_MS 1,200 ms, and the 2,000 ms cap of the AI budget margin).
 //
-// Timeline used by every discussion test, which turns status reports on (they are off by default): the intro holds
-// 10,000 ms, the Day 1 status window 15,000 ms, and the result hold 9,000 ms, so the first turn opens at 34,000 ms
-// after the start. Each later turn opens when the previous one reveals, 30,000 ms later.
+// Timeline used by every discussion test, which turns status reports on (they are off by default). Day 1 never holds
+// the status vote (build/03 section 5), so the first turn opens when the 10,000 ms intro ends, 10,000 ms after the
+// start. Each later turn opens when the previous one reveals, 30,000 ms later.
 //
 // Private machinery is reached by bracket access, the same way status-vote.test.ts does it. The
 // `killSeats` helper edits a seat record of the private table, and `spyQueue` wraps the private `queue`
@@ -21,16 +21,16 @@ import { settle, type FakeClock } from '../helpers/fake-clock.js';
 import type { RecordingHost } from '../helpers/recording-host.js';
 import { createGame, DEFAULT_START_MS, type CreateGameOptions, type GameDriver } from '../helpers/game-driver.js';
 import { scriptedBrainFactory, type BrainCall, type ScriptedBrainFactory, type ScriptedBrainHandle, type ScriptedOutcome } from '../helpers/scripted-brain.js';
-import { createDriverRegistry, humanIdOf, humanIdsOf, humanSeatsOf, killAiSeats, killHumanSeats, killSeats, lastPubOf, livingCodenamesOf, noticesOf, nth, publicStatesOf, revealsOf, spyQueue, type QueueCall } from '../helpers/engine-fixtures.js';
+import { createDriverRegistry, humanIdOf, humanIdsOf, humanSeatsOf, holdUntilDayTwo, killAiSeats, killHumanSeats, killSeats, lastPubOf, livingCodenamesOf, noticesOf, nth, publicStatesOf, revealsOf, spyQueue, type QueueCall } from '../helpers/engine-fixtures.js';
 
-/** A driver with the status vote on, so the absolute times below include the morning vote (off by default). */
+/** A driver with the status vote on (off by default). The vote is held from Day 2, so Day 1's times below do not include it. */
 function voteGame(options: CreateGameOptions): GameDriver {
   return drivers.track(createGame({ ...options, config: { statusReports: true, ...options.config } }));
 }
 /** The turn length of `turnSeconds` 30. */
 const TURN_MS = 30_000;
-/** The first discussion turn opens this long after the start: intro + status window + result hold. */
-const DISCUSSION_MS = 34_000;
+/** The first discussion turn opens this long after the start: the intro, with no status vote on Day 1. */
+const DISCUSSION_MS = 10_000;
 /** DRAFT_SETTLE_MS (build/03 section 19). */
 const SETTLE_MS = 1_200;
 /** The challenge answer length of `challengeSeconds` 10 in the tests below. */
@@ -342,17 +342,26 @@ describe('ENG-TURN-03 and ENG-TURN-06: explicit sends, notices, and private ackn
 
 describe('ENG-TURN-04: the three rejection notices and their precedence', () => {
   it('ENG-TURN-04: a send during the status vote gets only the speaking-turn notice; the same seat is heard in its discussion turn', async () => {
+    // The first status vote is the Day 2 morning, so Day 1 and its blackout are short holds. Every human sends
+    // during the vote, because the Day 2 speaking order is known only when the discussion opens.
     const driver = voteGame({ mode: 'ai', humans: 4, ais: 2, seed: 25 });
     killAiSeats(driver);
+    holdUntilDayTwo(driver);
     void driver.run();
     await driver.advanceToPhase('day_status_vote');
-    const first = nth(humanSeatsOf(driver.game), 0);
-    const speaker = humanIdOf(driver.game, first);
+    expect(driver.game.snapshot().dayNumber).toBe(2);
 
-    driver.sendAs(first, { t: 'say', text: 'Too early' });
-    expect(noticesOf(driver.host, speaker, 1)).toEqual([{ text: ONLY_DURING, level: 'warn' }]);
+    for (const seat of humanSeatsOf(driver.game)) {
+      driver.sendAs(seat, { t: 'say', text: 'Too early' });
+      expect(noticesOf(driver.host, humanIdOf(driver.game, seat), 1)).toEqual([{ text: ONLY_DURING, level: 'warn' }]);
+    }
 
     await driver.advanceToPhase('day_discussion');
+    const first = driver.game.snapshot().turn?.speakerSeat;
+    if (first === undefined) {
+      throw new Error('the first Day 2 turn did not open');
+    }
+    const speaker = humanIdOf(driver.game, first);
     driver.sendAs(first, { t: 'say', text: 'Now' });
     expect(noticesOf(driver.host, speaker, 1)).toEqual([
       { text: ONLY_DURING, level: 'warn' },

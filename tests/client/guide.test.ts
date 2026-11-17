@@ -96,7 +96,7 @@ describe('phase tours', () => {
     expect(textOf(off)).toContain('Eliminated roles stay hidden until game over.');
     expect(textOf(off)).not.toMatch(/status report|team counts/i);
     const on = aiTable('lights_on', { dayNumber: 1, config: { ...off.config, statusReports: true } });
-    expect(textOf(on)).toContain('A morning majority can request the remaining team counts');
+    expect(textOf(on)).toContain('From Day 2, a morning majority can request the remaining team counts');
   });
 
   it('in table mode the thumbs step points under the message and the challenge tour at the button on it (build/15)', () => {
@@ -576,9 +576,9 @@ describe('HUD in practice mode', () => {
   });
 
   it('shows the status-report block only outside practice', () => {
-    const table = aiTable('day_discussion');
+    const table = aiTable('day_discussion', { dayNumber: 2 });
     const pub = projectPublicState(
-      { ...table, config: { ...table.config, statusReports: true }, latestStatusReport: { day: 1, hunters: 3, infiltrators: 1 } },
+      { ...table, config: { ...table.config, statusReports: true }, latestStatusReport: { day: 2, hunters: 3, infiltrators: 1 } },
       FIXTURE_CLOCK_MS,
     );
     const priv = projectPrivateState(table, humanAt(table, 1));

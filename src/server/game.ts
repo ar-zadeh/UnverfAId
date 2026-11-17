@@ -1479,7 +1479,7 @@ export class Game {
 
   /**
    * The run loop after the intro. A day-first game repeats: day number up, status vote (only when the host
-   * turned `statusReports` on, and while a report remains), discussion, accusations, then the result (no trial,
+   * turned `statusReports` on, from Day 2, and while a report remains), discussion, accusations, then the result (no trial,
    * or trial and final vote), then blackout and lights on. A blackout-first game starts with blackout and
    * lights on. A decided game ends in `over()`. Each slot takes its own phase, and the loop keeps no other state.
    */
@@ -1496,8 +1496,10 @@ export class Game {
       this.table.discussionRound = 0;
       this.log.addPhase('day', this.table.dayNumber);
       // Status reports are a host setting and are off by default (build/03 section 5). With the setting off the
-      // table never enters `day_status_vote`, so no hand, no AI ask and no report is ever spent.
-      if (this.table.config.statusReports && this.table.statusReportsRemaining > 0) {
+      // table never enters `day_status_vote`, so no hand, no AI ask and no report is ever spent. With it on, the
+      // first vote is the Day 2 morning: on Day 1 nobody has been voted out, so a report would only repeat the
+      // dealt counts (or, after a first blackout, the Hunter everyone saw erased).
+      if (this.table.config.statusReports && this.table.dayNumber >= 2 && this.table.statusReportsRemaining > 0) {
         await this.statusVote();
       }
       await this.discussion();

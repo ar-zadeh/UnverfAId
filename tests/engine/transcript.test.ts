@@ -503,7 +503,7 @@ describe('ENG-TRANS-01: every event has a typed entry with a fixed visibility', 
     t.addTrial([ASH]);
     t.addVote({ votes: [{ voterSeat: ASH, targetSeat: null }], eliminatedSeat: null, tie: false });
     t.addStatusVote({
-      day: 1,
+      day: 2,
       raisedSeats: [],
       eligible: 6,
       required: 4,
@@ -973,17 +973,17 @@ describe('ENG-TRANS-06: status vote and status report lines', () => {
   it('ENG-TRANS-06: the team counts of an approved report are found by the same pattern that finds none in a rejection', () => {
     const approved = fresh();
     approved.addStatusVote({
-      day: 1,
+      day: 2,
       raisedSeats: [ASH, BIRCH, CEDAR, DUNE],
       eligible: 6,
       required: 4,
       approved: true,
       reportsRemaining: 1,
     });
-    approved.addStatusReport({ day: 1, hunters: 4, infiltrators: 2 });
+    approved.addStatusReport({ day: 2, hunters: 4, infiltrators: 2 });
     const rejected = fresh();
     rejected.addStatusVote({
-      day: 1,
+      day: 2,
       raisedSeats: [ASH],
       eligible: 6,
       required: 4,
@@ -998,7 +998,7 @@ describe('ENG-TRANS-06: status vote and status report lines', () => {
   it('ENG-TRANS-06: with no hand raised there is no Raised hands line, and with one hand it names one player', () => {
     const none = fresh();
     none.addStatusVote({
-      day: 1,
+      day: 2,
       raisedSeats: [],
       eligible: 6,
       required: 4,
@@ -1007,7 +1007,7 @@ describe('ENG-TRANS-06: status vote and status report lines', () => {
     });
     const one = fresh();
     one.addStatusVote({
-      day: 1,
+      day: 2,
       raisedSeats: [ASH],
       eligible: 6,
       required: 4,
@@ -1017,13 +1017,13 @@ describe('ENG-TRANS-06: status vote and status report lines', () => {
 
     expect(none.renderFor(FLINT)).toBe(
       joined(
-        'Day 1 status report vote: 0/6 raised hands (4 required). Rejected; no report spent.',
+        'Day 2 status report vote: 0/6 raised hands (4 required). Rejected; no report spent.',
         '2 reports remain.',
       ),
     );
     expect(one.renderFor(FLINT)).toBe(
       joined(
-        'Day 1 status report vote: 1/6 raised hands (4 required). Rejected; no report spent.',
+        'Day 2 status report vote: 1/6 raised hands (4 required). Rejected; no report spent.',
         '2 reports remain.',
         '  Raised hands: Ash.',
       ),

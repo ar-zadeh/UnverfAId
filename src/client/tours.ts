@@ -131,7 +131,7 @@ export class TourGuide implements HudGuide {
             {
               target: '#narration:not([hidden])',
               title: 'The Narrator speaks',
-              html: `The result of every blackout and every verdict is announced here. Eliminated roles stay hidden until game over.${pub.config.statusReports ? ' A morning majority can request the remaining team counts, up to twice per game.' : ''}`,
+              html: `The result of every blackout and every verdict is announced here. Eliminated roles stay hidden until game over.${pub.config.statusReports ? ' From Day 2, a morning majority can request the remaining team counts, up to twice per game.' : ''}`,
             },
           ],
         };

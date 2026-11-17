@@ -66,6 +66,11 @@ describe.each(MODES)('a live-wired room game: $name', ({ config, humans }) => {
         case 'speak_turn':
           return { notes: 'watching', message: 'Someone here keeps dodging, and I do not like it.' };
         case 'accusations':
+          // Nobody is accused on Day 1, so even the humans-in-disguise table reaches the Day 2 morning, the first one
+          // that can hold a status vote, and the vote goes through the live wrapper in both modes.
+          if (prompt.includes('Day 1: accusations.')) {
+            return { notes: 'n', accuse: [] };
+          }
           return { notes: 'n', accuse: /chosen from ([^.]+)\.\s/.exec(prompt)?.[1]?.split(', ') ?? [] };
         case 'vote':
           return { notes: 'n', vote: /you raise your hand for \(([^)]+)\)/.exec(prompt)?.[1]?.split(/, | or /)[0] ?? '' };

@@ -280,7 +280,7 @@ Inside `#lobby > .card.wide`, top to bottom:
    - "Challenges: right after someone's message appears, you can raise your hand to answer it out of turn. The hands go up together, then the player who spoke gives the floor to one of them or keeps it, and the one chosen gets a short turn of their own. You get one challenge a day, and the next speaker cannot challenge since their turn is coming anyway. There are no challenges in the ice breaker or the trial."
    - "There is no chat history. Remember who said what; the characters are there to help you."
    - "After the discussion everyone marks every player they suspect. Anyone marked by more than half of the others stands trial, defends themselves in one turn, and then the table votes among the accused. You cannot vote for yourself. Most votes is out; a tie spares everyone."
-   - "React with a thumbs up or thumbs down to what people say. Eliminated roles stay hidden until game over. If the host turns on status reports, each morning you can raise your hand to request one: a majority must agree, and the table gets only two reports per game. The Hunters win by voting out every Infiltrator; the Infiltrators win once they equal or outnumber the Hunters. Asking whether someone is human or AI, or setting tests to expose them, is struck by the Narrator."
+   - "React with a thumbs up or thumbs down to what people say. Eliminated roles stay hidden until game over. If the host turns on status reports, every morning from Day 2 you can raise your hand to request one: a majority must agree, and the table gets only two reports per game. The Hunters win by voting out every Infiltrator; the Infiltrators win once they equal or outnumber the Hunters. Asking whether someone is human or AI, or setting tests to expose them, is struck by the Narrator."
 
 ### 5.2 renderLobby (every `lobby` message)
 
@@ -323,7 +323,7 @@ Every settings control except the model selects has a `name` equal to its `GameC
 | Guardian | checkbox `enableGuardian` | | on | |
 | Examiner | checkbox `enableExaminer` | | on | |
 | Start with a day | checkbox `startWithDay` | | on | |
-| Status reports | checkbox `statusReports` | | **off** | Title "Each morning the table can vote by show of hands to hear how many Hunters and Infiltrators remain; a majority must agree, and the table gets only two reports per game". The `two` is `numberWord(STATUS_REPORT_LIMIT)`. Off by default; turning it on adds the morning vote (03 section 5). |
+| Status reports | checkbox `statusReports` | | **off** | Title "From Day 2, each morning the table can vote by show of hands to hear how many Hunters and Infiltrators remain; a majority must agree, and the table gets only two reports per game". The `two` is `numberWord(STATUS_REPORT_LIMIT)`. Off by default; turning it on adds the morning vote from Day 2, never on Day 1 (03 section 5). |
 | Ice breaker question | checkbox `icebreaker` | | on | Title "Day 1 opens with one question from the Narrator that everyone answers in turn" |
 | Challenges | checkbox `challenges` | | on | Title "Right after a discussion message, players can raise a hand to answer it out of turn; the player who spoke gives the floor to one of them or keeps it" |
 | Challenge seconds | number `challengeSeconds` | 10–120 | 30 | |
@@ -810,7 +810,7 @@ Signal wording (`signalText`, `src/client/hud.ts`), also used for the toast each
 
 #### 7.10.4 Morning status vote (`day_status_vote`)
 
-`src/client/hud.ts`. This phase exists only when the host turned on status reports (off by default). The table may request a status report (how many Hunters and Infiltrators remain); a majority of all living players must raise a hand, and the table gets two reports per game (rules in 03). The tally line is always shown: "**`<raised>`/`<eligible>`** hands raised. **`<required>`** needed. **`<remaining>`/`<STATUS_REPORT_LIMIT>`** reports remain."
+`src/client/hud.ts`. This phase exists only when the host turned on status reports (off by default), and only from Day 2. The table may request a status report (how many Hunters and Infiltrators remain); a majority of all living players must raise a hand, and the table gets two reports per game (rules in 03). The tally line is always shown: "**`<raised>`/`<eligible>`** hands raised. **`<required>`** needed. **`<remaining>`/`<STATUS_REPORT_LIMIT>`** reports remain."
 
 - No vote state yet: "Listen to the Narrator."
 - Resolved: "The table requested a status report." or "The request did not pass. No report was spent.", then the tally.
@@ -1025,7 +1025,7 @@ All are `once` per browser. "Character" targets point at a seat's on-screen box;
 
 **`blackout-hunter`**: one step on `#phase`, "Blackout: you wait in the dark": "There is nothing for you to click. The AI are silently choosing a target; any Guardian or Examiner still at the table is at work. Use the time to plan what you will say by day."
 
-**`lights_on`**: one step on `#narration`, "The Narrator speaks": "The result of every blackout and every verdict is announced here. Eliminated roles stay hidden until game over." and, only when `pub.config.statusReports` is on, " A morning majority can request the remaining team counts, up to twice per game." (The narration banner hides after 8 s; if it is hidden the card is centred.)
+**`lights_on`**: one step on `#narration`, "The Narrator speaks": "The result of every blackout and every verdict is announced here. Eliminated roles stay hidden until game over." and, only when `pub.config.statusReports` is on, " From Day 2, a morning majority can request the remaining team counts, up to twice per game." (The narration banner hides after 8 s; if it is hidden the card is centred.)
 
 **`day-status-vote`**: one step on `#action`, "Request a status report?": "Raise your hand to request the remaining Hunter and Infiltrator counts. Your hand is visible to everyone and can be lowered before time runs out. More than half of all living players must agree. The table gets **two reports for the entire game**; a failed request spends nothing."
 

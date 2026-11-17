@@ -153,6 +153,19 @@ describe('reconnect during a game', () => {
   }, 60_000);
 });
 
+/** Every day and phase the seat's connection was told about, as `day:phase`, in first-seen order. */
+function dayPhasesSeen(conn: FakeConnection): string[] {
+  return [...new Set(conn.of('state').map((state) => `${state.pub.dayNumber}:${state.pub.phase}`))];
+}
+
+/** Advances the clock one second at a time until the connection's last state is in `phase`. */
+async function advanceUntilPhase(h: RoomHarness, conn: FakeConnection, phase: string, limitMs = 3_600_000): Promise<void> {
+  for (let elapsed = 0; elapsed < limitMs && conn.last('state')?.pub.phase !== phase; elapsed += 1_000) {
+    await h.clock.advance(1_000);
+  }
+  expect(conn.last('state')?.pub.phase).toBe(phase);
+}
+
 /** Every phase the seat's connection was told about, in order, without repeats. */
 function phasesSeen(conn: FakeConnection): string[] {
   const seen: string[] = [];
@@ -187,7 +200,7 @@ describe.each(MODES)('status reports are a host setting: $name', ({ config, huma
     }
   }, 60_000);
 
-  it('turned on, Day 1 opens the vote straight after the intro, before any discussion, and every state says so', async () => {
+  it('turned on, Day 1 still goes straight to the discussion, and the first vote opens on the Day 2 morning, before the discussion of that day', async () => {
     const h = createRoomHarness();
     const { seats } = lobbyFor(h, { ...config, statusReports: true }, humans);
     const host = seats[0]?.conn as FakeConnection;
@@ -195,14 +208,17 @@ describe.each(MODES)('status reports are a host setting: $name', ({ config, huma
     h.send(host, { t: 'start' });
     await settle();
     await h.clock.advance(10_000);
-    expect(host.last('state')?.pub.phase).toBe('day_status_vote');
+    expect(host.last('state')?.pub.phase).toBe('day_discussion');
     expect(host.last('state')?.pub.dayNumber).toBe(1);
     await playToGameOver(h, host);
 
     for (const seat of seats) {
-      const phases = phasesSeen(seat.conn);
-      expect(phases.indexOf('day_status_vote'), seat.label).toBeGreaterThan(-1);
-      expect(phases.indexOf('day_status_vote'), seat.label).toBeLessThan(phases.indexOf('day_discussion'));
+      const seen = dayPhasesSeen(seat.conn);
+      expect(seen, seat.label).not.toContain('1:day_status_vote');
+      expect(seen.indexOf('2:day_status_vote'), seat.label).toBeGreaterThan(-1);
+      expect(seen.indexOf('2:day_status_vote'), seat.label).toBeLessThan(seen.indexOf('2:day_discussion'));
+      const dayOne = seat.conn.of('state').filter((state) => state.pub.dayNumber <= 1);
+      expect(dayOne.every((state) => state.pub.statusVote === null && state.pub.statusReportsRemaining === 2), seat.label).toBe(true);
       expect(seat.conn.of('state').every((state) => state.pub.config.statusReports), seat.label).toBe(true);
       expect(seat.conn.of('narration').map((message) => message.text).join('\n'), seat.label).toMatch(/raise your hand if you want a status report/);
     }
@@ -216,8 +232,9 @@ describe('status reports and reconnects', () => {
     const [host, bob, cara] = seats as [Seat, Seat, Seat];
     h.send(host.conn, { t: 'start' });
     await settle();
-    await h.clock.advance(11_000);
-    expect(bob.conn.last('state')?.pub.phase).toBe('day_status_vote');
+    // Day 1 never holds the vote, so the first window is the Day 2 morning.
+    await advanceUntilPhase(h, bob.conn, 'day_status_vote');
+    expect(bob.conn.last('state')?.pub.dayNumber).toBe(2);
     h.send(cara.conn, { t: 'status_vote', raised: true });
     const before = bob.conn.last('state');
 

@@ -3,8 +3,8 @@
 // the documented reason).
 //
 // Offline and deterministic: a fake clock, a recording host, scripted Moderators, and a scripted Brain. No
-// Math.random and no Date.now. Times are literals: a turn is 30,000 ms, the first discussion turn opens 34,000 ms
-// after the start (status reports are off by default, so the tables here turn them on), and a screening deadline
+// Math.random and no Date.now. Times are literals: a turn is 30,000 ms, the first discussion turn opens 10,000 ms
+// after the start (the end of the intro; Day 1 never holds a status vote), and a screening deadline
 // is 30,000 ms after its own start.
 //
 // Timing rule used throughout: the fake clock drains promise continuations only between timers, so every send is
@@ -27,8 +27,8 @@ import { codenameOf, createDriverRegistry, humanIdOf, humanIdsOf, humanSeatsOf, 
 
 /** A speaking turn of `turnSeconds` 30. */
 const TURN_MS = 30_000;
-/** The first discussion turn opens this long after the start: intro, status window, and result hold. */
-const DISCUSSION_MS = 34_000;
+/** The first discussion turn opens this long after the start: the end of the intro. */
+const DISCUSSION_MS = 10_000;
 /** The default screening timeout (build/06 section 1: 30 s). */
 const SCREEN_MS = 30_000;
 
@@ -79,7 +79,7 @@ async function open(setup: OpenSetup): Promise<GameDriver> {
     seed: setup.seed,
     moderator: setup.moderator,
     brain: setup.brain,
-    config: { statusReports: true, ...setup.config },
+    config: { ...setup.config },
   };
   const driver = drivers.track(createGame(options));
   if (setup.keep === 'ais') {

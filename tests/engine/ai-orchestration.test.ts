@@ -21,7 +21,7 @@ import {
   type ScriptedBrainFactory,
   type ScriptedBrainHandle,
 } from '../helpers/scripted-brain.js';
-import { killSeats, noticeTexts, QUIET_CONFIG, quietBrainFactory, seatOfHuman, seatRecordOfHuman, seatsWithRole, stepUntil } from '../helpers/engine-fixtures.js';
+import { holdUntilDayTwo, killSeats, noticeTexts, QUIET_CONFIG, quietBrainFactory, seatOfHuman, seatRecordOfHuman, seatsWithRole, stepUntil } from '../helpers/engine-fixtures.js';
 
 /** The seed of every table in this file. */
 const SEED = 31;
@@ -73,6 +73,13 @@ function traceOf(driver: GameDriver): string[] {
   return driver.host.members().map((memberId) => JSON.stringify(driver.host.inbox(memberId)));
 }
 
+/**
+ * Steps until the table is in `phase` on Day `day`. Held Day 1 slots use the same phase names as Day 2, so the phase
+ * alone does not say which day it is. The first status vote is the Day 2 morning (build/03 section 5).
+ */
+async function toPhaseOn(driver: GameDriver, phase: string, day: number): Promise<void> {
+  await stepUntil(driver, () => driver.game.phase === phase && driver.game.snapshot().dayNumber === day);
+}
 /** The seats of the AI, as a set. */
 function aiSeatSet(driver: GameDriver): Set<number> {
   return new Set(driver.game.snapshot().seats.filter((seat) => seat.isAI).map((seat) => seat.seat));
@@ -130,7 +137,8 @@ describe('ENG-AI-01: the base context of every call', () => {
     for (const seat of infiltrators) {
       const calls = handlesBySeat(scripted).get(seat.seat)?.calls ?? [];
       expect(new Set(calls.map((call) => call.method))).toEqual(
-        new Set(['statusVote', 'accuse', 'speak', 'blackoutSignal']),
+        // Day 1 never holds the status vote, so no statusVote call is made before this blackout.
+        new Set(['accuse', 'speak', 'blackoutSignal']),
       );
       for (const call of calls) {
         const ctx = call.ctx as BaseContext;
@@ -159,11 +167,12 @@ describe('ENG-AI-01: the base context of every call', () => {
 });
 
 describe('ENG-AI-02: one call per decision point, an absolute budget, and an own signal', () => {
-  it('each AI gets one status call and one accusation call, budgeted to its window, each with its own signal', async () => {
+  it('on Day 2 each AI gets one status call and one accusation call, budgeted to its window, each with its own signal', async () => {
     const scripted = scriptedBrainFactory({ behaviors: SILENT });
     const driver = humansDay(scripted.factory);
+    holdUntilDayTwo(driver);
     void driver.run();
-    await driver.advanceToPhase('blackout');
+    await toPhaseOn(driver, 'blackout', 2);
     const signals: AbortSignal[] = [];
     for (const seat of driver.game.snapshot().seats.filter((entry) => entry.isAI)) {
       const status = callsNamed(scripted, seat.seat, 'statusVote');
@@ -235,11 +244,12 @@ describe('ENG-AI-04: an absent optional method is a fallback, not a failure', ()
       },
     });
     const driver = humansDay(scripted.factory);
+    holdUntilDayTwo(driver);
     let failure: unknown;
     driver.run().catch((error: unknown) => {
       failure = error;
     });
-    await driver.advanceToPhase('blackout');
+    await toPhaseOn(driver, 'blackout', 2);
     await settle();
     expect(failure).toBeUndefined();
     expect(driver.game.snapshot().latestStatusReport).toBeNull();
@@ -248,8 +258,9 @@ describe('ENG-AI-04: an absent optional method is a fallback, not a failure', ()
   it('contrast: a Brain that raises its statusVote hand publishes the report', async () => {
     const scripted = scriptedBrainFactory({ behaviors: { ...SILENT, statusVote: () => true } });
     const driver = humansDay(scripted.factory);
+    holdUntilDayTwo(driver);
     void driver.run();
-    await driver.advanceToPhase('day_discussion');
+    await toPhaseOn(driver, 'day_discussion', 2);
     expect(driver.game.snapshot().latestStatusReport).not.toBeNull();
   });
 });
@@ -267,9 +278,10 @@ describe('ENG-AI-05: a late or abort-ignoring answer has no effect and runs once
       },
     });
     const driver = humansDay(scripted.factory);
+    holdUntilDayTwo(driver);
     ref.current = driver;
     void driver.run();
-    await driver.advanceToPhase('day_discussion');
+    await toPhaseOn(driver, 'day_discussion', 2);
     await settle();
     expect(driver.game.snapshot().latestStatusReport).toBeNull();
     for (const seat of aiSeatSet(driver)) {
@@ -289,9 +301,10 @@ describe('ENG-AI-05: a late or abort-ignoring answer has no effect and runs once
       },
     });
     const driver = humansDay(scripted.factory);
+    holdUntilDayTwo(driver);
     ref.current = driver;
     void driver.run();
-    await driver.advanceToPhase('day_discussion');
+    await toPhaseOn(driver, 'day_discussion', 2);
     await settle();
     expect(driver.game.snapshot().latestStatusReport).not.toBeNull();
   });
@@ -300,8 +313,9 @@ describe('ENG-AI-05: a late or abort-ignoring answer has no effect and runs once
     const scripted = scriptedBrainFactory({ behaviors: SILENT });
     const doubles: BrainDoubles = withBrainDoubles(scripted.factory, { statusVote: { kind: 'deferred' } });
     const driver = humansDay(doubles.factory);
+    holdUntilDayTwo(driver);
     void driver.run();
-    await driver.advanceToPhase('day_discussion');
+    await toPhaseOn(driver, 'day_discussion', 2);
     const statusHeld = doubles.held.filter((held) => held.method === 'statusVote');
     expect(statusHeld).toHaveLength(5);
     for (const held of statusHeld) {
@@ -314,7 +328,7 @@ describe('ENG-AI-05: a late or abort-ignoring answer has no effect and runs once
 });
 
 describe('ENG-AI-06: no call without an Audience, and calls resume when one returns', () => {
-  it('with no Audience the day asks no status, accusation, or speech call, and the blackout asks again once one returns', async () => {
+  it('with no Audience the day asks no accusation or speech call, and the blackout asks again once one returns', async () => {
     const scripted = scriptedBrainFactory({ behaviors: SILENT });
     const driver = aiDay(scripted.factory, ['spectator']);
     for (const memberId of [...driver.host.members()]) {
@@ -332,27 +346,27 @@ describe('ENG-AI-06: no call without an Audience, and calls resume when one retu
     }
   });
 
-  it('contrast: with an Audience the same day asks each AI Infiltrator for a status and an accusation', async () => {
+  it('contrast: with an Audience the same day asks each AI Infiltrator for an accusation (and no status: Day 1 never holds the vote)', async () => {
     const scripted = scriptedBrainFactory({ behaviors: SILENT });
     const driver = aiDay(scripted.factory);
     void driver.run();
     await driver.advanceToPhase('day_result');
     for (const seat of seatsWithRole(driver.game, 'infiltrator')) {
-      expect(callsNamed(scripted, seat.seat, 'statusVote')).toHaveLength(1);
+      expect(callsNamed(scripted, seat.seat, 'statusVote')).toHaveLength(0);
       expect(callsNamed(scripted, seat.seat, 'accuse')).toHaveLength(1);
     }
   });
 });
 
 describe('ENG-AI-07: the reference wrapper path behaves identically', () => {
-  it('a run to the second blackout is identical with and without the reference wrapper, including a status vote in mode humans', async () => {
+  it('a run to the Day 2 blackout is identical with and without the reference wrapper, including the Day 2 status vote in mode humans', async () => {
     const behaviors = { ...SILENT, statusVote: () => true };
     const direct = humansDay(scriptedBrainFactory({ behaviors }).factory);
     const viaWrapper = humansDay(withReferenceWrapper(scriptedBrainFactory({ behaviors }).factory));
     void direct.run();
     void viaWrapper.run();
-    await direct.advanceToPhase('blackout');
-    await viaWrapper.advanceToPhase('blackout');
+    await toPhaseOn(direct, 'blackout', 2);
+    await toPhaseOn(viaWrapper, 'blackout', 2);
 
     expect(traceOf(viaWrapper)).toEqual(traceOf(direct));
     expect(JSON.stringify(viaWrapper.game.snapshot())).toEqual(JSON.stringify(direct.game.snapshot()));

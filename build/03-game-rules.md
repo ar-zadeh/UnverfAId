@@ -38,8 +38,8 @@ Translate these invariants into testable requirements before generating tasks:
   it and release any model-capacity reservation.
 
 Use fake clocks and seeded randomness for automated acceptance. Preserve the
-optional status vote (off by default, and on every day including Day 1 when the
-host turns it on), destination-day blackout numbering, and per-candidate vote
+optional status vote (off by default; when the host turns it on, every morning
+from Day 2 and never on Day 1), destination-day blackout numbering, and per-candidate vote
 windows defined below; changing one is a product decision recorded in
 [decisions and release gates](11-decisions-and-release-gates.md).
 
@@ -102,7 +102,7 @@ Defaults are `DEFAULT_CONFIG` (`src/shared/protocol.ts`); limits are `CONFIG_LIM
 | `enableGuardian` | true | | | One Hunter becomes the Guardian (needs at least 3 Hunters). |
 | `enableExaminer` | true | | | One Hunter becomes the Examiner (needs at least 4 Hunters). |
 | `startWithDay` | true | | | Open with Day 1. When false, open with a blackout. |
-| `statusReports` | **false** | | | Offer the morning status vote (section 5). Off by default: every day goes from the lights straight to the discussion, Day 1 included. |
+| `statusReports` | **false** | | | Offer the morning status vote (section 5). Off by default: every day goes from the lights straight to the discussion. Turned on, the vote is offered from Day 2; Day 1 never holds one. |
 | `icebreaker` | true | | | Day 1 opens with the Narrator's ice breaker question. |
 | `challenges` | true | | | Allow challenges after discussion messages. |
 | `challengeSeconds` | 30 | 10 | 120 | Turn length for a challenge answer. |
@@ -185,7 +185,7 @@ intro (10 s)
 if not startWithDay: blackout → lights_on
 repeat until a winner:
     day:
-        day_status_vote        (only when statusReports is on and reports remain)
+        day_status_vote        (from Day 2, only when statusReports is on and reports remain)
         day_discussion         ice breaker (Day 1, if on) or the day's opening line,
                                then discussionRounds × (every living player: turn, then a possible challenge),
                                then the last message lingers
@@ -216,7 +216,7 @@ game_over
 | `intro` | 10 s (`INTRO_MS`) | nobody |
 | `blackout` | rounds × `blackoutRoundSeconds` (AI Infiltrators: 4 × 15 s = 60 s; human Infiltrators: `blackoutRounds` × 15 s = 30 s by default) | Infiltrators, Guardian, Examiner |
 | `lights_on` | announcement, then 9 s (`LIGHTS_ON_MS`) | nobody |
-| `day_status_vote` | `min(15 s, voteSeconds)`, then 9 s result; only when `statusReports` is on | every living player |
+| `day_status_vote` | `min(15 s, voteSeconds)`, then 9 s result; only when `statusReports` is on, from Day 2 | every living player |
 | `day_discussion` | turns of `turnSeconds`, challenge windows, linger | the speaker types; everyone reacts |
 | `day_accuse` | `accuseSeconds`, then 6 s display | every living player |
 | `day_trial` | one `turnSeconds` turn per accused, then linger | the accused speak; everyone reacts |
@@ -249,7 +249,7 @@ team-count reports without revealing individual identities.
 - **It is a host setting, `statusReports`, and it is off by default** (section 2.1). With it off, nothing in this section happens: the table never enters `day_status_vote`, no hand is raised or asked for, no report is spent, and the Narrator, the HUD role card and the AI prompts say nothing about reports. `statusReportsRemaining` still starts at the shared allowance, because the allowance belongs to the game, not to the setting.
 - The rest of this section describes a table that turned the setting on.
 - The table shares **two** status reports for the whole game (`STATUS_REPORT_LIMIT = 2`).
-- At the start of every day, before anything else, while at least one report remains (and no winner, not aborted), the phase becomes `day_status_vote`. This includes Day 1.
+- At the start of every day from Day 2, before anything else, while at least one report remains (and no winner, not aborted), the phase becomes `day_status_vote`. The vote is held from Day 2, never on Day 1: on Day 1 nobody has been voted out yet, so a report would only repeat the counts everyone was dealt. In a blackout-first game the only loss so far is a Hunter everyone saw erased.
 - `eligible` = living players; `required = floor(eligible / 2) + 1`, a strict majority of all living players (not of voters).
 - The window is `min(15 s, voteSeconds)`.
 - The Narrator opens it (logged): "Before discussion, raise your hand if you want a status report. {required} hands are needed. The table has {n} {report/reports} left for the whole game. A failed vote spends none."
@@ -271,7 +271,7 @@ votes are needed for a majority. Direct tests of a raw brain are insufficient.
 
 ## 6. The ice breaker (Day 1)
 
-`src/server/game.ts`. Runs on Day 1 only, when `config.icebreaker` is on, right after the status vote (when that is on). It is an extra round before the discussion rounds and does not count as one of them (`discussionRound` is 0 during it).
+`src/server/game.ts`. Runs on Day 1 only, when `config.icebreaker` is on, as the first thing of the day (Day 1 never holds the status vote). It is an extra round before the discussion rounds and does not count as one of them (`discussionRound` is 0 during it).
 
 1. **Choosing the question.** If the server has a question source and someone is watching, the table first sees `icebreaker: { question: null }` (the Narrator is choosing). The game takes a generated question, waiting at most until the deadline set at the intro (40 s after the game started). If none arrives in time, or there is no source (no OpenRouter key, mock Narrator, `ICEBREAKER_MODEL=off`), it picks one from the built-in list for the side. Generation and the lists are in [06](06-narrator-screening-and-icebreaker.md).
 2. The question is always about **what the majority really are**: ordinary human life when the AI are in disguise, life as an AI when the humans are. Only the players in disguise have to invent an answer.
@@ -577,4 +577,4 @@ Errors (`{ t: 'error' }`): the table and start messages in 2.3 and 2.4, the join
 | AI Guardian/Examiner budget | time left in the blackout − 1 s | blackout |
 | AI status vote / challenge / grant budget | window − min(0.3 s, 10 %) | `windowBudget` |
 
-A default 6-player day with one discussion round, no challenge and one accused takes about 6 × 30 s + linger + 25 s + 6 s + 30 s (defence) + linger + 15 s + 4.5 s + 9 s, roughly 5 minutes. A table that turned status reports on adds 15 s + 9 s for the morning vote. An AI-Infiltrator blackout adds 60 s plus the announcements and 9 s of lights on.
+A default 6-player day with one discussion round, no challenge and one accused takes about 6 × 30 s + linger + 25 s + 6 s + 30 s (defence) + linger + 15 s + 4.5 s + 9 s, roughly 5 minutes. A table that turned status reports on adds 15 s + 9 s for the morning vote from Day 2. An AI-Infiltrator blackout adds 60 s plus the announcements and 9 s of lights on.

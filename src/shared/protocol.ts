@@ -180,7 +180,8 @@ export interface GameConfig {
   startWithDay: boolean;
   /**
    * Offer the morning status report vote (build/03 section 5). Off by default: a table that leaves it off goes
-   * straight from the lights to the discussion on every day, Day 1 included, and never spends a report.
+   * straight from the lights to the discussion on every day, Day 1 included, and never spends a report. Turned on,
+   * the vote is offered from the Day 2 morning; Day 1 never holds one.
    */
   statusReports: boolean;
   icebreaker: boolean;

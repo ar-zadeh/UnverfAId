@@ -165,15 +165,17 @@ describe('05 review: question pool lifetime', () => {
       await settle();
       expect(net.requests).toHaveLength(1);
       expect(harness.runtime.stats().modelCalls).toBe(1);
-      harness.configure(host.conn, { infiltratorSide: 'humans', humanCount: 1, aiCount: 3, icebreaker: false, challenges: false, statusReports: true });
+      harness.configure(host.conn, { infiltratorSide: 'humans', humanCount: 1, aiCount: 3, icebreaker: false, challenges: false });
       await settle();
       expect(net.requests).toHaveLength(1);
       expect(harness.runtime.stats().modelCalls).toBe(1);
       harness.send(host.conn, { t: 'start' });
       await settle();
       await harness.clock.advance(10_000);
-      expect(host.conn.last('state')?.pub.phase).toBe('day_status_vote');
-      // Three AI status-vote attempts must fall back while the question batch holds the only slot.
+      // Day 1 opens with the discussion (it never holds a status vote), and an AI has the first turn. Its speech must
+      // fall back while the question batch holds the only slot.
+      expect(host.conn.last('state')?.pub.phase).toBe('day_discussion');
+      expect(host.conn.last('state')?.pub.currentSpeakerSeat).not.toBe(host.conn.last('state')?.priv.yourSeat);
       expect(net.requests).toHaveLength(1);
       finishBatch(chatCompletion({ questions: QUESTIONS }));
       await settle();
