@@ -82,7 +82,7 @@ describe('identityHtml', () => {
 });
 
 describe('the role chip', () => {
-  it('a seated player gets the sign, the role name and their codename, and Show my card outside practice', () => {
+  it('a seated player gets the sign, the role name and their codename, and Show my card, in practice too', () => {
     const table = aiTable('day_discussion');
     const { pub, priv } = view(table, 1);
     const html = roleCardHtml(pub, priv);
@@ -90,7 +90,7 @@ describe('the role chip', () => {
     expect(html).toContain('cards/guardian-sign.webp');
     expect(html).toContain(`You · ${codenameAt(table, 1)}`);
     expect(html).toContain('show-card');
-    expect(roleCardHtml(pub, priv, true)).not.toContain('show-card');
+    expect(roleCardHtml(pub, priv, true)).toContain('show-card');
   });
 
   it('a spectator keeps the plain chip with no sign', () => {

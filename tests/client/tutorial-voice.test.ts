@@ -52,10 +52,17 @@ describe('tutorial voice', () => {
     }
   });
 
-  it("every lesson's cue is found in its spoken text", () => {
+  it('only cues a beacon or a glow on words the card actually says', () => {
     const cued = Object.entries(LESSONS).filter(([, lesson]) => lesson.cue !== undefined);
     expect(cued.map(([step]) => step).sort()).toEqual(['accuse', 'compose', 'defence', 'environment', 'guardian', 'infiltrator', 'thumbs_down', 'thumbs_up']);
     for (const [step, lesson] of cued) expect(cueWord(spokenText(lesson.html), lesson.cue as string), step).toBeGreaterThanOrEqual(0);
+
+    const glowing = Object.entries(LESSONS).filter(([, lesson]) => lesson.glow !== undefined);
+    expect(glowing.map(([step]) => step)).toEqual(['thumbs_up', 'message_result', 'defence_read', 'defence_result']);
+    for (const [step, lesson] of glowing) {
+      expect(cueWord(spokenText(lesson.html), lesson.glow as string), step).toBeGreaterThanOrEqual(0);
+      expect(typeof lesson.seat, step).toBe('number');
+    }
   });
 
   it('cueWord ignores case and punctuation and returns -1 for a missing phrase', () => {

@@ -393,9 +393,9 @@ describe('the role sheet (build/15 section 5)', () => {
     expect([...sheet.querySelectorAll('.rs-actions button')].map((b) => b.className)).toEqual(['small find-me', 'small show-card']);
     expect(sheet.querySelector('.look-line, .role, .swatch')).toBeNull();
     expect(sheet.textContent).not.toMatch(/Every human|name marker|in disguise|the Hunters/);
-    // Practice keeps Find me (its first lesson points at it) but has no illustrated card to show.
+    // Practice deals the illustrated card too, so Show my card stays (build/12 section 17.4).
     div.innerHTML = roleCardHtml(pub, priv, true);
-    expect([...div.querySelectorAll('.rs-actions button')].map((b) => b.className)).toEqual(['small find-me']);
+    expect([...div.querySelectorAll('.rs-actions button')].map((b) => b.className)).toEqual(['small find-me', 'small show-card']);
   });
 
   it('an eliminated player is marked out in the kind line and under the head', () => {

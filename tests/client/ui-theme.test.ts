@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { COACH_OFF_KEY } from '../../src/client/coach.js';
 import { ROLE_CARD_OPEN_MS } from '../../src/client/hud.js';
 import { PREFERENCES_KEY, parsePreferences } from '../../src/client/preferences.js';
-import { TUTORIAL_SEEN_KEY } from '../../src/client/tutorial.js';
+import { TUTORIAL_SEEN_KEY, TUTORIAL_VERSION } from '../../src/client/tutorial.js';
 import { UI_THEMES, currentUiTheme } from '../../src/client/uiTheme.js';
 import type { TableSnapshot } from '../../src/shared/protocol.js';
 import { stubFrames } from '../helpers/frames.js';
@@ -119,7 +119,7 @@ describe('first entry', () => {
   });
 
   it('with no look saved and the tutorial seen, the picker opens and nothing follows it', () => {
-    const h = mountHud({ storage: storageWith({ [TUTORIAL_SEEN_KEY]: '11' }) });
+    const h = mountHud({ storage: storageWith({ [TUTORIAL_SEEN_KEY]: String(TUTORIAL_VERSION) }) });
     h.app.approved('user_a');
     expect(dialogOpen(h, '.theme-picker')).toBe(true);
     h.click('[data-theme-confirm]');
@@ -250,17 +250,20 @@ describe('role chip', () => {
     expect(collapsed(late)).toBe(false);
   });
 
-  it('practice never shrinks the card, and switching practice mode removes the chip', async () => {
+  it('practice starts on the chip with no countdown, and leaving practice opens the whole card again', async () => {
     stubFrames();
     const h = quietHud();
     enter(h, discussion());
-    await h.advance(ROLE_CARD_OPEN_MS);
-    expect(collapsed(h)).toBe(true);
+    h.click('#role-card .role-chip');
+    expect(collapsed(h)).toBe(false);
     h.app.tutorial.open();
     h.click('[data-practice-start]');
     expect(h.app.tutorial.isOpen).toBe(true);
-    expect(collapsed(h)).toBe(false);
+    // As after a real deal (build/12 section 17.4).
+    expect(collapsed(h)).toBe(true);
     expect(h.$('#role-card .find-me')).toBeTruthy();
+    h.click('#role-card .role-chip');
+    expect(collapsed(h)).toBe(false);
     await h.advance(ROLE_CARD_OPEN_MS * 3);
     expect(collapsed(h)).toBe(false);
     h.click('#role-card button.collapse');

@@ -1,6 +1,13 @@
 // Guided practice table (build/12 section 3): a deterministic six-seat game in the browser only.
 import { describe, expect, it } from 'vitest';
-import { BASIC_LESSONS, TUTORIAL_BOT_SECONDS, TUTORIAL_YOU, TutorialGame, type TutorialStep } from '../../src/client/tutorialGame.js';
+import {
+  BASIC_LESSONS,
+  TUTORIAL_BOT_SECONDS,
+  TUTORIAL_ICEBREAKER,
+  TUTORIAL_YOU,
+  TutorialGame,
+  type TutorialStep,
+} from '../../src/client/tutorialGame.js';
 import { DEFAULT_CONFIG, cleanMessage, type ClientMessage } from '../../src/shared/protocol.js';
 
 const START = 1_700_000_000_000;
@@ -54,7 +61,8 @@ describe('the practice table', () => {
     const game = new TutorialGame(START);
     const { pub, priv } = game.snapshot();
     expect(BASIC_LESSONS[0]).toBe('briefing');
-    expect(BASIC_LESSONS).toHaveLength(22);
+    expect(BASIC_LESSONS).toHaveLength(23);
+    expect(BASIC_LESSONS.slice(0, 4)).toEqual(['briefing', 'environment', 'icebreaker', 'speaker']);
     expect(game.step).toBe('briefing');
     expect(pub.roomCode).toBe('PRACTICE');
     expect(pub.phase).toBe('intro');
@@ -64,7 +72,7 @@ describe('the practice table', () => {
       enableGuardian: true,
       enableExaminer: false,
       challenges: false,
-      icebreaker: false,
+      icebreaker: true,
       turnSeconds: 15,
       blackoutRoundSeconds: 15,
       blackoutRounds: 1,
@@ -101,9 +109,42 @@ describe('the practice table', () => {
     game.findSelf();
     expect(game.canContinue).toBe(true);
     expect(game.next()).toBe(true);
-    expect(game.step).toBe('speaker');
+    expect(game.step).toBe('icebreaker');
+    expect(game.snapshot().pub.currentSpeakerSeat).toBe(0);
+    expect(game.running).toBe(false);
     expect(game.tick(60_000)).toBe(false);
-    expect(game.step).toBe('speaker');
+    expect(game.step).toBe('icebreaker');
+  });
+
+  it('Day 1 opens with the ice breaker: Ash, Birch, then you answer, and the accusations skip the rest', () => {
+    const game = playTo('icebreaker');
+    let pub = game.snapshot().pub;
+    expect(pub.icebreaker).toEqual({ question: TUTORIAL_ICEBREAKER });
+    expect(pub).toMatchObject({ phase: 'day_discussion', discussionRound: 0, currentSpeakerSeat: 0, upcomingSpeakers: [1, 2, 3, 4, 5] });
+
+    playTo('thumbs_up', game);
+    pub = game.snapshot().pub;
+    expect(pub).toMatchObject({ currentSpeakerSeat: 1, upcomingSpeakers: [2, 3, 4, 5] });
+    expect(pub.icebreaker?.question).toBe(TUTORIAL_ICEBREAKER);
+    expect(pub.lastReveal).toMatchObject({
+      seat: 0,
+      text: 'pouring my cereal and then finding the empty milk carton someone put back in the fridge. every time',
+    });
+
+    playTo('compose', game);
+    pub = game.snapshot().pub;
+    expect(pub).toMatchObject({ currentSpeakerSeat: TUTORIAL_YOU, upcomingSpeakers: [3, 4, 5] });
+    expect(pub.lastReveal).toMatchObject({ seat: 1, text: 'oh the usual things really. bad weather and traffic. mornings are hard for everyone.' });
+
+    playTo('message_result', game);
+    pub = game.snapshot().pub;
+    expect(pub.lastReveal).toMatchObject({ seat: TUTORIAL_YOU, text: 'i think birch is too agreeable' });
+    expect(pub).toMatchObject({ currentSpeakerSeat: 3, upcomingSpeakers: [4, 5] });
+    expect(pub.icebreaker?.question).toBe(TUTORIAL_ICEBREAKER);
+
+    playTo('accuse', game);
+    pub = game.snapshot().pub;
+    expect(pub).toMatchObject({ phase: 'day_accuse', icebreaker: null, discussionRound: 1, currentSpeakerSeat: null, turnEndsAt: null, upcomingSpeakers: [] });
   });
 
   it('a bot turn runs exactly 15 s and then pauses on the revealed message', () => {
@@ -119,7 +160,10 @@ describe('the practice table', () => {
     expect(game.step).toBe('thumbs_up');
     expect(game.running).toBe(false);
     const { pub } = game.snapshot();
-    expect(pub.lastReveal).toMatchObject({ seat: 0, text: 'birch keeps agreeing with everyone. i want to hear what birch actually thinks.' });
+    expect(pub.lastReveal).toMatchObject({
+      seat: 0,
+      text: 'pouring my cereal and then finding the empty milk carton someone put back in the fridge. every time',
+    });
     expect(pub.currentSpeakerSeat).toBe(1);
     const frozen = game.now;
     game.tick(60_000);
@@ -187,8 +231,8 @@ describe('the practice table', () => {
     expect(game.canContinue).toBe(false);
     expect(game.act({ t: 'say', text: 'first draft!' })).toBe(true);
     expect(game.snapshot().priv.sentText).toBe('first draft');
-    // Birch spoke just before your turn, so Birch's message is the one on show.
-    expect(game.snapshot().pub.lastReveal).toMatchObject({ seat: 1, text: 'fair point ash. i am with whatever the table decides.' });
+    // Birch answered just before your turn, so Birch's answer is the one on show.
+    expect(game.snapshot().pub.lastReveal).toMatchObject({ seat: 1, text: 'oh the usual things really. bad weather and traffic. mornings are hard for everyone.' });
     game.next();
     expect(game.step).toBe('compose_options');
     expect(game.snapshot().pub.lastReveal?.seat).toBe(1);
@@ -244,7 +288,7 @@ describe('the practice table', () => {
     expect(game.canContinue).toBe(true);
     game.tick(BOT_MS);
     expect(game.step).toBe('defence_read');
-    expect(game.snapshot().pub.lastReveal?.text).toBe('agreeing does not make me guilty. cedar accused me without asking why.');
+    expect(game.snapshot().pub.lastReveal?.text).toBe('my mornings really are that boring. cedar accused me without asking a single question.');
     game.next();
     expect(game.step).toBe('defence');
     expect(game.canContinue).toBe(false);
@@ -309,9 +353,8 @@ describe('the practice table', () => {
     expect(game.canContinue).toBe(true);
     game.next();
     expect(game.step).toBe('guardian_run');
-    // The blackout plays out its 15 seconds: it cannot be skipped.
-    expect(game.canContinue).toBe(false);
-    expect(game.next()).toBe(false);
+    // Continue could end the blackout now (section 18); here it plays out its 15 seconds.
+    expect(game.canContinue).toBe(true);
     expect(game.snapshot().priv.canAct).toBe(false);
     expect(game.snapshot().pub.phaseEndsAt).toBe(game.now + BOT_MS);
     expect(game.act({ t: 'blackout', targetSeat: 0 })).toBe(false);
@@ -374,7 +417,53 @@ describe('the practice table', () => {
     const game = playTo('bot_defence');
     expect(game.next()).toBe(true);
     expect(game.step).toBe('defence_read');
-    expect(game.snapshot().pub.lastReveal).toMatchObject({ seat: 1, text: 'agreeing does not make me guilty. cedar accused me without asking why.' });
+    expect(game.snapshot().pub.lastReveal).toMatchObject({ seat: 1, text: 'my mornings really are that boring. cedar accused me without asking a single question.' });
+  });
+
+  it("Continue ends the Mastermind's blackout at once and erases the confirmed target", () => {
+    const game = playTo('lessons');
+    game.choose('infiltrator');
+    game.act({ t: 'blackout', targetSeat: 0 });
+    expect(game.next()).toBe(true);
+    expect(game.step).toBe('infiltrator_run');
+    expect(game.running).toBe(true);
+    expect(game.canContinue).toBe(true);
+    expect(game.next()).toBe(true);
+    expect(game.step).toBe('infiltrator_result');
+    expect(game.running).toBe(false);
+    const { pub } = game.snapshot();
+    expect(pub.phase).toBe('lights_on');
+    expect(pub.players[0]).toMatchObject({ alive: false, eliminatedBy: 'blackout' });
+    expect(pub.players.filter((p) => !p.alive)).toHaveLength(1);
+  });
+
+  it("Continue ends the Guardian's blackout at once, and nobody is erased", () => {
+    const game = playTo('lessons');
+    game.choose('guardian');
+    game.act({ t: 'blackout', targetSeat: 3 });
+    expect(game.next()).toBe(true);
+    expect(game.step).toBe('guardian_run');
+    expect(game.canContinue).toBe(true);
+    expect(game.next()).toBe(true);
+    expect(game.step).toBe('guardian_result');
+    expect(game.snapshot().pub.players.every((p) => p.alive)).toBe(true);
+  });
+
+  it('skipTo("icebreaker") has the question up and Ash about to answer, with nothing running', () => {
+    const game = new TutorialGame(START);
+    game.skipTo('icebreaker');
+    expect(game.step).toBe('icebreaker');
+    expect(game.found).toBe(true);
+    expect(game.running).toBe(false);
+    expect(game.snapshot().pub).toMatchObject({ icebreaker: { question: TUTORIAL_ICEBREAKER }, currentSpeakerSeat: 0 });
+  });
+
+  it('skipTo uses the ice breaker stand-in answers', () => {
+    const game = new TutorialGame(START);
+    game.skipTo('message_result');
+    expect(game.snapshot().pub.lastReveal).toMatchObject({ seat: TUTORIAL_YOU, text: 'my alarm. i snooze it five times and then panic' });
+    game.skipTo('defence_result');
+    expect(game.snapshot().pub.lastReveal).toMatchObject({ seat: TUTORIAL_YOU, text: 'birch gave the vaguest answer at the table. that is all i said' });
   });
 
   it('skipTo("accuse") lands in day_accuse with no accusations of yours', () => {

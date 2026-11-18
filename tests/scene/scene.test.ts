@@ -2,14 +2,16 @@
 // 06-scene-and-audio: the 3D scene's behaviour through its public view interface, with a stub renderer
 // (no GPU). Covers seating, live-only eliminations, reconnect restore, reduced motion, cut-away lights,
 // keyboard picking, late and failed assets, reset, and disposal.
-import { AdditiveBlending, Bone, BoxGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Skeleton, SkinnedMesh, Uint16BufferAttribute, Vector3, type BufferGeometry, type MeshBasicMaterial, type PerspectiveCamera, type Scene, type TextureLoader } from 'three';
+import { AdditiveBlending, Bone, BoxGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Raycaster, Skeleton, SkinnedMesh, Uint16BufferAttribute, Vector2, Vector3, type BufferGeometry, type MeshBasicMaterial, type PerspectiveCamera, type Scene, type TextureLoader } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PublicPlayer } from '../../src/shared/protocol.js';
 import { VOTE_LIGHT_COLOR } from '../../src/client/scene/character.js';
 import { GameScene, type SceneRendererLike } from '../../src/client/scene/scene.js';
 import { ELIMINATION_DURATION_MS } from '../../src/client/scene/timeline.js';
 import { surveillanceGoal } from '../../src/client/scene/cameraMath.js';
+import type { AutomatonFetcher } from '../../src/client/scene/fallenAutomatons.js';
 import { aiTable, humanAt, mountHud } from '../helpers/hud.js';
+import { fakeAutomatonFetcher } from '../helpers/automatons.js';
 
 interface StubRenderer extends SceneRendererLike {
   renders: number;
@@ -76,7 +78,7 @@ interface Rig {
 
 const live: Rig[] = [];
 
-function rig(options: { reduced?: boolean; fetchAvatar?: (url: string) => Promise<{ scene: Group }> } = {}): Rig {
+function rig(options: { reduced?: boolean; fetchAvatar?: (url: string) => Promise<{ scene: Group }>; fetchAutomaton?: AutomatonFetcher } = {}): Rig {
   const host = document.createElement('div');
   document.body.append(host);
   const renderer = stubRenderer();
@@ -100,6 +102,7 @@ function rig(options: { reduced?: boolean; fetchAvatar?: (url: string) => Promis
       now: () => clock.now,
       textureLoader: NEVER_LOADS,
       fetchAvatar: options.fetchAvatar ?? (() => new Promise(() => undefined)),
+      fetchAutomaton: options.fetchAutomaton,
     },
   );
   const made: Rig = {
@@ -475,6 +478,48 @@ describe('the room', () => {
     }
     const visible = r.scene.bunker.walls.filter((w) => w.group.visible).map((w) => w.frame.name);
     expect(visible).toContain('right');
+  });
+
+  it('never picks a seat through a fallen automaton, which lies in the persistent group (build/17)', async () => {
+    const r = rig({ fetchAutomaton: fakeAutomatonFetcher().fetch });
+    // A desktop-shaped window, so the surveillance framing matches the browser.
+    Object.defineProperty(r.host, 'clientWidth', { value: 1600, configurable: true });
+    Object.defineProperty(r.host, 'clientHeight', { value: 900, configurable: true });
+    r.scene.resize();
+    r.scene.setPlayers(players(8), 0, [], 'ai');
+    r.scene.setSelectable([0, 1, 2, 3, 4, 5, 6, 7]);
+    await vi.waitFor(() => expect(r.scene.bunker.automatons?.loaded).toBe(true));
+    r.advance(100);
+    const robots = r.scene.bunker.automatons!.group;
+    expect(robots.parent).toBe(r.scene.bunker.persistent);
+    expect(robots.visible).toBe(true);
+    const canvas = r.renderer.domElement;
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 1600, 900);
+    r.scene.scene.updateMatrixWorld(true);
+    const pickables = [...r.scene.characters.values()].flatMap((c) => c.pickables());
+    const click = (point: Vector3): void => {
+      const at = { clientX: (point.x + 1) * 800, clientY: (1 - point.y) * 450, pointerId: 1, pointerType: 'mouse', button: 0 };
+      canvas.dispatchEvent(new PointerEvent('pointermove', { ...at, buttons: 0 }));
+      canvas.dispatchEvent(new PointerEvent('pointerdown', { ...at, buttons: 1 }));
+      canvas.dispatchEvent(new PointerEvent('pointerup', { ...at, buttons: 0 }));
+    };
+    expect(robots.children).toHaveLength(3);
+    for (const robot of robots.children) {
+      const point = robot.localToWorld(new Vector3(0, 0.25, 0)).project(r.scene.view);
+      expect(Math.abs(point.x), robot.name).toBeLessThan(1);
+      expect(Math.abs(point.y), robot.name).toBeLessThan(1);
+      // The ray through this pixel hits the robot and no character.
+      const ray = new Raycaster();
+      ray.setFromCamera(new Vector2(point.x, point.y), r.scene.view);
+      expect(ray.intersectObject(robot, true).length, robot.name).toBeGreaterThan(0);
+      expect(ray.intersectObjects(pickables, false), robot.name).toHaveLength(0);
+      click(point);
+      expect(canvas.style.cursor, robot.name).not.toBe('pointer');
+    }
+    expect(r.picks).toEqual([]);
+    // Contrast: the same click on a character picks it.
+    click(r.scene.characters.get(0)!.group.localToWorld(new Vector3(0, 0.88, 0)).project(r.scene.view));
+    expect(r.picks).toEqual([0]);
   });
 
   it('hides the front wall and the ceiling from the default view', () => {

@@ -2,6 +2,7 @@
 // 04-client-hud: in-game guide (build/07 section 8) and the guided practice tutorial (build/12).
 import { describe, expect, it } from 'vitest';
 import { Coach, COACH_OFF_KEY, resetCoachMarks, type Tour } from '../../src/client/coach.js';
+import type { Hud } from '../../src/client/hud.js';
 import { roleCardHtml } from '../../src/client/hud-model.js';
 import { SafeStorage } from '../../src/client/platform.js';
 import { TourGuide } from '../../src/client/tours.js';
@@ -202,6 +203,8 @@ function startPractice(h: HudHarness): void {
 
 const next = (h: HudHarness): void => h.click('[data-practice-next]');
 const stepOf = (h: HudHarness): string => h.$('#tutorial').dataset.step ?? '';
+/** The App's HUD, for the one call the app makes on the tutorial's behalf. */
+const hudOf = (h: HudHarness): Hud => (h.app as unknown as { hud: Hud }).hud;
 
 /** Lets a scripted 15-second turn run to its end. */
 function runTurn(frames: FrameStub): void {
@@ -219,7 +222,12 @@ function passBriefing(h: HudHarness): void {
 /** Plays the basic lessons through the real controls, up to the lessons card. */
 function playBasics(h: HudHarness, frames: FrameStub): void {
   passBriefing(h);
-  h.click('#role-card .find-me');
+  // The first lesson deals the role card, as a real game does.
+  expect(h.$('#identity').hidden).toBe(false);
+  h.click('#identity-find');
+  expect(h.$('#identity').hidden).toBe(true);
+  next(h);
+  expect(stepOf(h)).toBe('icebreaker');
   next(h);
   next(h);
   expect(stepOf(h)).toBe('bot_message');
@@ -253,12 +261,12 @@ function playBasics(h: HudHarness, frames: FrameStub): void {
 }
 
 describe('tutorial seen flag', () => {
-  it('handles a first visit, version 10 against 11, and storage that throws', () => {
+  it('handles a first visit, version 11 against 12, and storage that throws', () => {
     const storage = new MemoryStorage();
     expect(tutorialSeen(new SafeStorage(storage))).toBe(false);
-    storage.setItem(TUTORIAL_SEEN_KEY, '10');
-    expect(tutorialSeen(new SafeStorage(storage))).toBe(false);
     storage.setItem(TUTORIAL_SEEN_KEY, '11');
+    expect(tutorialSeen(new SafeStorage(storage))).toBe(false);
+    storage.setItem(TUTORIAL_SEEN_KEY, '12');
     expect(tutorialSeen(new SafeStorage(storage))).toBe(true);
     storage.setItem(TUTORIAL_SEEN_KEY, 'yes');
     expect(tutorialSeen(new SafeStorage(storage))).toBe(false);
@@ -273,7 +281,7 @@ describe('tutorial seen flag', () => {
     first.app.approved('user_a');
     expect((first.$('.practice-welcome') as HTMLDialogElement).open).toBe(true);
     const seen = new MemoryStorage();
-    seen.setItem(TUTORIAL_SEEN_KEY, '11');
+    seen.setItem(TUTORIAL_SEEN_KEY, '12');
     const again = mountHud({ storage: seen });
     again.app.approved('user_a');
     expect((again.$('.practice-welcome') as HTMLDialogElement).open).toBe(false);
@@ -327,16 +335,18 @@ describe('practice tutorial interface', () => {
     expect(t.$('#tutorial').dataset.step).toBe('briefing');
     expect(t.$('.practice-card').hidden).toBe(false);
     expect(t.$('#practice-title').textContent).toBe('Before we begin');
-    expect(t.$('.practice-counter').textContent).toBe('1 / 22');
-    expect(t.$('.practice-progress').getAttribute('style')).toContain('grid-template-columns:4fr 5fr 7fr 5fr');
+    expect(t.$('.practice-counter').textContent).toBe('1 / 23');
+    expect(t.$('.practice-progress').getAttribute('style')).toContain('grid-template-columns:2fr 3fr 5fr 7fr 5fr');
     expect(t.$('.practice-task').hidden).toBe(true);
     expect((t.$('[data-practice-next]') as HTMLButtonElement).disabled).toBe(false);
     expect(t.$('[data-practice-next]').textContent).toBe('Let’s begin');
     t.$('[data-practice-next]').click();
     expect(t.$('#tutorial').dataset.step).toBe('environment');
     expect(t.$('#practice-title').textContent).toBe('First, find yourself');
-    expect(t.$('.practice-counter').textContent).toBe('2 / 22');
+    expect(t.$('.practice-counter').textContent).toBe('2 / 23');
     expect(t.$('.practice-task-label').textContent).toBe('Try it');
+    // Without a dealt card on screen the task asks for Find me on the chip instead.
+    expect(t.$('.practice-task-text').textContent).toBe('Hover your role card in the top left, then click Find me.');
     expect((t.$('[data-practice-next]') as HTMLButtonElement).disabled).toBe(true);
     expect(t.$('[data-practice-next]').textContent).toBe('I found my character');
     expect(t.$('[data-practice-voice]').hidden).toBe(true);
@@ -362,7 +372,7 @@ describe('practice tutorial interface', () => {
     expect(h.app.currentScreen()).toBe('landing');
     expect(h.$('#tutorial').hidden).toBe(true);
     expect(h.doc.activeElement).toBe(help);
-    expect(storage.getItem(TUTORIAL_SEEN_KEY)).toBe('11');
+    expect(storage.getItem(TUTORIAL_SEEN_KEY)).toBe('12');
     help.click();
     h.key('Escape', {}, h.$('[data-practice-start]'));
     h.$('.practice-welcome').dispatchEvent(new Event('cancel', { cancelable: true }));
@@ -393,7 +403,7 @@ describe('practice tutorial interface', () => {
     expect(h.$('#identity').hidden).toBe(true);
     expect(h.$('#role-card').textContent).toContain('Cedar');
     playBasics(h, frames);
-    expect(h.storage.getItem(TUTORIAL_SEEN_KEY)).toBe('11');
+    expect(h.storage.getItem(TUTORIAL_SEEN_KEY)).toBe('12');
     expect(h.$('[data-practice-next]').hidden).toBe(true);
     expect([...h.doc.querySelectorAll('[data-lesson]')].map((b) => b.textContent)).toEqual([
       expect.stringContaining('Guardian'),
@@ -478,15 +488,16 @@ describe('practice progress, resume and chapter jumps', () => {
     expect(readTutorialProgress(new SafeStorage(new MemoryStorage(true)))).toBeNull();
   });
 
-  it('resumes at the start of the saved chapter, never before speaker or at the lessons card', () => {
+  it('resumes at the start of the saved chapter, never before the ice breaker or at the lessons card', () => {
     expect(resumePoint(null)).toBeNull();
     expect(resumePoint({ step: 'environment', completed: [] })).toBeNull();
-    expect(resumePoint({ step: 'speaker', completed: [] })).toEqual({ step: 'briefing', chapter: 'The room' });
+    expect(resumePoint({ step: 'icebreaker', completed: [] })).toEqual({ step: 'icebreaker', chapter: 'The ice breaker' });
+    expect(resumePoint({ step: 'speaker', completed: [] })).toEqual({ step: 'icebreaker', chapter: 'The ice breaker' });
     expect(resumePoint({ step: 'message_result', completed: [] })).toEqual({ step: 'thumbs_up', chapter: 'React and speak' });
     expect(resumePoint({ step: 'defence', completed: [] })).toEqual({ step: 'accuse', chapter: 'The trial' });
     expect(resumePoint({ step: 'outcomes', completed: [] })).toEqual({ step: 'vote', chapter: 'The verdict' });
     expect(resumePoint({ step: 'lessons', completed: [] })).toBeNull();
-    expect(JUMPS.map((j) => j.step)).toEqual(['briefing', 'thumbs_up', 'accuse', 'vote', 'lessons']);
+    expect(JUMPS.map((j) => j.step)).toEqual(['briefing', 'icebreaker', 'thumbs_up', 'accuse', 'vote', 'lessons']);
   });
 
   it('a first visit offers only Start guided practice and Skip for now', () => {
@@ -496,7 +507,7 @@ describe('practice progress, resume and chapter jumps', () => {
     expect(t.$('[data-practice-start]').textContent).toBe('Start guided practice');
     expect(t.$('[data-practice-restart]').hidden).toBe(true);
     expect(t.$('.practice-jump').hidden).toBe(true);
-    expect(t.$('.practice-expectation').textContent).toBe('About 8 minutes. Leave whenever you like; next time you can pick up where you left off.');
+    expect(t.$('.practice-expectation').textContent).toBe('About 9 minutes. Leave whenever you like; next time you can pick up where you left off.');
   });
 
   it('Continue resumes the saved chapter; Start from the beginning starts at card 1 and keeps progress', () => {
@@ -512,6 +523,7 @@ describe('practice progress, resume and chapter jumps', () => {
     expect(t.$('.practice-jump').hidden).toBe(false);
     expect([...t.$('.practice-jump').querySelectorAll('button[data-jump]')].map((b) => b.textContent)).toEqual([
       'The room',
+      'The ice breaker',
       'React and speak',
       'The trial',
       'The verdict',
@@ -519,7 +531,7 @@ describe('practice progress, resume and chapter jumps', () => {
     ]);
     t.$('[data-practice-start]').click();
     expect(t.$('#tutorial').dataset.step).toBe('accuse');
-    expect(t.$('.practice-counter').textContent).toBe('10 / 22');
+    expect(t.$('.practice-counter').textContent).toBe('11 / 23');
     t.tutorial.close(false);
 
     t.tutorial.open();
@@ -593,6 +605,8 @@ describe('HUD in practice mode', () => {
     passBriefing(h);
     h.click('#role-card .find-me');
     next(h);
+    next(h);
+    expect(stepOf(h)).toBe('speaker');
     expect(h.$('#timer').textContent).toBe('Paused');
     expect(h.$('#turn-clock').textContent).toBe('Paused');
     expect(h.$('#timer').classList.contains('urgent')).toBe(false);
@@ -634,5 +648,66 @@ describe('HUD in practice mode', () => {
     expect(h.$('#narration').hidden).toBe(false);
     await h.advance(60_000);
     expect(h.$('#narration').hidden).toBe(false);
+  });
+
+  it('entering practice collapses the role card, and leaving removes collapsed', () => {
+    stubFrames();
+    const h = mountHud();
+    inGame(h, aiTable('day_discussion', { turn: turnFor(2), upcomingSpeakers: [1] }));
+    expect(h.$('#role-card').classList.contains('collapsed')).toBe(false);
+    startPractice(h);
+    expect(h.$('#role-card').classList.contains('collapsed')).toBe(true);
+    h.click('[data-practice-close]');
+    expect(h.$('#role-card').classList.contains('collapsed')).toBe(false);
+  });
+
+  it('dealPracticeCard shows Show me at the table, Got it and Cedar, with no Main menu, and does nothing outside practice', () => {
+    stubFrames();
+    const h = mountHud();
+    inGame(h, aiTable('day_discussion', { turn: turnFor(2), upcomingSpeakers: [1] }));
+    hudOf(h).dealPracticeCard();
+    expect(h.$('#identity').hidden).toBe(true);
+    startPractice(h);
+    // The briefing comes first; the deal waits for the next card.
+    expect(h.$('#identity').hidden).toBe(true);
+    hudOf(h).dealPracticeCard();
+    expect(h.$('#identity').hidden).toBe(false);
+    expect(h.$('#identity-find').textContent).toBe('Show me at the table');
+    expect(h.maybe('#identity-ok')).not.toBeNull();
+    expect(h.maybe('#identity-menu')).toBeNull();
+    expect(h.$('#identity').textContent).toContain('Cedar');
+  });
+
+  it('hiding the dealt card in practice collapses the role card, starts no coach tour, and the task moves to the chip', () => {
+    const frames = stubFrames();
+    const h = mountHud();
+    startPractice(h);
+    passBriefing(h);
+    expect(h.$('#identity').hidden).toBe(false);
+    expect(h.$('.practice-task-text').textContent).toBe('Click Show me at the table.');
+    h.click('#identity-ok');
+    expect(h.$('#identity').hidden).toBe(true);
+    expect(h.$('#role-card').classList.contains('collapsed')).toBe(true);
+    expect(h.$('#coach').hidden).toBe(true);
+    // Got it changes no state; the next frame updates the task.
+    frames.step(16);
+    expect(h.$('.practice-task-text').textContent).toBe('Hover your role card in the top left, then click Find me.');
+
+    // Show my card deals it again, and Got it collapses the opened card once more.
+    h.click('#role-card .role-chip');
+    expect(h.$('#role-card').classList.contains('collapsed')).toBe(false);
+    h.click('#role-card button.show-card');
+    expect(h.$('#identity').hidden).toBe(false);
+    h.click('#identity-ok');
+    expect(h.$('#role-card').classList.contains('collapsed')).toBe(true);
+    expect(h.$('#coach').hidden).toBe(true);
+
+    // A deal still showing goes away when the day starts.
+    h.click('#role-card button.show-card');
+    h.click('#role-card .find-me');
+    expect(h.$('#identity').hidden).toBe(false);
+    next(h);
+    expect(stepOf(h)).toBe('icebreaker');
+    expect(h.$('#identity').hidden).toBe(true);
   });
 });

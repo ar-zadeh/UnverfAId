@@ -6,15 +6,15 @@ This document replaces the 16-page "How to play" overlay (build/07 §9) with a *
 
 1. **Welcome dialog.** A first visit (signed in, no saved room, tutorial not yet seen) opens a welcome dialog: "Let's show you around." The landing page's How to play button, the lobby's Open the full tutorial link and the in-game `?` button reopen it at any time.
 2. **Practice table.** Start guided practice switches to the normal game screen with a scripted, browser-only six-seat table. The player is Cedar (seat 2), a Hunter. The other five are scripted bots with 15-second turns. **Nothing is sent to the server.** If the player was in a live game, it keeps running in the background, and practice returns to it on exit.
-3. **Lesson card.** One floating card walks through **22 basic lessons**, starting with a briefing card, in four chapters, then offers two optional blackout lessons: Guardian, and Infiltrator Mastermind. Each card has:
+3. **Lesson card.** One floating card walks through **23 basic lessons**, starting with a briefing card, in five chapters, then offers two optional blackout lessons: Guardian, and Infiltrator Mastermind. Each card has:
    - a chapter tag, a title and the body text;
    - a gold "Try it" task that turns into a green "Done" check;
    - a Continue button with its own label per card;
    - Exit, a reading-speed button and a voice on/off button.
-4. **Pointers.** A **spotlight** (the room dims around a glowing frame) marks what to look at. A **beacon** (a pinging ring and a tapping cursor) marks the exact control to click, until the task is done.
+4. **Pointers.** A **spotlight** (the room dims around a glowing frame) marks what to look at. A **beacon** (a pinging ring and a tapping cursor) marks the exact control to click, until the task is done. On cards about a message, the **speech bubble glows** as the voice mentions it (see §19).
 5. **Voice.** Each card's text is read aloud from pre-recorded clips. The background music dips while it speaks, and the on/off choice is remembered.
 
-The game clock is frozen whenever a card is waiting. It runs only for the scripted 15-second bot turns and the blackouts. Nothing can be paused: Continue ends Ash's turn or Birch's defence at once, and the blackouts play out in full (see §14 and §16).
+The game clock is frozen whenever a card is waiting. It runs only for the scripted 15-second bot turns and the blackouts. Nothing can be paused: Continue ends Ash's turn, Birch's defence or a blackout at once (see §14, §16 and §18).
 
 ## 2. Files
 
@@ -27,7 +27,7 @@ The game clock is frozen whenever a card is waiting. It runs only for the script
 | `src/client/tutorial.ts` (rewrite) | `Tutorial` UI: welcome, card, spotlight, beacon, frame loop (§5). Replaces the 16-page tutorial. |
 | `src/client/tutorial.css` (new) | All `.practice-*` styles (§7), imported by tutorial.ts. |
 | `scripts/tutorial-voice.ts` (new) | Clip recorder, `npm run voice:tutorial` (§8.2). Typecheck must cover `scripts/`. |
-| `src/client/assets/tutorial-voice/` (**already present, do not modify**) | 29 mp3 clips plus `manifest.json`. |
+| `src/client/assets/tutorial-voice/` (**already present, do not modify**) | 30 mp3 clips plus `manifest.json`. |
 | `app.ts`, `hud.ts` / `hud-model.ts` / `compose.ts`, `audio.ts`, `shell.ts` | Integration (§9). |
 
 `tutorial.ts` must not import any module that touches `window` or `document` when it loads. Tests build `Tutorial` with stubbed globals. Pass the voice player in as an option.
@@ -146,14 +146,15 @@ After the table above, `bot_message`, `bot_defence`, `guardian_run` and `infiltr
 
 **Copy every string exactly**, including the curly apostrophes (’), curly quotes (“ ”) and the middle dots (·).
 
-The 29 recordings in `src/client/assets/tutorial-voice/manifest.json` store the spoken text of every card. A card stays silent if its words drift. `manifest.clips[<step>].text` must equal `spokenText(LESSONS[<step>].html)` for every step, and `manifest.clips.environment_found.text` must equal `spokenText(FOUND_HTML)`. **Use this as your check.**
+The 30 recordings in `src/client/assets/tutorial-voice/manifest.json` store the spoken text of every card. A card stays silent if its words drift. `manifest.clips[<step>].text` must equal `spokenText(LESSONS[<step>].html)` for every step, and `manifest.clips.environment_found.text` must equal `spokenText(FOUND_HTML)`. **Use this as your check.**
 
 ```ts
 export interface Lesson {
   chapter: string;
   title: string;
   html: string;
-  target?: string;
+  /** What the spotlight frames. With a list, the first one on screen wins. */
+  target?: string | string[];
   seat?: number;
   task?: string;
   cta?: string;
@@ -161,7 +162,15 @@ export interface Lesson {
   hotspot?: string[];
   /** Words in the card where the voice mentions that control. The beacon waits for them, so it appears as they are said. */
   cue?: string;
+  /** Words in the card where the voice starts talking about the message over the `seat` character. Their speech bubble glows from then on. */
+  glow?: string;
+  /** What to ask instead once the control the task names is gone (the dealt card can be put away with Got it). */
+  altTask?: { gone: string; task: string };
 }
+
+/** A thumb under the message on display: only the shown bubble's strip has them, and never the typing bubble. */
+const BUBBLE_THUMB = (kind: 'thumbs_up' | 'thumbs_down'): string =>
+  `.bubble:not([hidden]):not(.typing) .bubble-actions:not([hidden]) button[data-react="${kind}"]:not([hidden])`;
 
 export const LESSONS: Record<TutorialStep, Lesson> = {
   briefing: {
@@ -170,100 +179,111 @@ export const LESSONS: Record<TutorialStep, Lesson> = {
     cta: 'Let’s begin',
   },
   environment: {
-    chapter: '01 / The room', title: 'First, find yourself', target: '#role-card', hotspot: ['#role-card .find-me'], cue: 'Find me',
-    html: '<p>You are <b>Cedar</b>, a Hunter at this table. Everyone plays under a codename that is handed out at random each game.</p><p>This card shows your codename, colour and role. Click <b>Find me</b> to see your character. Look for the <b>YOU</b> tag, golden arrow and glowing ring.</p>',
-    task: 'Click Find me on your role card.', cta: 'I found my character',
+    // The dealt card first, as in a real game. Dismissed with Got it instead, the beacon moves to the chip's Find me.
+    chapter: '01 / The room', title: 'First, find yourself', target: ['#identity:not([hidden]) .role-art', '#role-card'],
+    hotspot: ['#identity-find', '#role-card .find-me', '#role-card .role-chip'], cue: 'Show me at the table',
+    html: '<p>Every game deals you a <b>role card</b>. You are <b>Cedar</b>, a Hunter. Everyone plays under a codename handed out at random each game.</p><p>Click <b>Show me at the table</b> to see your character. Look for the <b>YOU</b> tag, golden arrow and glowing ring.</p>',
+    task: 'Click Show me at the table.', cta: 'I found my character',
+    altTask: { gone: '#identity-find', task: 'Hover your role card in the top left, then click Find me.' },
+  },
+  icebreaker: {
+    // The card in the middle while this lesson is open; it moves to the action panel when the player goes on.
+    chapter: '02 / The ice breaker', title: 'Day 1 opens with an ice breaker', target: ['.icebreaker-stage', '#action .icebreaker-question'],
+    html: '<p>Before the discussion starts, the Narrator opens with an <b>ice breaker</b>: one question that everyone answers in turn.</p><p>It is about everyday <b>human life</b>, so the AI in disguise have to <b>make their answers up</b>. Listen for answers that sound too neat, too generic or oddly vague. When the humans are in disguise, it asks about life as an AI instead.</p><p>Then the question moves to the top right, where you can read it again.</p>',
+    cta: 'Who answers first?',
   },
   speaker: {
-    chapter: '01 / The room', title: 'Who is talking?', target: '#turn-banner',
+    chapter: '02 / The ice breaker', title: 'Who is talking?', target: '#turn-banner',
     html: '<p>The banner names whose turn it is. Right now it is <b>Ash</b>: gold name tag, gold ring, typing dots.</p><p>When the turn ends, the message appears in a speech bubble. Only the latest one is shown, so <b>remember who said what</b>.</p><p>Resume to watch Ash’s <b>15-second</b> turn.</p>',
     cta: 'Resume · watch Ash’s turn',
   },
   bot_message: {
-    chapter: '01 / The room', title: 'The game is running: watch Ash', seat: 0,
+    chapter: '02 / The ice breaker', title: 'The game is running: watch Ash', seat: 0,
     html: '<p>Ash is taking a <b>15-second turn</b>. Watch the gold marker and typing dots. The message stays hidden until the turn ends.</p><p>We’ll stop when the message appears.</p>',
   },
+  // The thumbs sit under the message on display ("React at the table"), never on your own; the panel buttons are the
+  // fallback for a table that cannot show controls on the characters.
   thumbs_up: {
-    chapter: '02 / React and speak', title: 'Try a thumbs up', target: '#action [data-g="thumbs_up"]', hotspot: ['#action [data-g="thumbs_up"]'], cue: 'A thumbs up',
+    chapter: '03 / React and speak', title: 'Try a thumbs up', seat: 0, glow: 'Their message', hotspot: [BUBBLE_THUMB('thumbs_up'), '#action [data-g="thumbs_up"]'], cue: 'A thumbs up',
     html: '<p><b>Ash has finished.</b> Their message is now above their character. Birch is next to type.</p><p>A <b>thumbs up</b> backs the latest message, so here it supports <b>Ash</b>. It is a public reaction, separate from accusations and votes. In a real game, reactions appear together after a short interval.</p>',
-    task: 'Click Thumbs up in the action panel.',
+    task: 'Click Thumbs up under Ash’s answer.',
   },
   thumbs_down: {
-    chapter: '02 / React and speak', title: 'Try a thumbs down', target: '#action [data-g="thumbs_down"]', hotspot: ['#action [data-g="thumbs_down"]'], cue: 'Try it',
+    chapter: '03 / React and speak', title: 'Try a thumbs down', seat: 0, hotspot: [BUBBLE_THUMB('thumbs_down'), '#action [data-g="thumbs_down"]'], cue: 'Try it',
     html: '<p><b>Thumbs down</b> shows doubt or disagreement. Try it and watch the gesture by your character.</p><p>Your latest reaction replaces the previous one. Reactions stay visible until the next message appears. Neither thumb eliminates anyone.</p>',
-    task: 'Click Thumbs down in the action panel.', cta: 'Continue to my turn',
+    task: 'Click Thumbs down under Ash’s answer.', cta: 'Continue to my turn',
   },
   compose: {
-    chapter: '02 / React and speak', title: 'Your turn to type', target: '#compose', hotspot: ['#send:not(:disabled)'], cue: 'click Send',
+    chapter: '03 / React and speak', title: 'Your turn to answer', target: '#compose', hotspot: ['#send:not(:disabled)'], cue: 'click Send',
     html: '<p>It is <b>your turn</b>. Type below, then click <b>Send</b> or press <b>Enter</b>.</p><p>You can draft any time but only send on your turn. Punctuation is removed as you type; dots stay.</p>',
-    task: 'Type a message and send it.', cta: 'Next · message options',
+    task: 'Type your answer and send it.', cta: 'Next · message options',
   },
   compose_options: {
-    chapter: '02 / React and speak', title: 'Before your message goes out', target: '#compose .auto-send',
+    chapter: '03 / React and speak', title: 'Before your message goes out', target: '#compose .auto-send',
     html: '<p><b>Your message is saved, still private.</b> Edit it and press <b>Update</b> to replace it.</p><p>This option sends your latest draft automatically when time runs out. You can try it now. When you resume, your turn ends and the table sees the final version.</p>',
     cta: 'Resume · reveal my message',
   },
   message_result: {
-    chapter: '02 / React and speak', title: 'That is what the table sees', seat: 2,
+    chapter: '03 / React and speak', title: 'That is what the table sees', seat: 2, glow: 'Your message',
     html: '<p>Your message is now in Cedar’s speech bubble. Sending saved it; ending the turn revealed it.</p><p>Say nothing and the table sees <b>“says nothing”</b>. Practice now moves to the end of discussion, when everyone chooses whom to accuse.</p>',
     cta: 'Continue to accusations',
   },
   accuse: {
-    chapter: '03 / The trial', title: 'Choose who should stand trial', target: '#action', hotspot: ['#action button[data-select-seat="1"]'], cue: 'Click every player',
+    chapter: '04 / The trial', title: 'Choose who should stand trial', target: '#action', hotspot: ['#action button[data-select-seat="1"]'], cue: 'Click every player',
     html: '<p>Now everyone picks who should stand trial. <b>Click every player you suspect</b>, at the table or with the <b>Accuse</b> buttons. Click again to undo.</p><p>Choices stay private until the ballot ends. It takes <b>3 of the other 5</b> players to send someone to trial.</p>',
     task: 'Accuse Birch. Try selecting and clearing other players too.', cta: 'Resume · reveal accusations',
   },
   accusation_result: {
-    chapter: '03 / The trial', title: 'Read the trial result', target: '#action .phase-evidence',
+    chapter: '04 / The trial', title: 'Read the trial result', target: '#action .phase-evidence',
     html: '<p><b>Public accusations</b> shows who accused whom; lines at the table show it too.</p><p><b>Birch and you, Cedar, each got 3 of 5</b>, so both stand trial. Nobody is out yet.</p><p>If nobody gets enough accusations, there is no trial and the next blackout begins.</p>',
     cta: 'Continue to final defences',
   },
   defence_intro: {
-    chapter: '03 / The trial', title: 'A final chance to defend yourself', target: '#action',
+    chapter: '04 / The trial', title: 'A final chance to defend yourself', target: '#action',
     html: '<p>The accused have <b>white rings</b>. Each gets one final defence before the table decides whom to eliminate.</p><p>Only the defendant whose turn it is can send. Everyone else listens and can react. Birch goes first, then you.</p>',
     cta: 'Resume · hear Birch’s defence',
   },
   bot_defence: {
-    chapter: '03 / The trial', title: 'Birch is preparing a defence', seat: 1,
+    chapter: '04 / The trial', title: 'Birch is preparing a defence', seat: 1,
     html: '<p>A defence looks like any other turn, but the stakes are higher: it’s Birch’s last chance to speak before the table votes someone out.</p><p>This bot turn lasts <b>15 seconds</b>, then pauses so you can read it.</p>',
   },
   defence_read: {
-    chapter: '03 / The trial', title: 'Read Birch’s defence', seat: 1,
+    chapter: '04 / The trial', title: 'Read Birch’s defence', seat: 1, glow: 'Birch’s defence',
     html: '<p>Birch’s defence is above their character. Read it before continuing.</p><p>You are on trial too. Next, explain your reasoning and convince the table to keep you.</p>',
     cta: 'Start my defence',
   },
   defence: {
-    chapter: '03 / The trial', title: 'Make your final defence', target: '#compose', hotspot: ['#send:not(:disabled)'], cue: 'send it',
+    chapter: '04 / The trial', title: 'Make your final defence', target: '#compose', hotspot: ['#send:not(:disabled)'], cue: 'send it',
     html: '<p>It is <b>Cedar’s final defence</b>. Type your case below and send it. You can still edit before resuming.</p><p>Explain why you suspected Birch or point to something you noticed. Focus on what players said and did.</p>',
     task: 'Send your defence, or use auto-send.', cta: 'Resume · reveal my defence',
   },
   defence_result: {
-    chapter: '03 / The trial', title: 'The defences are finished', seat: 2,
+    chapter: '04 / The trial', title: 'The defences are finished', seat: 2, glow: 'Your final defence',
     html: '<p>Your final defence is visible to the table. The others can weigh both cases.</p><p>Next comes a <b>separate final vote</b>. Only the players on trial can be eliminated by this vote.</p>',
     cta: 'Continue to final voting',
   },
   vote: {
-    chapter: '04 / The verdict', title: 'One final vote per player', target: '#action .vote-answer',
+    chapter: '05 / The verdict', title: 'One final vote per player', target: '#action .vote-answer',
     html: '<p>The Narrator calls the accused <b>one at a time</b>. Choose <b>Yes, raise my hand</b> to vote Birch out, or <b>No</b>.</p><p>You get <b>one vote in total</b>, never for yourself. You can change it until the hands are revealed.</p>',
     task: 'Choose Yes or No for Birch.', cta: 'Resume · reveal hands',
   },
   hands: {
-    chapter: '04 / The verdict', title: 'The hands go up together', target: '#action',
+    chapter: '05 / The verdict', title: 'The hands go up together', target: '#action',
     html: '<p>Look at the raised hands and the tally in the action panel. It names everyone who voted for Birch.</p><p>If you voted Yes, your hand is included. If you chose No, it stays down. Cedar is next.</p>',
     cta: 'Continue to the next candidate',
   },
   vote_self: {
-    chapter: '04 / The verdict', title: 'The table votes on you', target: '#action',
+    chapter: '05 / The verdict', title: 'The table votes on you', target: '#action',
     html: '<p>Cedar is being called. You cannot vote for yourself, so there is no voting button for you.</p><p>The others decide. A vote for Birch cannot also be used against Cedar.</p>',
     cta: 'Resume · show the verdict',
   },
   verdict: {
-    chapter: '04 / The verdict', title: 'Find the final result', target: '#action .phase-evidence:last-child',
+    chapter: '05 / The verdict', title: 'Find the final result', target: '#action .phase-evidence:last-child',
     html: '<p><b>Public final votes</b> shows the verdict and how everyone voted.</p><p>The candidate with the <b>most votes</b> is eliminated; a tie means nobody leaves. Roles stay hidden until game over.</p><p>Then the next blackout begins, and another day after it.</p>',
     cta: 'What happens next?',
   },
   outcomes: {
-    chapter: '04 / The verdict', title: 'How a game ends',
+    chapter: '05 / The verdict', title: 'How a game ends',
     html: '<ul><li><b>Hunters win</b> when every Infiltrator is eliminated.</li><li><b>Infiltrators win</b> when they equal or outnumber the Hunters.</li></ul><p>If you are eliminated, you can keep watching. Game over reveals everyone’s role.</p><p>That is the day. Next, try a blackout role, or jump into a real game.</p>',
     cta: 'Choose a blackout lesson',
   },
@@ -301,8 +321,8 @@ export const LESSONS: Record<TutorialStep, Lesson> = {
   },
 };
 
-/** The first card again, once the player has found their character. */
-export const FOUND_HTML = '<p><b>That is you: Cedar.</b> Your codename matches the role card. The golden arrow, ring and <b>YOU</b> marker help you find yourself; other players do not see those personal markers.</p><p>Next, we’ll show you how to tell who is speaking.</p>';
+/** The first card again, once the player has found their character. The dealt card has shrunk to the chip by then. */
+export const FOUND_HTML = '<p><b>That is you: Cedar.</b> The golden arrow, ring and <b>YOU</b> tag help you find yourself; other players do not see them.</p><p>Your role card now waits in the <b>top left</b>. Hover it any time to read it again or to find yourself.</p>';
 ```
 
 **`spokenText(html)`** turns a card into one line of speech. Apply these steps in order:
@@ -640,7 +660,7 @@ The last term makes the card **sticky**. It keeps its spot unless a new spot is 
 
 ### 8.2 Recorder (`scripts/tutorial-voice.ts`, `npm run voice:tutorial`)
 
-> **Do not run it now.** The 29 clips in the repo already match §4, and this repo's `.env` has no ElevenLabs key. Run it only after a copy change.
+> **Do not run it now.** The 30 clips in the repo already match §4, and this repo's `.env` has no ElevenLabs key. Run it only after a copy change.
 
 - **Setup**: import `dotenv/config`. The key is `process.env.eleven_labs_api_key ?? process.env.ELEVENLABS_API_KEY`. Without a key, exit with "Set eleven_labs_api_key in .env first." **Never print the key.**
 - **Voice settings**:
@@ -945,3 +965,217 @@ Card 4 (`bot_message`, Ash's 15-second turn) now gets the same **Continue** butt
 - **`canContinue` while running:** returns `this.step === 'bot_message' || this.step === 'bot_defence'`. The two blackout runs still play out their 15 seconds.
 - **Nothing else changes.** `next()` already finishes a running turn at once (§14): clicking Continue reveals Ash's message and enters `thumbs_up`. Waiting the full 15 seconds still works the same way.
 - **Tests:** the test that expected `next()` to be false during Ash's turn now expects the opposite. With the turn running, `canContinue` is true, `next()` returns true, the step becomes `thumbs_up`, and `lastReveal` is seat 0.
+
+## 17. Round 4: the new interface and the ice breaker
+
+This section adds to §1–§16 and to builds 13, 14 and 15. **Where it differs from any of them, this section wins.** The lesson text in §4 is already updated. The three changed clips (`environment`, `environment_found` and the new `icebreaker`) are already recorded and in the voice folder, with a new `manifest.json` (30 clips), and `src/client/assets/practice-room.jpg` is already in the repo. **Do not run the recorder.**
+
+Practice now teaches the interface a real game has by default: the dealt role card and the chip, the thumbs under the messages ("React at the table"), and the ice breaker that opens Day 1.
+
+### 17.1 The practice table (`TutorialGame`)
+
+- `BASIC_LESSONS` gains `'icebreaker'` right after `'environment'`, for 23 basic lessons:
+  `briefing, environment, icebreaker, speaker, bot_message, thumbs_up, thumbs_down, compose, compose_options, message_result, accuse, accusation_result, defence_intro, bot_defence, defence_read, defence, defence_result, vote, hands, vote_self, verdict, outcomes, lessons`.
+- New constants (copy them exactly):
+
+  ```ts
+  /** Day 1 of practice opens like a real one: the AI are in disguise, so the question is about human life. */
+  export const TUTORIAL_ICEBREAKER = 'What small thing reliably ruins your morning?';
+  /** Ash answers like a person; Birch's answer is the vague one the table goes on to accuse. */
+  const ASH_ANSWER = 'pouring my cereal and then finding the empty milk carton someone put back in the fridge. every time';
+  const BIRCH_ANSWER = 'oh the usual things really. bad weather and traffic. mornings are hard for everyone.';
+  const BIRCH_DEFENCE = 'my mornings really are that boring. cedar accused me without asking a single question.';
+  ```
+
+- `resetTable()`: the practice config has `icebreaker: true` (it was `false`).
+- `speaking(seat, phase)`: `upcomingSpeakers` becomes every seat after `seat`, in seat order: all six seats by day, and only `pub.suspects` in the trial (`order.filter((s) => s > seat)`). It used to be `[2]` for a bot and `[]` for you. The banner now counts correctly: "2 people until your turn" during Ash's turn, "You are next" during Birch's.
+- Step entry:
+  - `icebreaker`: set `pub.icebreaker = { question: TUTORIAL_ICEBREAKER }` and `pub.discussionRound = 0`, then `speaking(0, 'day_discussion')`. Nothing runs yet; Ash's turn waits.
+  - When Ash's turn ends (`bot_message`), reveal `ASH_ANSWER` instead of the old discussion line.
+  - `compose`: `reveal(1, BIRCH_ANSWER)`, then `speaking(2, 'day_discussion')`.
+  - `message_result`: `reveal(2, sentText)`, then `speaking(3, 'day_discussion')`. The round goes on with Dune answering.
+  - `accuse`: also set `pub.icebreaker = null`, `pub.discussionRound = 1`, `pub.currentSpeakerSeat = null`, `pub.turnEndsAt = null` and `pub.upcomingSpeakers = []`. The rest of the answers and the discussion after them are skipped.
+  - When Birch's defence ends (`bot_defence`), reveal `BIRCH_DEFENCE`.
+- `skipTo()` stand-in answers: `compose` says `my alarm. i snooze it five times and then panic`, and `defence` says `birch gave the vaguest answer at the table. that is all i said`.
+- The question stays in `pub.icebreaker` from `icebreaker` through `message_result`, so the phase pill reads "Day 1 · ice breaker" and the banner "Ash is answering the ice breaker".
+
+### 17.2 Lessons (`tutorialLessons.ts`, all of it in §4)
+
+- Five chapters: `01 / The room` (briefing, environment), `02 / The ice breaker` (icebreaker, speaker, bot_message), `03 / React and speak` (thumbs_up to message_result), `04 / The trial` and `05 / The verdict`.
+- `Lesson.target` may be a list. **The first one on screen wins**: an element whose box is more than 1 px wide and tall. A single string works as before.
+- New optional `Lesson.altTask: { gone: string; task: string }`. When `document.querySelector(gone)` finds nothing, the task line shows `task` instead of the lesson's own task. Only `environment` uses it: once the dealt card is put away with Got it, the task asks "Hover your role card in the top left, then click Find me."
+- `environment` frames the dealt card and beckons **Show me at the table**. Without the dealt card it falls back to the chip, and to Find me on the chip's hover sheet.
+- `icebreaker` (new) frames the ice breaker card in the middle of the screen (`.icebreaker-stage`), or else the question in the action panel.
+- `thumbs_up` and `thumbs_down` frame Ash and the bubble (`seat: 0`) and beckon the thumb **under Ash's answer**. The panel buttons stay as a second hotspot.
+- `compose` is titled "Your turn to answer", and its task asks for an answer. The spoken text of `thumbs_up`, `thumbs_down`, `compose` and `message_result` did not change.
+
+### 17.3 Tutorial UI (`tutorial.ts`)
+
+- Raise `TUTORIAL_VERSION` by one, so everyone sees the welcome again once.
+- **Welcome dialog:**
+  - The art is `./assets/practice-room.jpg` at `50% 50% / cover` (the bunker with the round table), instead of the main menu's room picture. Update the comment above the rule.
+  - Preview item 1: **Find your bearings** · "Get your role card and find your character in the room."
+  - Preview item 2: **Break the ice** · "Answer the Narrator’s question, react to others, and take part in a trial."
+  - The expectation line reads "**About 9 minutes.** Leave whenever you like; next time you can pick up where you left off."
+- **Jumps (replaces the §13.5 table):**
+
+  | Chip | Step |
+  |---|---|
+  | The room | `briefing` |
+  | The ice breaker | `icebreaker` |
+  | React and speak | `thumbs_up` |
+  | The trial | `accuse` |
+  | The verdict | `vote` |
+  | Blackout roles | `lessons` |
+
+  **Resume point:** none when the saved step comes before `icebreaker` (it was `speaker`).
+- **Options:** add `deal?(): void`. When the step changes to `environment` and the player has not found themselves yet, call it once. Add a getter `step`: the lesson on screen, or null outside practice.
+- **Task line:** compute it in one method, called by `render()` and at the start of every frame's layout, because Got it puts the card away without a state change. The text is "Continue when you are ready." once `canContinue`; otherwise `altTask.task` when its `gone` selector finds nothing; otherwise the lesson's task. Only write it when it changed.
+- **Visible rect:** the panel clip in §5.5 does not apply inside a collapsed `#role-card`, because the chip's hover sheet hangs below the chip, outside its box. Without this the beacon never reaches Find me on the sheet.
+
+### 17.4 HUD
+
+- **Table mode in practice.** Practice always uses table mode, whatever the setting: thumbs under the message on display, the ice breaker card in the middle, and the question never in the compose box. Table mode is now `(preferences.atTable || practice) && scene.supportsTableActions`. This replaces build/15's "Practice never uses table mode". In the 2D fallback practice keeps the panel, and the thumbs lessons' second hotspot finds the panel buttons.
+- **The ice breaker card waits for its lesson.** Add a HUD handler `practiceHoldsIcebreaker?(): boolean`. The app passes `() => tutorial.step === 'icebreaker'`.
+  - When a new question arrives in practice and the handler says false (the player started at a later chapter), the question goes straight into the panel, with no card.
+  - Practice has no 5-second timer. In every `tick`, when the card is up, not yet docked, and the handler says false, dock it with the normal animation. The card stays in the middle while the ice breaker lesson is open, and flies to the panel when the player continues.
+  - **Order in `setState`** (this also fixes a live game that goes straight from the intro to the question): first note a new question and reset the card state, then render the action panel, and only *then* put the card on stage. The card is laid out at the panel's width, and the panel is hidden during the intro, so staging before the panel rendered found no width and skipped the card. If staging fails, dock and render the panel again.
+- **The role card in practice** (replaces build/13's "Practice therefore always shows the whole card" and build/14's "Practice is unchanged"):
+  - Entering practice resets the chip and then **collapses** the role card, so practice looks like a real game after the deal. Leaving practice resets it as before. The app no longer removes `collapsed` itself when practice starts.
+  - New `dealPracticeCard()`: only in practice, it clears the dismissed flag and renders the dealt card. In practice the deal has **Show me at the table** and **Got it**, and **no Main menu button**.
+  - `hideIdentity()`: hiding a visible card collapses the role card to the chip in practice too. The first-game intro tips start only outside practice.
+  - **Show my card** is in the role sheet in practice too, and reopens the dealt card.
+  - In practice, when the phase changes away from `intro` while the deal is showing, hide it.
+- **App:** pass `deal: () => hud.dealPracticeCard()` to the tutorial, and `practiceHoldsIcebreaker` to the HUD.
+
+### 17.5 Tests to update or add
+
+- The practice config has `icebreaker: true`.
+- After finding yourself, `next()` lands on `icebreaker`, with Ash speaking.
+- The ice breaker round:
+  - On `icebreaker`: the question is set, `discussionRound` is 0, Ash is speaking, and upcoming is `[1, 2, 3, 4, 5]`.
+  - On `thumbs_up`: Birch is speaking with upcoming `[2, 3, 4, 5]`, and the question is still set.
+  - On `message_result`: your answer is revealed, and Dune is speaking with upcoming `[4, 5]`.
+  - On `accuse`: the question, the speaker and the upcoming list are all cleared.
+- In the trial, Birch's defence has upcoming `[2]`.
+- HUD:
+  - Entering practice collapses the role card, and leaving removes `collapsed`.
+  - `dealPracticeCard()` shows the card with Show me at the table, Cedar's name and no `identity-menu`, and does nothing outside practice.
+  - Hiding the dealt card in practice collapses the role card and starts no coach tour.
+- At the table:
+  - Practice is in table mode even with the setting off: `reactAtTable` is true and the panel has no `data-g`.
+  - While the handler says true, the card goes up and no timer moves it (advance 60 s). It docks on the next `tick` once the handler says false.
+  - When the handler says false from the start, the question goes straight to the panel.
+- Update the tests that expected practice to keep the thumbs in the panel, or the role card to stay open in practice.
+- The voice test passes as it is, once §4 is copied exactly.
+
+### 17.6 Check by eye
+
+Walk the whole practice in all three looks at 1440 × 900 and check:
+
+- the dealt card, with the lesson beside it;
+- Got it, then hovering the chip: the beacon moves to Find me;
+- the ice breaker card in the middle with its lesson, then flying to the top right;
+- the thumbs under Ash's answer;
+- your answer, with Dune typing;
+- resuming at React and speak: the question is already in the panel, and there is no card.
+
+## 18. The blackouts can be skipped too
+
+The two practice blackouts (`guardian_run` and `infiltrator_run`) now get the same **Continue** button as Ash's turn and Birch's defence (§14, §16). The player has already confirmed the shield or the erase before the run starts, so the 15 seconds are only a wait.
+
+- **`canContinue` while running:** returns true for every running step: `bot_message`, `bot_defence`, `guardian_run` and `infiltrator_run`. The comment becomes "Every wait can be cut short with Continue: a bot's speaking turn, and a blackout once your choice is confirmed."
+- **Nothing else changes.** `next()` already finishes a running step at once (§14).
+  - On `infiltrator_run`, the confirmed target is erased and the step becomes `infiltrator_result`.
+  - On `guardian_run`, the step becomes `guardian_result` and nobody is erased.
+
+  The lights-on announcement is published as before, and waiting the full 15 seconds still works the same way. The button reads "Continue", because neither run has its own label. No lesson text or recording changes.
+- **Tests:**
+  - Mastermind: confirm an erase on seat 0 and resume into `infiltrator_run`. `canContinue` is true, `next()` returns true, the step is `infiltrator_result`, and seat 0 is out by blackout.
+  - Guardian: shield Dune and resume into `guardian_run`. `next()` returns true, the step is `guardian_result`, and everyone is still alive.
+  - Any test that expected a blackout to play out its 15 seconds with no way to skip it now expects the opposite.
+
+## 19. The message glows as the voice mentions it
+
+On "Try a thumbs up" (6/23) the voice says "Their message is now above their character", but the spotlight frames Ash and the bubble together, so the player still has to search. Now the speech bubble holding the message **lights up as the voice reaches those words**. The same happens on the three other cards that ask the player to look at a message. This section overrides §5.3, §5.5 and §7 where they differ.
+
+### 19.1 Lessons (`tutorialLessons.ts`, all of it in §4)
+
+- **New optional field** on `Lesson`: `glow?: string`. It names the words in the card where the voice starts talking about the message over the lesson's `seat` character. That character's speech bubble glows from then on.
+- **Set on four lessons:**
+
+  | Lesson | Card | `seat` | `glow` |
+  |---|---|---|---|
+  | `thumbs_up` | 6/23 | 0 (Ash) | `'Their message'` |
+  | `message_result` | 10/23 | 2 (Cedar) | `'Your message'` |
+  | `defence_read` | 15/23 | 1 (Birch) | `'Birch’s defence'` |
+  | `defence_result` | 17/23 | 2 (Cedar) | `'Your final defence'` |
+
+- **No card text changes,** so nothing is recorded again and the voice folder stays as it is.
+
+### 19.2 Tutorial UI (`tutorial.ts`)
+
+- **Markup:** add `<div class="practice-glow" aria-hidden="true" hidden></div>` between `.practice-spotlight` and `.practice-hotspot`. The order matters: the beacon must draw over the glow.
+- **One voice check for both pointers.** Generalise the beacon's cue check (§13.2) into `voiceReached(phrase)`. It returns true when:
+  - `phrase` is missing;
+  - `position(currentClip)` is null;
+  - `cueAt(currentClip, phrase)` is null;
+  - or `position >= cueAt`.
+
+  The beacon calls it with `lesson.cue`, so its behaviour is unchanged.
+- **Latch:** keep `glowing: TutorialStep | null` and reset it to null in `close()`.
+  - Once a card's glow has lit, it stays lit until the card changes.
+  - Without the latch it would flicker. When a clip starts more than 2 s late, `position` returns null during the wait and the glow lights. The number then comes back below the cue, which would switch the glow off and on again.
+- **Placing the glow,** every frame, after the spotlight and before the beacon:
+  1. If `glowing !== step`, set `glowing = lesson.glow && voiceReached(lesson.glow) ? step : null`.
+  2. When `glowing` is set and the lesson has a `seat`, take the character rect `rectOf(seat)`. Find the bubbles over it with the same test `withBubble` uses (§5.5):
+     - not hidden, and at least 2 px wide;
+     - horizontal centre inside the character's left and right;
+     - bottom between `rect.top − 160` and `rect.top + rect.height / 2`.
+
+     Use the first one that is not `.typing`. Share one helper (`bubblesOver(rect)`) between this and `withBubble`.
+  3. Clip the bubble's box like any target (visible rect, §5.5). If there is nothing to show, hide the glow. Otherwise set `left`, `top`, `width` and `height` to the visible rect, rounded, with **no padding and no transition**. The glow must hug the bubble and must not trail behind it when the camera moves.
+- **More room in the spotlight.** `withBubble` now leaves **12 px** (`BUBBLE_ROOM`) on the left, top and right of each bubble it joins. It adds nothing below the bubble. The halo then has room instead of pressing against the spotlight's gold frame. This changes the frame on every `seat` lesson, and that is intended.
+
+### 19.3 Look (`tutorial.css` and the two theme files)
+
+```css
+/* ---- Glow: the message the card talks about lights up as the voice mentions it. It swells a few
+   times to catch the eye, then stays softly lit while the card is open. ---- */
+.practice-glow {
+  /* The light's colour as an RGB triplet, and its brightest edge. A theme sets both, and the bubble's corners. */
+  --glow: 255 210 122;
+  --glow-hi: #ffe9b8;
+  position: fixed;
+  border-radius: 14px;
+  pointer-events: none;
+  /* The same four shadows as the swell, the wide bloom only transparent, so the two blend smoothly. */
+  box-shadow: 0 0 0 2px rgb(var(--glow) / 0.85), 0 0 22px 6px rgb(var(--glow) / 0.4), 0 0 64px 22px rgb(var(--glow) / 0), inset 0 0 14px rgb(var(--glow) / 0.35);
+  animation: practice-glow-in 0.45s var(--ease), practice-glow 1.5s ease-in-out 0.45s 3;
+}
+@keyframes practice-glow-in { from { opacity: 0; transform: scale(1.05); } }
+@keyframes practice-glow { 50% { box-shadow: 0 0 0 3px var(--glow-hi), 0 0 28px 8px rgb(var(--glow) / 0.8), 0 0 64px 22px rgb(var(--glow) / 0.35), inset 0 0 22px rgb(var(--glow) / 0.5); } }
+```
+
+- **Shadow lists must match.** Both lists need four shadows in the same order, with the inset one last. If they differ, the swell jumps instead of blending.
+- **Outside practice mode,** add `.practice-glow` to the rule that hides the spotlight, beacon and card.
+- **Reduced motion:** the rule in §13.8 already stops the animations, so the glow is then simply steady.
+- **Themes.** Each one colours the glow like its own spotlight and matches its bubble corners. Add each rule beside that theme's `.practice-spotlight::after` rule:
+  - Crimson: `& .practice-glow { --glow: 255 255 255; --glow-hi: #ffffff; border-radius: 10px; }`
+  - Phosphor: `& .practice-glow { --glow: 141 255 95; --glow-hi: var(--ph-hi); border-radius: 4px; }`
+
+### 19.4 Tests
+
+Extend the voice test that checks the beacon cues. Name it "only cues a beacon or a glow on words the card actually says". It should check that:
+- every `cue` **and** every `glow` is found by `cueWord(spokenText(lesson.html), phrase)`;
+- every lesson with a `glow` has a numeric `seat`;
+- the lessons with a `glow` are exactly `thumbs_up`, `message_result`, `defence_read` and `defence_result`, in that order.
+
+### 19.5 Check by eye
+
+- **Voice on, 6/23:** the bubble lights as the voice says "Their message", about 1.2 s into the clip. The beacon on the thumb still waits for "A thumbs up".
+- **Voice off:** the bubble lights as soon as the card opens.
+- **Animation:** the glow swells three times, then stays softly lit until the card changes. It never covers or blocks the thumbs.
+- **Other cards:** 10/23, 15/23 and 17/23 glow the same way. On 10/23 only Cedar's message glows, not the typing dots next to it. No other card glows.
+- **Looks:** gold in Lamplight, white in Crimson, green in Phosphor.
+- **Headless runs:** with no game server, the client's reconnect loop can reset its state and clear the bubble on display once the accusations are out. If 15/23 shows no bubble there, stub `WebSocket` in the test page before suspecting the glow.

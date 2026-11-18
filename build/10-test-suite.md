@@ -511,6 +511,38 @@ without changing the set. Exercise late loads/failures and primitive fallback.
 Hair cutout/glasses transparency survive highlight, ghosting, fall, revive,
 and first-person hiding.
 
+### Fallen automatons (build/17)
+
+- **The real files** (`tests/scene/fallen-automatons.test.ts`, read from
+  `build/assets/runtime/public/models/fallen-automaton/` without a browser):
+  each pose parses as glTF 2.0, references only its own `.bin`, and has no
+  extensions, images or textures; the seven material names (six in headless)
+  are single-sided. The node tree matches: no `head` in headless, with
+  `neck_stump`, `wrist_stump_L/R`, and `hand_L`/`hand_R` straight under
+  `FallenAutomaton`; `shin_R` straight under the root and `knee_stump_R` under
+  `thigh_R` in hands_extended. Placed, every vertex lies on the floor with at
+  least 2 m to every wall, and the modelled pose is about 2.1 m long. For every
+  table from 4 to `AUTOMATON_MAX_SEATS` (13) seats, no vertex lies inside a
+  hatch frame, measured with `seatRadius` and `pointInsideAnyFrame`; at 16 seats
+  some vertex does (contrast).
+- **Loader** (same file, fake robot scenes from `tests/helpers/automatons.ts`):
+  three fetches, one per pose, and three robots in the room's `persistent` group
+  at the coordinates, yaw and scale of build/17, all casting and receiving
+  shadows; seven shared materials, every one of the 13 duplicates disposed of,
+  none owned by `Surfaces`; with a prebuilt environment every material has it at
+  0.9 and `setLight(0.25)` makes 0.225, while without one `reflect` leaves the
+  material untouched; a failed file adds nothing, releases the poses that
+  arrived and warns once while the room keeps working; a load that lands after
+  disposal is disposed of and adds nothing; disposal releases the geometry and
+  materials; layouts of 14, 15 and 16 seats hide the group and 8 shows it again,
+  without moving a robot; the robots show before any layout, and a load after a
+  16-seat layout arrives hidden; a room without a renderer never fetches.
+- **Picking** (`tests/scene/scene.test.ts`): at 8 seats, a click on each robot,
+  where the ray hits the robot and no character, picks nobody; the same click on
+  a character picks it.
+- **Build** (`tests/build/client-build.test.ts`): the six files are packaged
+  byte for byte and served.
+
 ### Fall and talking
 
 Sample every shipped rig and all forward/backward/left/right/vertical variants:

@@ -69,6 +69,7 @@ import {
   type RackPanel,
 } from './roomPanels.js';
 import { Surfaces } from './roomSurfaces.js';
+import { FallenAutomatons, type AutomatonFetcher } from './fallenAutomatons.js';
 
 export const REEL_RADIANS_PER_SECOND = 2.2;
 export const LAMP_TICK_MS = 160;
@@ -102,6 +103,8 @@ export interface RoomOptions {
   loader?: TextureLoader;
   renderer?: WebGLRenderer | null;
   maxAnisotropy?: number;
+  /** Replaces the fallen automatons' fetch (tests). Without it, they load only with a real renderer. */
+  fetchAutomaton?: AutomatonFetcher;
 }
 
 export class BunkerRoom {
@@ -115,6 +118,8 @@ export class BunkerRoom {
   readonly persistent = new Group();
   readonly doorLight = new PointLight(0xff3a24, 9, 10, 1.5);
   readonly terminals = new Map<number, { group: Group; screen: MeshStandardMaterial }>();
+  /** The wrecked robots on the floor (build/17); null when the room never loads them (no renderer). */
+  readonly automatons: FallenAutomatons | null;
 
   private readonly disposables: { dispose(): void }[] = [];
   private readonly tubeGlow = new MeshStandardMaterial({ color: 0x4a4436, roughness: 0.4 });
@@ -173,6 +178,14 @@ export class BunkerRoom {
     this.persistent.add(this.doorLight);
     this.doorLight.position.set(0, 3.3, -7.9);
     scene.add(this.root);
+
+    // Set dressing, loaded in the background; nothing waits for it and a failure leaves a bare floor.
+    const hasRenderer = options.renderer !== undefined && options.renderer !== null;
+    this.automatons =
+      hasRenderer || options.fetchAutomaton !== undefined
+        ? new FallenAutomatons({ baseUrl: options.baseUrl, surfaces: s, parent: this.persistent, fetcher: options.fetchAutomaton })
+        : null;
+    void this.automatons?.load();
   }
 
   // -------------------------------------------------------------------------
@@ -766,6 +779,7 @@ export class BunkerRoom {
   layout(count: number): void {
     this.clearTerminals();
     this.count = count;
+    this.automatons?.layout(count);
     if (count <= 0) {
       this.tableTop.scale.set(1, 1, 1);
       return;
@@ -877,6 +891,7 @@ export class BunkerRoom {
     if (this.disposed) return;
     this.disposed = true;
     this.clearTerminals();
+    this.automatons?.dispose();
     this.scene.remove(this.root);
     for (const item of this.disposables) item.dispose();
     this.disposables.length = 0;

@@ -196,6 +196,7 @@ export class App {
       onNarration: (text) => this.hud?.setNarration(text, 'lights_on'),
       liveTable: () => this.pub !== null && this.pub.phase !== 'lobby' && this.pub.phase !== 'game_over',
       rectOf: (seat) => this.scene?.screenRectOf(seat) ?? null,
+      deal: () => this.hud?.dealPracticeCard(),
       // Only practice started from the main menu ends with a way into a real game.
       launch: {
         available: () => this.practiceFrom === 'landing',
@@ -462,6 +463,7 @@ export class App {
         },
         isCovered: () => this.isCovered(),
         practicePaused: () => this.tutorial.isOpen && this.tutorial.paused,
+        practiceHoldsIcebreaker: () => this.tutorial.step === 'icebreaker',
       },
       guide,
     );
@@ -711,7 +713,7 @@ export class App {
     const game = byId(this.doc, 'game');
     game.classList.add('practice-mode');
     this.show('game');
-    byId(this.doc, 'role-card').classList.remove('collapsed');
+    // The HUD collapses the role card to the chip itself, as after a real deal.
     this.hud?.setPracticeMode(true);
   }
 

@@ -35,6 +35,7 @@
   display: none !important;
 }
 .practice-guide:not([data-mode='practice']) .practice-spotlight,
+.practice-guide:not([data-mode='practice']) .practice-glow,
 .practice-guide:not([data-mode='practice']) .practice-hotspot,
 .practice-guide:not([data-mode='practice']) .practice-card {
   display: none !important;
@@ -70,11 +71,12 @@
   background: radial-gradient(ellipse at 50% 40%, #05090bcc, #000000f0);
   backdrop-filter: blur(6px);
 }
+/* The bunker with the round table where practice is played. */
 .practice-welcome-art {
   position: relative;
   height: 196px;
   overflow: hidden;
-  background: url('./assets/menu-room.png') 50% 86% / cover no-repeat;
+  background: url('./assets/practice-room.jpg') 50% 50% / cover no-repeat;
 }
 .practice-welcome-art::before {
   content: '';
@@ -302,6 +304,22 @@
   box-shadow: 0 0 22px 4px #e6bd7866;
   animation: practice-breathe 2.6s ease-in-out infinite;
 }
+
+/* ---- Glow: the message the card talks about lights up as the voice mentions it. It swells a few
+   times to catch the eye, then stays softly lit while the card is open. ---- */
+.practice-glow {
+  /* The light's colour as an RGB triplet, and its brightest edge. A theme sets both, and the bubble's corners. */
+  --glow: 255 210 122;
+  --glow-hi: #ffe9b8;
+  position: fixed;
+  border-radius: 14px;
+  pointer-events: none;
+  /* The same four shadows as the swell, the wide bloom only transparent, so the two blend smoothly. */
+  box-shadow: 0 0 0 2px rgb(var(--glow) / 0.85), 0 0 22px 6px rgb(var(--glow) / 0.4), 0 0 64px 22px rgb(var(--glow) / 0), inset 0 0 14px rgb(var(--glow) / 0.35);
+  animation: practice-glow-in 0.45s var(--ease), practice-glow 1.5s ease-in-out 0.45s 3;
+}
+@keyframes practice-glow-in { from { opacity: 0; transform: scale(1.05); } }
+@keyframes practice-glow { 50% { box-shadow: 0 0 0 3px var(--glow-hi), 0 0 28px 8px rgb(var(--glow) / 0.8), 0 0 64px 22px rgb(var(--glow) / 0.35), inset 0 0 22px rgb(var(--glow) / 0.5); } }
 
 /* ---- beacon ---- */
 .practice-hotspot {

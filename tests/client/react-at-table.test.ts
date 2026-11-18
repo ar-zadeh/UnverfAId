@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 // 04-client-hud: React at the table (build/15). The setting moves the thumbs, the ice breaker question and the
-// challenge controls onto the characters; with it off, in practice, or on the flat table, the panel keeps them.
+// challenge controls onto the characters; with it off or on the flat table, the panel keeps them. Practice always
+// uses table mode when the view supports it (build/12 section 17.4).
 import { describe, expect, it } from 'vitest';
 import { ICEBREAKER_DOCK_MS } from '../../src/client/hud.js';
 import { PREFERENCES_KEY } from '../../src/client/preferences.js';
+import { TUTORIAL_ICEBREAKER } from '../../src/client/tutorialGame.js';
 import type { TableSnapshot } from '../../src/shared/protocol.js';
 import { stubFrames } from '../helpers/frames.js';
 import {
@@ -99,24 +101,49 @@ describe('thumbs under the message', () => {
     expect(h.$('#action').querySelector('[data-challenge="up"]')).not.toBeNull();
   });
 
-  it('are off in practice, whose lessons point at the panel thumbs', () => {
+  it('are on in practice even with the setting off: practice teaches the default interface (build/12 section 17.4)', () => {
     const frames = stubFrames();
-    const h = mountTableHud();
-    h.app.tutorial.open();
-    h.click('[data-practice-start]');
-    expect(h.view().reactionCalls.every((on) => !on)).toBe(true);
-    h.click('[data-practice-next]');
-    h.click('#role-card .find-me');
-    h.click('[data-practice-next]');
-    h.click('[data-practice-next]');
-    expect(h.$('#tutorial').dataset.step).toBe('bot_message');
+    const h = mountTableHud({ storage: settingOff() });
+    startPractice(h);
+    next(h);
+    h.click('#identity-find');
+    next(h);
+    next(h);
+    next(h);
+    expect(step(h)).toBe('bot_message');
     frames.step(16);
     frames.step(15_000);
-    expect(h.$('#action').querySelector('[data-g="thumbs_up"]')).not.toBeNull();
-    expect(h.view().reactionCalls.every((on) => !on)).toBe(true);
+    expect(step(h)).toBe('thumbs_up');
+    expect(h.view().lastReactions).toBe(true);
+    expect(h.maybe('#action [data-g]')).toBeNull();
+    // Practice has no challenges, so nothing to offer on the characters.
     expect(h.view().challengeCalls.every((c) => c.offer === null && c.grant === null)).toBe(true);
+    // The saved setting is untouched.
+    expect(h.app.prefs.get().atTable).toBe(false);
+  });
+
+  it('stay in the panel in practice on the flat table', () => {
+    const frames = stubFrames();
+    const h = mountHud();
+    startPractice(h);
+    next(h);
+    h.click('#identity-find');
+    next(h);
+    next(h);
+    next(h);
+    frames.step(16);
+    frames.step(15_000);
+    expect(step(h)).toBe('thumbs_up');
+    expect(h.$('#action').querySelectorAll('[data-g]')).toHaveLength(2);
   });
 });
+
+function startPractice(h: HudHarness): void {
+  h.app.tutorial.open();
+  h.click('[data-practice-start]');
+}
+const next = (h: HudHarness): void => h.click('[data-practice-next]');
+const step = (h: HudHarness): string => h.$('#tutorial').dataset.step ?? '';
 
 describe('challenges on the characters', () => {
   it('offer the button on the typing speaker, with raised following the early hand; C raises it', () => {
@@ -247,6 +274,39 @@ describe('the ice breaker card', () => {
     expect(h.$('#compose-question').textContent).toBe(`Ice breaker${QUESTION}`);
     expect(panelQuestion(h)).not.toBeNull();
     expect(h.maybe('.icebreaker-stage')).toBeNull();
+  });
+
+  it('in practice waits in the middle while its lesson is open, with no timer, and docks once the player goes on', async () => {
+    stubFrames();
+    const h = mountTableHud({ storage: settingOff() });
+    roomForCard(h);
+    startPractice(h);
+    next(h);
+    h.click('#identity-find');
+    next(h);
+    expect(step(h)).toBe('icebreaker');
+    expect(stageQuestion(h)?.textContent).toBe(`Ice breaker${TUTORIAL_ICEBREAKER}`);
+    expect(panelQuestion(h)).toBeNull();
+    expect(h.$('#compose-question').hidden).toBe(true);
+    await h.advance(60_000);
+    expect(stageQuestion(h)).not.toBeNull();
+    expect(panelQuestion(h)).toBeNull();
+    next(h);
+    expect(step(h)).toBe('speaker');
+    h.app.frame();
+    expect(h.maybe('.icebreaker-stage')).toBeNull();
+    expect(panelQuestion(h)?.textContent).toBe(`Ice breaker${TUTORIAL_ICEBREAKER}`);
+  });
+
+  it('in practice goes straight to the panel when the player starts past its lesson', () => {
+    stubFrames();
+    const h = mountTableHud();
+    roomForCard(h);
+    h.app.tutorial.open();
+    h.click('[data-jump="thumbs_up"]');
+    expect(step(h)).toBe('thumbs_up');
+    expect(h.maybe('.icebreaker-stage')).toBeNull();
+    expect(panelQuestion(h)?.textContent).toBe(`Ice breaker${TUTORIAL_ICEBREAKER}`);
   });
 
   it('is shown to a spectator too, and goes away on a reset', () => {

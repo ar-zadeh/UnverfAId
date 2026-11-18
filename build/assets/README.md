@@ -34,6 +34,7 @@ and HTML as `./assets/...`, so Vite hashes and bundles those files.
 | `textures/bunker/` | `concrete_wall_006`, `damaged_concrete_floor`, `metal_plate_02`, each as `_diff.jpg`, `_nor_gl.jpg`, `_arm.jpg`, plus `LICENSE.txt` | `scene/roomSurfaces.ts` loads `textures/bunker/<name>_<map>.jpg`. Poly Haven, CC0, 1K. |
 | `voice-credits.txt` | Attribution text for the pleading voices (CC BY 4.0) | Reachable from Settings; must ship. |
 | `cards/` | `hunter`, `guardian`, `infiltrator`, `mastermind` as `.webp` (640×960) and `<key>-sign.webp` (160×160 emblem) | `roleCards.ts` (build/14): the dealt identity card and the role chip. Made by `pipeline/role-cards/`. |
+| `models/fallen-automaton/` | `robot_default`, `robot_hands_extended`, `robot_headless`, each a `.gltf` with its own `.bin` (about 1 MB per pose, 2.95 MB in all) | The three wrecked automatons on the bunker floor (build/17). Separate glTF, no Draco, no textures (flat PBR factors). Made by `pipeline/fallen-automaton/`. |
 
 The 16 GLBs are self-contained (textures embedded), about 3–6 MB each and 72 MB
 in all. Each is a Rocketbox avatar converted by
@@ -58,7 +59,7 @@ the eyes is in [the scene document](../08-3d-scene-and-assets.md) §6.
 | `fall-scream-male.mp3`, `fall-scream-female.mp3`, `tanweraman-grave-yard-iron-gate-opening-392362.mp3` | Not loaded by the code today. They are the earlier fall screams and the original gate recording that `hatch-opening.wav` was cut from. Keep them to regenerate or swap the cue. |
 
 If a sound is missing the game stays silent for it; if a model is missing the
-procedural figure is used; if a texture is missing the room falls back to flat
+procedural figure is used (a missing automaton leaves the floor bare); if a texture is missing the room falls back to flat
 concrete and steel. Nothing blocks play, but the credits file blocks release.
 
 ## reference (art the game was designed from; not loaded at runtime)
@@ -70,6 +71,7 @@ concrete and steel. Nothing blocks play, but the credits file blocks release.
 | `characters/` | Contact sheets and in-game captures of the cast: bodies, men's and women's faces, the wardrobe, the cast at the table and in first person. Use them to check an avatar conversion by eye. |
 | `hud-and-mockups/` | Five early HUD mock-ups (cyberpunk, retro mainframe, Victorian XIII room, modern WebGL, first-person diegetic) and the "hover actions" layout concept that the shipped table-anchored actions follow. |
 | `role-cards/` | The four illustrated role cards, 1024×1536 PNG (`01-hunters`, `02-guardian`, `03-infiltrator`, `04-mastermind`). The source of `runtime/public/cards/`. There is no Examiner card. |
+| `fallen-automaton/` | How the three wrecked automatons should look (build/17): `ingame_security_camera.png` (the default camera, eight seats, day lighting), `ingame_top.png` (floor plan), one close-up per pose (`ingame_default.png`, `ingame_headless.png`, `ingame_hands_extended.png`), and `poses_vs_original_top.jpg` (Cycles render of the three exports beside the original collection). |
 
 ## pipeline (how the binaries were made)
 
@@ -78,6 +80,7 @@ concrete and steel. Nothing blocks play, but the credits file blocks release.
 | `character-conversion/` | `build_realistic_characters.py` (Blender background script that turns Rocketbox FBX avatars into the 16 GLBs: scale, rig mapping, eyes, hair, export), `build_character_wardrobe.py` (outfit variants), `inspect_character.py` (dump a rig), `realistic-characters-SOURCES.txt` and `character-wardrobe-SOURCES.txt` (where each avatar came from), `realistic-characters-provenance.json` (source revision, hashes and conversion record). |
 | `room-blender-v4/` | The modular headless Blender pipeline for the XIII room: `SPEC.md`, `build_all.py`, `harness.py`, the `mod_*.py` modules, `rb_*.py`/`rbm_*.py` helpers, `calib/` camera solutions and `tools/` (including `fetch_polyhaven.py`). 120 small files, about 1.5 MB. |
 | `role-cards/` | `export_role_cards.py`: Pillow script that writes the eight web files in `runtime/public/cards/` from `reference/role-cards/` (emblem crop centres are in the script). |
+| `fallen-automaton/` | `build.py`: Blender 5.2 background script (`blender -b --factory-startup --python build.py`) that appends the hidden `Fallen Automaton` collection (183 objects) from `reference/xiii-room-blender/`, never saving that file. It lightly decimates dense primitives, merges the objects into jointed body parts, poses and cuts the three variants and exports the six files in `runtime/public/models/fallen-automaton/` byte for byte. `render.py` renders Cycles previews of the exports next to the original. Output goes to `./out` (or `AUTOMATON_OUT`). |
 
 Not copied, on purpose:
 
@@ -99,6 +102,7 @@ Not copied, on purpose:
 | --- | --- | --- |
 | Character GLBs | MIT (Microsoft Rocketbox) | Keep `models/realistic/LICENSE.txt`. |
 | Bunker textures | CC0 (Poly Haven) | None; keep the record. |
+| Fallen automaton glTFs | Made from the project's own concept scene (`reference/xiii-room-blender/`) | None. |
 | Pleading voices | CC BY 4.0 | Credit in `voice-credits.txt`. |
 | Other sounds | See each `*-LICENSE.txt` / `*-SOURCE.txt` | Follow the file. |
 | `hatch-opening.wav` | Cut from a recording the user supplied | Confirm terms before a public release. |

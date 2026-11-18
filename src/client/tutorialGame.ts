@@ -24,6 +24,7 @@ const BOT_MS = TUTORIAL_BOT_SECONDS * 1000;
 export const BASIC_LESSONS = Object.freeze([
   'briefing',
   'environment',
+  'icebreaker',
   'speaker',
   'bot_message',
   'thumbs_up',
@@ -72,9 +73,12 @@ const SEATS: readonly { codename: string; color: string; skin: string }[] = [
   { codename: 'Fern', color: '#5fb98a', skin: '#c89778' },
 ];
 
-const ASH_MESSAGE = 'birch keeps agreeing with everyone. i want to hear what birch actually thinks.';
-const BIRCH_MESSAGE = 'fair point ash. i am with whatever the table decides.';
-const BIRCH_DEFENCE = 'agreeing does not make me guilty. cedar accused me without asking why.';
+/** Day 1 of practice opens like a real one: the AI are in disguise, so the question is about human life. */
+export const TUTORIAL_ICEBREAKER = 'What small thing reliably ruins your morning?';
+/** Ash answers like a person; Birch's answer is the vague one the table goes on to accuse. */
+const ASH_ANSWER = 'pouring my cereal and then finding the empty milk carton someone put back in the fridge. every time';
+const BIRCH_ANSWER = 'oh the usual things really. bad weather and traffic. mornings are hard for everyone.';
+const BIRCH_DEFENCE = 'my mornings really are that boring. cedar accused me without asking a single question.';
 
 const RUN_STEPS: ReadonlySet<TutorialStep> = new Set(['bot_message', 'bot_defence', 'guardian_run', 'infiltrator_run']);
 const DAY_PHASES: ReadonlySet<Phase> = new Set(['day_discussion', 'day_trial', 'day_accuse', 'day_vote']);
@@ -89,7 +93,7 @@ function practiceConfig(): GameConfig {
     enableGuardian: true,
     enableExaminer: false,
     challenges: false,
-    icebreaker: false,
+    icebreaker: true,
     startWithDay: true,
     blackoutRoundSeconds: TUTORIAL_BOT_SECONDS,
     blackoutRounds: 1,
@@ -120,8 +124,8 @@ export class TutorialGame {
   }
 
   get canContinue(): boolean {
-    // Ash's turn and Birch's defence can be skipped; the blackouts play out their 15 seconds.
-    if (this.running) return this.step === 'bot_message' || this.step === 'bot_defence';
+    // Every wait can be cut short with Continue: a bot's speaking turn, and a blackout once your choice is confirmed.
+    if (this.running) return true;
     switch (this.step) {
       case 'environment':
         return this.foundSelf;
@@ -210,7 +214,7 @@ export class TutorialGame {
 
   next(): boolean {
     if (!this.canContinue) return false;
-    // A skippable bot turn ends at once: the message is revealed and the next card opens.
+    // A running step ends at once: the message is revealed, or the lights come on, and the next card opens.
     if (this.running) return this.tick(this.deadline - this.now);
     const step = this.step;
     if (step === 'guardian') this.enter('guardian_run');
@@ -242,10 +246,10 @@ export class TutorialGame {
           this.act({ t: 'gesture', kind: this.step });
           break;
         case 'compose':
-          this.act({ t: 'say', text: 'birch keeps changing the subject' });
+          this.act({ t: 'say', text: 'my alarm. i snooze it five times and then panic' });
           break;
         case 'defence':
-          this.act({ t: 'say', text: 'i accused birch because the answers kept shifting' });
+          this.act({ t: 'say', text: 'birch gave the vaguest answer at the table. that is all i said' });
           break;
         case 'accuse':
           this.act({ t: 'accuse', targetSeat: 1, accused: true });
@@ -301,7 +305,7 @@ export class TutorialGame {
     this.running = false;
     switch (this.step) {
       case 'bot_message':
-        this.reveal(0, ASH_MESSAGE);
+        this.reveal(0, ASH_ANSWER);
         this.enter('thumbs_up');
         break;
       case 'bot_defence':
@@ -395,7 +399,9 @@ export class TutorialGame {
     this.pub.phase = phase;
     this.pub.currentSpeakerSeat = seat;
     this.pub.turnEndsAt = this.now + BOT_MS;
-    this.pub.upcomingSpeakers = seat === TUTORIAL_YOU ? [] : [TUTORIAL_YOU];
+    // Everyone after this speaker, in seat order: the whole table by day, only the accused in a trial.
+    const order = phase === 'day_trial' ? this.pub.suspects : this.pub.players.map((p) => p.seat);
+    this.pub.upcomingSpeakers = order.filter((s) => s > seat);
     this.priv.submitted = false;
     this.priv.sentText = null;
   }
@@ -418,6 +424,12 @@ export class TutorialGame {
     priv.canAct = true;
     pub.phaseEndsAt = null;
     switch (step) {
+      case 'icebreaker':
+        // The question stays up through message_result; Ash's turn waits until bot_message.
+        pub.icebreaker = { question: TUTORIAL_ICEBREAKER };
+        pub.discussionRound = 0;
+        this.speaking(0, 'day_discussion');
+        break;
       case 'speaker':
       case 'bot_message':
         this.speaking(0, 'day_discussion');
@@ -426,17 +438,27 @@ export class TutorialGame {
         this.speaking(1, 'day_discussion');
         break;
       case 'compose':
-        // Birch speaks before you, so the reactions to Ash's message clear.
-        this.reveal(1, BIRCH_MESSAGE);
+        // Birch answers before you, so the reactions to Ash's answer clear.
+        this.reveal(1, BIRCH_ANSWER);
         this.speaking(TUTORIAL_YOU, 'day_discussion');
         break;
       case 'message_result':
+        // The round goes on with Dune answering.
+        this.reveal(TUTORIAL_YOU, priv.sentText);
+        this.speaking(3, 'day_discussion');
+        break;
       case 'defence_result':
         this.reveal(TUTORIAL_YOU, priv.sentText);
         break;
       case 'accuse':
+        // The rest of the answers and the discussion after them are skipped.
         pub.phase = 'day_accuse';
         pub.lastReveal = null;
+        pub.icebreaker = null;
+        pub.discussionRound = 1;
+        pub.currentSpeakerSeat = null;
+        pub.turnEndsAt = null;
+        pub.upcomingSpeakers = [];
         break;
       case 'accusation_result': {
         const ballots: number[][] = [[1], [2], [...priv.yourAccusations], [1, 2], [2], []];

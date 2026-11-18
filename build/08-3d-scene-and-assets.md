@@ -379,6 +379,7 @@ Each wall is one `THREE.Group` in the scene holding its concrete face and everyt
   - `face`: `map`, `normalMap`; unless `glow === 0`, `emissiveMap` = glow canvas, `emissive` = white and `emissiveIntensity = glow ?? 1`;
   - `normalScale` if given;
   - `gleam` (non-zero): `envMap` = the room reflection, `envMapIntensity = gleam`, and the material is remembered so `setLight(level)` can set `envMapIntensity = gleam · level` every frame. Reflections therefore fade out with the tube at blackout.
+- **`reflect(material, gleam)`** is that `gleam` step on its own, for a material made elsewhere (the fallen automatons, §3.19); `material()` calls it, so the two paths cannot drift apart. Without an environment (no real renderer) or with `gleam = 0` it does nothing. It does not take ownership: the material is not added to the dispose list, and its owner disposes of it. `SurfacesOptions.environment` can hand in a prebuilt reflection for tests, which have no renderer; the caller keeps that texture.
 - **Room reflection**: a 512 × 256 equirectangular canvas, run through `PMREMGenerator.fromEquirectangular` once. A vertical gradient with stops 0 `#f4f4ea`, 0.12 `#d2d2c6`, 0.24 `#4a4c49`, 0.5 `#1a1c1b`, 0.75 `#0c0d0d`, 1 `#131413` (a bright ceiling band over a dark room); 90 lamp dots of 3 × 2 px for i = 0 … 89, centred on x = 128 for odd i and x = 384 for even i (the two side walls), at x offset (r(i + 300) − 0.5)·150 and y = 108 + r(i + 600)·44, green `#3dff8a` when r(i) < 0.75 else amber `#ffb04a`, where `r(i) = |sin(i·127.1)·43758.5453| mod 1`; and one red 12 × 6 block `#ff4630` at (250, 96) for the door lamp.
 - `tinted(material, r, g, b)` sets the colour to linear RGB values above 1, to lift a photographed surface that is darker than the room needs.
 
@@ -711,6 +712,46 @@ Screens must never disclose private targets, hidden roles, or a speech log.
 4. The cut-away rule for the four walls and the ceiling (section 3.2).
 
 The door lamp, its halo and its light do not change.
+
+### 3.19 Fallen automatons
+
+Three wrecked automatons lie on the floor at every table of up to 13 seats: set dressing that says machines have died in this room before ([build/17](17-fallen-automatons.md), decision D-16). They are three poses of one robot, tied to no player and no elimination, and static.
+
+**Files** (`build/assets/runtime/public/models/fallen-automaton/`, restored into `src/client/public/models/fallen-automaton/` by `npm run assets:restore`, `predev` and `prebuild`):
+
+| File | Size | Contents |
+| --- | --- | --- |
+| `robot_default.gltf` + `.bin` | 52,937 + 969,420 B | The pose it was modelled in. |
+| `robot_hands_extended.gltf` + `.bin` | 57,266 + 991,908 B | Arms straight out, palms down, left leg straight. The right leg is cut below the knee: `shin_R` (with `foot_R`) lies beside the thigh, which ends in `knee_stump_R`. |
+| `robot_headless.gltf` + `.bin` | 57,144 + 969,024 B | No head: `neck_stump` under `torso`. Both hands cut at the wrist: `hand_L` and `hand_R` lie nearby, and the forearms end in `wrist_stump_L` / `wrist_stump_R`. Right arm overhead, left arm along the body, left knee raised. |
+
+- glTF 2.0, separate `.gltf` + `.bin`, one buffer each; no extensions, no Draco, no images, textures, UVs or tangents. The plain `GLTFLoader` reads them.
+- Metres, +Y up. The origin is the centre of the body on the floor (lowest vertex at y = 0); the head points to −X and the robot's left to −Z; about 3.2 m head to toe.
+- Seven single-sided `MeshStandardMaterial`s with metallic-roughness factors only: `Automaton | worn steel`, `| edge steel`, `| blackened iron`, `| tarnished brass`, `| joints and sockets`, `| dead lenses`, `| old copper wires`. The headless file has six (`dead lenses` is only in the head).
+- About 54,500 triangles per robot plus about 1,100 per stump.
+- Node tree: `FallenAutomaton` → `torso` (→ `head` or `neck_stump`, `upper_arm_* → lower_arm_* → hand_*` with `wrist_stump_*` in headless, `thigh_* → shin_* → foot_*` with `knee_stump_R` in hands_extended), `debris`, and the severed pieces straight under the root (`shin_R → foot_R` in hands_extended, `hand_L` and `hand_R` in headless). Every part's origin is on its joint.
+- `build/assets/pipeline/fallen-automaton/build.py` regenerates the six files byte for byte in Blender 5.2; neither it nor `render.py` runs in the game build.
+
+**Scale and placement** (`src/client/scene/fallenAutomatons.ts`): `AUTOMATON_SCALE = 0.66` on every robot (a little over 2.1 m head to toe). `AUTOMATON_PLACEMENTS`, in room coordinates with `yaw` as `rotation.y`:
+
+| Pose | x | z | yaw | Where | Closest to the table centre | Margin to the nearest wall |
+| --- | --- | --- | --- | --- | --- | --- |
+| `headless` | −5.8 | −3.8 | 0.45 | Back left, between the table and the left racks | 5.878 m | 2.55 m |
+| `hands_extended` | 5.5 | −3.4 | π − 0.3 | Back right, in front of the tape machines | 5.562 m | 3.00 m |
+| `default` | −5.6 | 4.4 | −0.4 | Front left, near the lockers | 6.154 m | 2.96 m |
+
+Against the hatch frames of §5.1 (`seatRadius`, `pointInsideAnyFrame`), every vertex is clear at every table of up to 13 seats. Bigger tables push the ring out (at 16 seats the seat radius is 5.710 m and a frame corner reaches 6.799 m): `hands_extended` meets a frame from 14 seats, `headless` from 15 and `default` at 16. They lie clear of the floor cables (§3.14) and the doors.
+
+**Loading** (`FallenAutomatons`):
+
+- URL `${BASE_URL}models/fallen-automaton/robot_<pose>.gltf`. Each pose is fetched once through an injectable `AutomatonFetcher` (the default uses `GLTFLoader.loadAsync`); a pose placed twice would `clone()` its scene and share geometry and materials.
+- One material is kept per name across the three files; duplicates are swapped out and disposed of. Each kept material gets `surfaces.reflect(material, 0.9)` once, so its metal reflects the room and dims with the tube like the racks. Every mesh casts and receives shadows.
+- The robots go into one group, `fallen-automatons`, each at (x, 0, z) with `rotation.y = yaw`, scale 0.66 and the name `automaton-<pose>`. The group joins the room's `persistent` group only once all three are placed, so it is never cut away with a wall.
+- `BunkerRoom` starts the load from its constructor, in the background, only with a real renderer or an injected fetcher (`RoomOptions.fetchAutomaton`, `GameSceneDeps.fetchAutomaton`). Nothing waits for it.
+- **Table size**: `BunkerRoom.layout(count)` sets the group's `visible` to `count <= AUTOMATON_MAX_SEATS` (13). All three show or hide together and none moves. A load that finishes after a layout keeps that visibility, so a 16-seat table never flashes a robot; before any layout they are shown. Hidden robots still load.
+- **Failure**: if any file fails, the poses that did arrive are disposed of, nothing is added, and one `console.warn` names the fallen automatons. No retry, no error on screen.
+- **Dispose**: `BunkerRoom.dispose()` disposes of the robots' geometry and shared materials (never the room reflection) and removes the group. A load that finishes after disposal is disposed of at once and never added.
+- Picking stays character-only (`pickAt` tests only `character.pickables()`). Lighting, fog, the CRT pass, the cameras, first person and reduced motion are unchanged.
 
 ## 4. Lighting per phase
 

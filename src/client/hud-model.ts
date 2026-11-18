@@ -610,7 +610,7 @@ export function roleCardHtml(pub: PublicState, priv: PrivateState, practice = fa
   parts.push(reports);
   parts.push(
     '<div class="rs-actions"><button type="button" class="small find-me" title="Swing the camera onto your character">Find me</button>' +
-      (practice ? '' : '<button type="button" class="small show-card" title="Open your illustrated role card">Show my card</button>') +
+      '<button type="button" class="small show-card" title="Open your illustrated role card">Show my card</button>' +
       '</div>',
   );
   parts.push(revealedRolesBlock(pub));
@@ -627,7 +627,8 @@ export function roleCardHtml(pub: PublicState, priv: PrivateState, practice = fa
 // Identity card (7.6)
 // ---------------------------------------------------------------------------
 
-export function identityHtml(pub: PublicState, priv: PrivateState): string {
+/** practice (build/12 section 17.4) drops Main menu: the lesson card has its own Exit. */
+export function identityHtml(pub: PublicState, priv: PrivateState, practice = false): string {
   const me = pub.players.find((p) => p.seat === priv.yourSeat);
   if (me === undefined || priv.role === null) return '';
   const team = teamOf(priv.role);
@@ -637,7 +638,7 @@ export function identityHtml(pub: PublicState, priv: PrivateState): string {
     '<div class="identity-actions">' +
     '<button type="button" id="identity-find" class="primary">Show me at the table</button>' +
     '<button type="button" id="identity-ok">Got it</button>' +
-    '<button type="button" id="identity-menu" class="small">Main menu</button>' +
+    (practice ? '' : '<button type="button" id="identity-menu" class="small">Main menu</button>') +
     '</div></div>'
   );
 }
@@ -951,7 +952,7 @@ export function evidenceHtml(pub: PublicState): string {
 
 /**
  * The whole action panel HTML; empty when there is nothing to show. `practice` is the guided practice table;
- * `options` carries table mode (build/15), which practice never uses.
+ * `options` carries table mode (build/15), which practice uses whenever the table view supports it.
  */
 export function actionHtml(
   pub: PublicState,

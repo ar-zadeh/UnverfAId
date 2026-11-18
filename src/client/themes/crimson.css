@@ -162,6 +162,7 @@
   & .practice-welcome-inner > .practice-welcome-live, & .practice-live { color: #ffd4d6; }
   & .practice-live { background: rgba(255, 74, 80, 0.1); }
   & .practice-spotlight::after { box-shadow: 0 0 24px 4px rgba(255, 255, 255, 0.22), inset 0 0 18px rgba(255, 255, 255, 0.08); }
+  & .practice-glow { --glow: 255 255 255; --glow-hi: #ffffff; border-radius: 10px; }
   & .practice-hotspot::before, & .practice-hotspot::after { border-color: var(--cr-red-hi); box-shadow: 0 0 14px rgba(255, 74, 80, 0.6); }
   & .practice-card { color: #e4e4e7; background: rgba(18, 18, 20, 0.97); border-color: var(--cr-line-hi); border-radius: 14px; box-shadow: 0 24px 64px #000d, 0 0 0 1px #00000080; }
   & .practice-card::after { background: linear-gradient(90deg, transparent, var(--cr-red-hi), transparent); }

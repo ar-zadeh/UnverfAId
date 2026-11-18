@@ -50,6 +50,7 @@ import {
 import { Character, FigureKit } from './character.js';
 import { AvatarLoader, type AvatarFetcher } from './characterAssets.js';
 import { CrtPipeline } from './crt.js';
+import type { AutomatonFetcher } from './fallenAutomatons.js';
 import { EyeView, FALL_PITCH, HEAD_CLEARANCE, SPEAKER_GAZE_Y, TABLE_GAZE } from './firstPerson.js';
 import { ROOM_HALF_DEPTH, ROOM_HALF_WIDTH, hatchHoleCorners, seatPlace, seatPlaces } from './layout.js';
 import { PhaseLighting, VOTE_TARGET_SPOT } from './phaseLighting.js';
@@ -102,6 +103,8 @@ export interface GameSceneDeps {
   createRenderer?(): SceneRendererLike;
   now?(): number;
   fetchAvatar?: AvatarFetcher;
+  /** Replaces the fallen automatons' fetch (tests); with a stub renderer they load only through this. */
+  fetchAutomaton?: AutomatonFetcher;
   /** Replaces the photograph loader (tests). */
   textureLoader?: TextureLoader;
   /** Replaces the CRT pipeline (tests). */
@@ -258,6 +261,7 @@ export class GameScene implements SceneView {
       renderer: deps.createRenderer === undefined ? (renderer as unknown as WebGLRenderer) : null,
       maxAnisotropy: renderer.capabilities?.getMaxAnisotropy() ?? 1,
       loader: deps.textureLoader,
+      fetchAutomaton: deps.fetchAutomaton,
     });
     this.buildFloor([]);
 

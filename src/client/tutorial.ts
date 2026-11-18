@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-// Guided practice tutorial (build/12 sections 5 and 13 to 16). A welcome dialog offers a scripted
+// Guided practice tutorial (build/12 sections 5 and 13 to 18). A welcome dialog offers a scripted
 // practice game on the real game screen; one floating lesson card walks the player through it, with a
 // spotlight on what to look at and a beacon on the control to click, timed to the voice. Progress is
 // remembered, so a later visit can resume or jump to a chapter. The practice table (tutorialGame.ts)
@@ -20,7 +20,7 @@ import { placeTutorialCallout, type TutorialObstacle, type TutorialRect } from '
 import { FOUND_HTML, LESSONS, spokenText, type Lesson } from './tutorialLessons.js';
 import './tutorial.css';
 
-export const TUTORIAL_VERSION = 11;
+export const TUTORIAL_VERSION = 12;
 export const TUTORIAL_SEEN_KEY = 'aah.tutorialSeen';
 export const TUTORIAL_PROGRESS_KEY = 'aah.tutorialProgress';
 
@@ -92,6 +92,8 @@ export interface TutorialOptions {
   voice?: TutorialVoicePlayer;
   /** Opens a real game from the end of the tutorial, when practice started from the main menu. */
   launch?: { available(): boolean; open(kind: 'create' | 'join'): void };
+  /** Deals the role card, as a real game does, when the first lesson asks for it. */
+  deal?(): void;
 }
 
 // ---------------------------------------------------------------------------
@@ -128,7 +130,7 @@ interface Chapter {
   steps: TutorialStep[];
 }
 
-/** The four basic chapters, in order, counted over the basic lessons except `lessons`. */
+/** The five basic chapters, in order, counted over the basic lessons except `lessons`. */
 const CHAPTERS: readonly Chapter[] = (() => {
   const chapters: Chapter[] = [];
   for (const step of BASIC_LESSONS) {
@@ -147,6 +149,7 @@ const CHAPTERS: readonly Chapter[] = (() => {
 /** The welcome dialog's chapter chips: the first step of each basic chapter, plus the blackout lessons. */
 export const JUMPS: readonly { label: string; step: TutorialStep }[] = Object.freeze([
   { label: 'The room', step: 'briefing' },
+  { label: 'The ice breaker', step: 'icebreaker' },
   { label: 'React and speak', step: 'thumbs_up' },
   { label: 'The trial', step: 'accuse' },
   { label: 'The verdict', step: 'vote' },
@@ -155,10 +158,10 @@ export const JUMPS: readonly { label: string; step: TutorialStep }[] = Object.fr
 
 /**
  * Where Continue resumes: the first step of the saved step's chapter. Null without progress, before
- * `speaker`, or at `lessons`.
+ * `icebreaker`, or at `lessons`.
  */
 export function resumePoint(progress: TutorialProgress | null): { step: TutorialStep; chapter: string } | null {
-  if (progress === null || progress.step === 'lessons' || basicIndex(progress.step) < basicIndex('speaker')) return null;
+  if (progress === null || progress.step === 'lessons' || basicIndex(progress.step) < basicIndex('icebreaker')) return null;
   const chapter = CHAPTERS.find((c) => c.steps.includes(progress.step));
   const first = chapter?.steps[0];
   return chapter === undefined || first === undefined ? null : { step: first, chapter: chapter.title };
@@ -169,8 +172,8 @@ export function resumePoint(progress: TutorialProgress | null): { step: Tutorial
 // ---------------------------------------------------------------------------
 
 const PREVIEW: readonly [string, string, string][] = [
-  [EYE, 'Find your bearings', 'Find your character and see who is speaking.'],
-  [TALK, 'Try the controls', 'React, write a message, and take part in a trial.'],
+  [EYE, 'Find your bearings', 'Get your role card and find your character in the room.'],
+  [TALK, 'Break the ice', 'Answer the Narrator’s question, react to others, and take part in a trial.'],
   [MOON, 'Learn what happens next', 'Defend yourself, vote, then try the blackout roles.'],
 ];
 
@@ -182,7 +185,7 @@ const WELCOME_HTML =
   '<h2 id="practice-welcome-title">Let’s show you around<span class="practice-period">.</span></h2>' +
   '<p id="practice-welcome-description">This game is about reading the people at the table and finding the players in disguise. Try a guided practice game to learn how it works.</p>' +
   `<ol class="practice-preview">${PREVIEW.map(([icon, title, text]) => `<li><span class="practice-preview-icon">${icon}</span><b>${title}</b><span class="practice-preview-text">${text}</span></li>`).join('')}</ol>` +
-  `<div class="practice-expectation"><span class="practice-expectation-icon">${PACE}</span><p><b>About 8 minutes.</b> Leave whenever you like; next time you can pick up where you left off.</p></div>` +
+  `<div class="practice-expectation"><span class="practice-expectation-icon">${PACE}</span><p><b>About 9 minutes.</b> Leave whenever you like; next time you can pick up where you left off.</p></div>` +
   '<p class="practice-welcome-live" hidden>Your live table will keep running while you practise. You can close practice to return.</p>' +
   '<div class="practice-welcome-actions"><button type="button" class="primary" data-practice-start>Start guided practice</button>' +
   '<button type="button" data-practice-restart hidden>Start from the beginning</button>' +
@@ -194,6 +197,8 @@ const WELCOME_HTML =
 
 const CARD_HTML =
   '<div class="practice-spotlight" hidden></div>' +
+  // The glow sits under the beacon, so the beacon draws over it.
+  '<div class="practice-glow" aria-hidden="true" hidden></div>' +
   `<div class="practice-hotspot" hidden><span class="practice-pointer">${POINTER}</span></div>` +
   '<section class="practice-card" role="region" aria-labelledby="practice-title" hidden><div class="practice-card-scroll">' +
   `<header class="practice-head">${MARK}<span class="practice-label">Guided practice</span>` +
@@ -213,6 +218,8 @@ const CARD_HTML =
   '</div></section>';
 
 const PANELS = '#action, #role-card, #compose';
+/** Room the spotlight leaves on the left, top and right of a speech bubble it joins, so the glow has space. */
+const BUBBLE_ROOM = 12;
 const OBSTACLES: readonly [string, number][] = [
   ['#topbar', 3],
   ['#turn-banner', 6],
@@ -262,6 +269,11 @@ function visible(element: Element): boolean {
   return box.width > 0 && box.height > 0;
 }
 
+/** The selectors as a list: a lesson target may be one selector or several. */
+function selectors(target: string | string[] | undefined): string[] {
+  return target === undefined ? [] : typeof target === 'string' ? [target] : target;
+}
+
 export class Tutorial {
   private model: TutorialGame | null = null;
   private inviting = false;
@@ -273,12 +285,15 @@ export class Tutorial {
   private lastClip: string | null = null;
   private narrated: TutorialStep | null = null;
   private placementKey: string | null = null;
+  /** The card whose message glow has lit. It stays lit until the card changes, so a late clip cannot make it flicker. */
+  private glowing: TutorialStep | null = null;
   private readonly doc: Document;
   private readonly dialog: HTMLDialogElement;
   private readonly card: HTMLElement;
   private readonly scroll: HTMLElement;
   private readonly spotlight: HTMLElement;
   private readonly hotspot: HTMLElement;
+  private readonly glow: HTMLElement;
 
   constructor(
     private readonly root: HTMLElement,
@@ -294,6 +309,7 @@ export class Tutorial {
     this.scroll = root.querySelector('.practice-card-scroll') as HTMLElement;
     this.spotlight = root.querySelector('.practice-spotlight') as HTMLElement;
     this.hotspot = root.querySelector('.practice-hotspot') as HTMLElement;
+    this.glow = root.querySelector('.practice-glow') as HTMLElement;
     const voice = options.voice;
     const voiceButton = this.$('[data-practice-voice]');
     voiceButton.hidden = voice === undefined;
@@ -313,7 +329,8 @@ export class Tutorial {
         return;
       }
       if (event.key !== 'Escape' || !this.isOpen || event.defaultPrevented) return;
-      if (this.doc.querySelector('dialog[open]') !== null) return;
+      // An open dialog or the dealt role card takes Escape for itself.
+      if (this.doc.querySelector('dialog[open], #identity:not([hidden])') !== null) return;
       event.preventDefault();
       this.close();
     };
@@ -339,6 +356,11 @@ export class Tutorial {
     return this.model?.now ?? Date.now();
   }
 
+  /** The lesson on screen, or null outside practice. */
+  get step(): TutorialStep | null {
+    return this.model?.step ?? null;
+  }
+
   get paused(): boolean {
     const model = this.model;
     return model === null || !model.running || model.paused;
@@ -353,6 +375,7 @@ export class Tutorial {
     this.root.dataset.mode = 'invitation';
     this.card.hidden = true;
     this.spotlight.hidden = true;
+    this.glow.hidden = true;
     this.hotspot.hidden = true;
     this.$('.practice-welcome-live').hidden = !this.options.liveTable();
     const progress = readTutorialProgress(this.storage);
@@ -379,9 +402,11 @@ export class Tutorial {
     this.lastClip = null;
     this.narrated = null;
     this.placementKey = null;
+    this.glowing = null;
     this.root.hidden = true;
     this.card.hidden = true;
     this.spotlight.hidden = true;
+    this.glow.hidden = true;
     this.hotspot.hidden = true;
     this.root.classList.remove('practice-dim');
     delete this.root.dataset.mode;
@@ -573,11 +598,7 @@ export class Tutorial {
 
     // Task.
     const can = model.canContinue;
-    const task = this.$('.practice-task');
-    task.hidden = lesson.task === undefined;
-    task.classList.toggle('complete', can);
-    this.$('.practice-task-label').textContent = can ? 'Done' : 'Try it';
-    this.$('.practice-task-text').textContent = can ? 'Continue when you are ready.' : (lesson.task ?? '');
+    this.renderTask();
 
     // Continue: shown during a scripted turn only when that turn can be skipped.
     const next = this.$('[data-practice-next]') as HTMLButtonElement;
@@ -637,13 +658,52 @@ export class Tutorial {
       this.placementKey = null;
       this.card.dataset.enter = this.card.dataset.enter === 'a' ? 'b' : 'a';
       this.scroll.scrollTop = 0;
-      const target = lesson.target === undefined ? null : this.doc.querySelector(lesson.target);
+      const target = this.lessonTarget(lesson);
       if (target !== null && typeof (target as HTMLElement).scrollIntoView === 'function') {
         (target as HTMLElement).scrollIntoView({ block: 'nearest' });
       }
       (this.$('#practice-title') as HTMLElement).focus({ preventScroll: true });
+      // A real game deals the role card at the start; practice deals it when the first lesson asks for it.
+      if (step === 'environment' && !model.found) this.options.deal?.();
     }
     this.layout();
+  }
+
+  /**
+   * The task line. Called by render() and every frame, because Got it puts the dealt card away without a
+   * state change. Writes only what changed.
+   */
+  private renderTask(): void {
+    const model = this.model;
+    const lesson = this.lesson();
+    if (model === null || lesson === null) return;
+    const can = model.canContinue;
+    const task = this.$('.practice-task');
+    const hidden = lesson.task === undefined;
+    if (task.hidden !== hidden) task.hidden = hidden;
+    if (task.classList.contains('complete') !== can) task.classList.toggle('complete', can);
+    const label = can ? 'Done' : 'Try it';
+    const labelElement = this.$('.practice-task-label');
+    if (labelElement.textContent !== label) labelElement.textContent = label;
+    const alt = lesson.altTask;
+    const text = can
+      ? 'Continue when you are ready.'
+      : alt !== undefined && this.doc.querySelector(alt.gone) === null
+        ? alt.task
+        : (lesson.task ?? '');
+    const textElement = this.$('.practice-task-text');
+    if (textElement.textContent !== text) textElement.textContent = text;
+  }
+
+  /** The lesson's spotlight target: the first selector whose element is on screen, more than 1 px each way. */
+  private lessonTarget(lesson: Lesson): Element | null {
+    for (const selector of selectors(lesson.target)) {
+      const element = this.doc.querySelector(selector);
+      if (element === null) continue;
+      const box = element.getBoundingClientRect();
+      if (box.width > 1 && box.height > 1) return element;
+    }
+    return null;
   }
 
   private renderClock(): void {
@@ -672,44 +732,79 @@ export class Tutorial {
     return { left: 0, top: 0, width: view.innerWidth ?? 1024, height: view.innerHeight ?? 768 };
   }
 
-  /** The target's box, clipped to the viewport and to the panel holding it; null when under 2 px. */
+  /**
+   * The target's box, clipped to the viewport and to the panel holding it; null when under 2 px. A collapsed
+   * role card does not clip: the chip's hover sheet hangs below the chip, outside its box.
+   */
   private visibleRect(target: Element | TutorialRect, viewport: TutorialRect): TutorialRect | null {
     if (isElement(target)) {
       if (!visible(target)) return null;
       let rect = intersect(rectOfElement(target), viewport);
       const panel = target.closest(PANELS);
-      if (rect !== null && panel !== null && panel !== target) rect = intersect(rect, rectOfElement(panel));
+      const clips = panel !== null && panel !== target && !(panel.id === 'role-card' && panel.classList.contains('collapsed'));
+      if (rect !== null && clips) rect = intersect(rect, rectOfElement(panel));
       return rect;
     }
     return intersect(target, viewport);
   }
 
-  /** A character's box joined with the speech bubble over their head. */
-  private withBubble(rect: TutorialRect | null): TutorialRect | null {
-    if (rect === null) return null;
-    let joined = rect;
+  /** The speech bubbles over a character's head: shown, at least 2 px wide, centred over them, bottom near their head. */
+  private bubblesOver(rect: TutorialRect): Element[] {
+    const found: Element[] = [];
     for (const bubble of this.doc.querySelectorAll('.bubble')) {
       if (!visible(bubble)) continue;
       const box = rectOfElement(bubble);
+      if (box.width < 2) continue;
       const centre = box.left + box.width / 2;
       const bottom = box.top + box.height;
       if (centre >= rect.left && centre <= rect.left + rect.width && bottom >= rect.top - 160 && bottom <= rect.top + rect.height / 2) {
-        joined = union(joined, box);
+        found.push(bubble);
       }
     }
+    return found;
+  }
+
+  /** A character's box joined with the speech bubbles over their head, leaving room around each bubble but none below. */
+  private withBubble(rect: TutorialRect | null): TutorialRect | null {
+    if (rect === null) return null;
+    let joined = rect;
+    for (const bubble of this.bubblesOver(rect)) {
+      const box = rectOfElement(bubble);
+      joined = union(joined, {
+        left: box.left - BUBBLE_ROOM,
+        top: box.top - BUBBLE_ROOM,
+        width: box.width + BUBBLE_ROOM * 2,
+        height: box.height + BUBBLE_ROOM,
+      });
+    }
     return joined;
+  }
+
+  /**
+   * True once the voice has said `phrase` in the current clip, or when there is nothing to wait for: no phrase,
+   * no clip playing, or a clip without those words.
+   */
+  private voiceReached(phrase: string | undefined): boolean {
+    const voice = this.options.voice;
+    const clip = this.lastClip;
+    if (phrase === undefined || voice === undefined || clip === null) return true;
+    const position = voice.position(clip);
+    if (position === null) return true;
+    const at = voice.cueAt(clip, phrase);
+    return at === null || position >= at;
   }
 
   private targetOf(lesson: Lesson, model: TutorialGame): Element | TutorialRect | null {
     if (model.step === 'environment' && model.found) return this.options.rectOf(2);
     if (lesson.seat !== undefined) return this.withBubble(this.options.rectOf(lesson.seat));
-    return lesson.target === undefined ? null : this.doc.querySelector(lesson.target);
+    return this.lessonTarget(lesson);
   }
 
   private layout(): void {
     const model = this.model;
     const lesson = this.lesson();
     if (model === null || lesson === null || this.card.hidden) return;
+    this.renderTask();
     const viewport = this.viewport();
     const target = this.targetOf(lesson, model);
     const shown = target === null ? null : this.visibleRect(target, viewport);
@@ -775,20 +870,34 @@ export class Tutorial {
       this.root.classList.toggle('practice-dim', target === null);
     }
 
-    // The voice: the card is "speaking" while the clip plays, and the beacon waits for its cue.
+    // The voice: the card is "speaking" while the clip plays. The glow and the beacon wait for their words.
     const voice = this.options.voice;
     const clip = this.lastClip;
-    const position = voice !== undefined && clip !== null ? voice.position(clip) : null;
-    this.card.classList.toggle('speaking', position !== null);
-    let cueReached = true;
-    if (lesson.cue !== undefined && position !== null && voice !== undefined && clip !== null) {
-      const at = voice.cueAt(clip, lesson.cue);
-      cueReached = at === null || position >= at;
+    this.card.classList.toggle('speaking', voice !== undefined && clip !== null && voice.position(clip) !== null);
+
+    // Glow on the message the card talks about, hugging the bubble with no padding and no transition.
+    const step = model.step;
+    if (this.glowing !== step) this.glowing = lesson.glow !== undefined && this.voiceReached(lesson.glow) ? step : null;
+    let glow: TutorialRect | null = null;
+    if (this.glowing !== null && lesson.seat !== undefined) {
+      const seat = this.options.rectOf(lesson.seat);
+      const bubble = seat === null ? undefined : this.bubblesOver(seat).find((b) => !b.classList.contains('typing'));
+      if (bubble !== undefined) glow = this.visibleRect(bubble, viewport);
+    }
+    if (glow === null) {
+      this.glow.hidden = true;
+    } else {
+      this.glow.hidden = false;
+      const g = this.glow.style;
+      g.left = `${Math.round(glow.left)}px`;
+      g.top = `${Math.round(glow.top)}px`;
+      g.width = `${Math.round(glow.width)}px`;
+      g.height = `${Math.round(glow.height)}px`;
     }
 
     // Beacon on the control to click, never on a text box.
     let beacon: TutorialRect | null = null;
-    if (lesson.task !== undefined && lesson.hotspot !== undefined && !model.canContinue && !model.running && cueReached) {
+    if (lesson.task !== undefined && lesson.hotspot !== undefined && !model.canContinue && !model.running && this.voiceReached(lesson.cue)) {
       for (const selector of lesson.hotspot) {
         const element = this.doc.querySelector(selector);
         const rect = element === null ? null : this.visibleRect(element, viewport);

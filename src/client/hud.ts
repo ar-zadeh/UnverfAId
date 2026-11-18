@@ -79,6 +79,8 @@ export interface HudHandlers {
   isCovered(): boolean;
   /** True while the guided practice game is open and paused (build/12). */
   practicePaused?(): boolean;
+  /** In practice, true while the ice breaker lesson is open: the card stays in the middle until then (build/12 section 17.4). */
+  practiceHoldsIcebreaker?(): boolean;
   /** Watch again on the replay's game-over card (build/16 section 7). */
   onWatchAgain?(): void;
 }
@@ -222,11 +224,12 @@ export class Hud {
   }
 
   /**
-   * Table mode (build/15 section 1): the preference is on, this is not practice (its lessons point at the
-   * panel's buttons), and the table view draws the controls on the characters (not the flat fallback).
+   * Table mode (build/15 section 1): the preference is on or this is practice, which always teaches the
+   * default interface (build/12 section 17.4), and the table view draws the controls on the characters
+   * (not the flat fallback).
    */
   get tableMode(): boolean {
-    return this.atTablePref && !this.practice && this.handlers.tableActions?.() === true;
+    return (this.atTablePref || this.practice) && this.handlers.tableActions?.() === true;
   }
 
   /** Thumbs under the message: table mode, and exactly when the panel used to show them (section 2.4). */
@@ -267,22 +270,29 @@ export class Hud {
     return this.practice && this.handlers.practicePaused?.() === true;
   }
 
+  /** In practice the ice breaker card has no timer: it stays up while its lesson is open. */
+  private practiceHoldsIcebreaker(): boolean {
+    return this.practice && this.handlers.practiceHoldsIcebreaker?.() === true;
+  }
+
   /**
    * The guided practice table takes over (or gives back) the game screen (build/12 section 9.2).
-   * The live coach stops, the identity card stays away, the draft clears, and the auto-send box is
+   * The live coach stops, the identity card waits for its lesson, the draft clears, and the auto-send box is
    * unticked for practice and restored afterwards without touching the saved preference.
    */
   setPracticeMode(on: boolean): void {
     if (on === this.practice) return;
     this.practice = on;
-    // Practice never uses table mode: no ice breaker card, and the question is forgotten.
+    // The question is forgotten either way; practice asks its own.
     this.resetIcebreaker();
     this.syncTableMode();
-    // Practice always shows the whole card (its first lesson points at Find me).
-    this.resetRoleChip();
     this.guide.stop();
+    // The identity card goes first: hiding a visible card collapses the chip, and the reset must win.
     this.hideIdentity(false);
     this.identityDismissed = true;
+    // Practice looks like a real game after the deal: the role card waits as the chip (build/12 section 17.4).
+    this.resetRoleChip();
+    if (on) this.setRoleCollapsed(true);
     this.lastPhase = null;
     this.lastActionHtml = '';
     this.compose.clear();
@@ -428,8 +438,10 @@ export class Hud {
       const previous = this.lastPhase;
       this.lastPhase = pub.phase;
       if (this.practice) {
-        // Practice teaches each phase itself: no identity card, no coach, no stale announcement.
+        // Practice teaches each phase itself: no coach and no stale announcement. Its dealt card belongs to
+        // the intro, so it goes away when the day starts.
         byId(this.doc, 'narration').hidden = true;
+        if (pub.phase !== 'intro' && this.identityVisible) this.hideIdentity(false);
       } else if (this.replay) {
         // An onlooker is never dealt a card, and a replay runs no coach or tour.
       } else if (pub.phase === 'intro') {
@@ -583,6 +595,7 @@ export class Hud {
     timer.classList.toggle('urgent', urgent);
     vignette.classList.toggle('urgent', urgent);
     this.compose.tick();
+    this.releasePracticeIce();
   }
 
   setConnected(connected: boolean): void {
@@ -622,8 +635,14 @@ export class Hud {
     this.iceDocked = false;
     this.iceFlying = false;
     if (question === null) return;
-    if (this.tableMode) this.icePending = true;
+    // A practice that starts past the ice breaker lesson puts the question straight into the panel.
+    if (this.tableMode && (!this.practice || this.practiceHoldsIcebreaker())) this.icePending = true;
     else this.iceDocked = true;
+  }
+
+  /** Practice has no 5-second timer: the card docks once its lesson is no longer open. */
+  private releasePracticeIce(): void {
+    if (this.practice && this.iceStage !== null && !this.iceDocked && !this.practiceHoldsIcebreaker()) this.dockIce();
   }
 
   private openIceCard(): void {
@@ -640,6 +659,7 @@ export class Hud {
       if (this.narrationTimer !== null) this.timers.clearTimeout(this.narrationTimer);
       this.narrationTimer = null;
     }
+    if (this.practice) return;
     this.iceTimer = this.timers.setTimeout(() => {
       this.iceTimer = null;
       this.dockIce();
@@ -768,6 +788,13 @@ export class Hud {
     this.timers.setTimeout(() => element.remove(), TOAST_MS[level]);
   }
 
+  /** Practice deals its role card when the first lesson asks for it (build/12 section 17.4). Only in practice. */
+  dealPracticeCard(): void {
+    if (!this.practice) return;
+    this.identityDismissed = false;
+    this.showIdentity();
+  }
+
   announceSignal(signal: BlackoutSignal): void {
     if (this.pub === null || this.priv === null) return;
     this.toast(signalText(this.pub, this.priv, signal), 'info');
@@ -779,7 +806,7 @@ export class Hud {
     const overlay = byId(this.doc, 'identity');
     if (pub === null || priv === null || !isSeated(priv) || this.identityDismissed) return;
     this.rememberModalFocus();
-    overlay.innerHTML = identityHtml(pub, priv);
+    overlay.innerHTML = identityHtml(pub, priv, this.practice);
     overlay.hidden = false;
     this.identityVisible = true;
     this.syncModal();
@@ -797,9 +824,10 @@ export class Hud {
     this.syncModal();
     if (wasVisible) this.restoreModalFocus();
     // Dismissing the dealt card shrinks the role card to the chip at once, as the player's own choice (build/14
-    // section 2.3). Without a dealt card (a reload mid-game) the countdown still runs. Practice never shrinks it.
-    if (wasVisible && !this.practice) this.chooseRoleCard(true);
-    if (wasVisible && startTour && this.pub !== null && this.priv !== null) {
+    // section 2.3), in practice too. Without a dealt card (a reload mid-game) the countdown still runs.
+    if (wasVisible) this.chooseRoleCard(true);
+    // The first-game intro tips start only outside practice.
+    if (wasVisible && startTour && !this.practice && this.pub !== null && this.priv !== null) {
       this.guide.identityHidden(this.pub, this.priv);
     }
   }

@@ -184,6 +184,8 @@ export interface SurfacesOptions {
   maxAnisotropy?: number;
   renderer?: WebGLRenderer | null;
   loader?: TextureLoader;
+  /** A prebuilt room reflection (tests, which have no renderer). The caller keeps ownership of it. */
+  environment?: Texture;
 }
 
 export class Surfaces {
@@ -226,7 +228,8 @@ export class Surfaces {
     this.baseUrl = options.baseUrl.endsWith('/') ? options.baseUrl : `${options.baseUrl}/`;
     this.anisotropy = Math.min(8, options.maxAnisotropy ?? 1);
     this.loader = options.loader ?? new TextureLoader();
-    this.buildEnvironment(options.renderer ?? null);
+    if (options.environment !== undefined) this.environment = options.environment;
+    else this.buildEnvironment(options.renderer ?? null);
     const concretePhoto = this.photo('concrete_wall_006', 1);
     const floorPhoto = this.photo('damaged_concrete_floor', 1 / 6.3);
     const platePhoto = this.photo('metal_plate_02', 1);
@@ -333,14 +336,21 @@ export class Surfaces {
         material.emissiveIntensity = options.glow ?? 1;
       }
     }
-    const gleam = options.gleam ?? 0;
-    if (gleam !== 0 && this.environment !== null) {
-      material.envMap = this.environment;
-      material.envMapIntensity = gleam;
-      this.gleamers.push({ material, gleam });
-    }
+    this.reflect(material, options.gleam ?? 0);
     this.materials.push(material);
     return material;
+  }
+
+  /**
+   * Gives a material the room reflection at strength `gleam`, scaled by the tube through `setLight`.
+   * Does nothing without an environment (no real renderer) or for a zero gleam. It does not take
+   * ownership: a material from outside this factory is still disposed of by its owner.
+   */
+  reflect(material: MeshStandardMaterial, gleam: number): void {
+    if (gleam === 0 || this.environment === null) return;
+    material.envMap = this.environment;
+    material.envMapIntensity = gleam;
+    this.gleamers.push({ material, gleam });
   }
 
   /** Lifts a photographed surface that is darker than the room needs. */

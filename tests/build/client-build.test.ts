@@ -289,8 +289,9 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
       // Every supplied public file is served byte for byte, and its listed hash matches.
       const sums = fs.readFileSync(path.join(BUILD_DIR, 'assets', 'SHA256SUMS.txt'), 'utf8').split('\n');
       const publicEntries = sums.map((line) => /^([0-9a-f]{64}) [ *](runtime\/public\/.+?)\r?$/.exec(line)).filter((m): m is RegExpExecArray => m !== null);
-      // 16 models, 9 textures, 3 more public files, and the 8 role cards (build/14 section 1).
-      expect(publicEntries.length).toBe(16 + 9 + 3 + 8);
+      // 16 models, 9 textures, 3 more public files, the 8 role cards (build/14 section 1), and the three
+      // fallen automatons as .gltf + .bin (build/17 section 1).
+      expect(publicEntries.length).toBe(16 + 9 + 3 + 8 + 6);
       for (const entry of publicEntries) {
         const relative = (entry[2] as string).replace('runtime/public/', '');
         expect(files, relative).toContain(relative);
@@ -298,6 +299,8 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
         expect(digest, relative).toBe(entry[1]);
       }
       expect(files.filter((f) => f.endsWith('.glb'))).toHaveLength(16);
+      const robots = ['default', 'hands_extended', 'headless'].flatMap((pose) => [`models/fallen-automaton/robot_${pose}.gltf`, `models/fallen-automaton/robot_${pose}.bin`]);
+      expect(files.filter((f) => f.startsWith('models/fallen-automaton/')).sort()).toEqual(robots.sort());
       const cards = ['hunter', 'guardian', 'infiltrator', 'mastermind'].flatMap((key) => [`cards/${key}.webp`, `cards/${key}-sign.webp`]);
       expect(files.filter((f) => f.startsWith('cards/')).sort()).toEqual(cards.sort());
       expect(files).toContain('voice-credits.txt');
@@ -342,6 +345,8 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
       for (const [url, type] of [
         ['/models/realistic/male-characters/Business_Male_01.glb?v=2', /gltf-binary|octet-stream/],
         ['/textures/bunker/concrete_wall_006_diff.jpg', /image\/jpeg/],
+        ['/models/fallen-automaton/robot_default.gltf', /gltf\+json|application\/json|octet-stream/],
+        ['/models/fallen-automaton/robot_default.bin', /octet-stream/],
         ['/voice-credits.txt', /text\/plain/],
         [`/${icon?.[1] ?? ''}`, /image\/svg/],
       ] as const) {
