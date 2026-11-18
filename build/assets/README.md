@@ -58,6 +58,7 @@ the eyes is in [the scene document](../08-3d-scene-and-assets.md) §6.
 | `night-gunshot.mp3`, `night-electrocution.mp3` | Blackout elimination sounds (`audio.ts`). |
 | `*-LICENSE.txt`, `*-SOURCE.txt` | Source and licence record for each group of sounds. |
 | `fall-scream-male.mp3`, `fall-scream-female.mp3`, `tanweraman-grave-yard-iron-gate-opening-392362.mp3` | Not loaded by the code today. They are the earlier fall screams and the original gate recording that `hatch-opening.wav` was cut from. Keep them to regenerate or swap the cue. |
+| `tutorial-voice/` | The practice tutorial's narration: 30 `<card>-<hash>.mp3` clips and `manifest.json` (text, file and word timings per card), loaded by `tutorialVoice.ts`. Recorded with ElevenLabs by `scripts/tutorial-voice.ts`, which writes to `src/client/assets/tutorial-voice/`; after a re-recording, copy that folder back here and update the hashes. Without it the tutorial plays silently. |
 
 If a sound is missing the game stays silent for it; if a model is missing the
 procedural figure is used (a missing automaton leaves the floor bare); if a texture is missing the room falls back to flat
