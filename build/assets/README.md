@@ -35,6 +35,7 @@ and HTML as `./assets/...`, so Vite hashes and bundles those files.
 | `voice-credits.txt` | Attribution text for the pleading voices (CC BY 4.0) | Reachable from Settings; must ship. |
 | `cards/` | `hunter`, `guardian`, `infiltrator`, `mastermind` as `.webp` (640×960) and `<key>-sign.webp` (160×160 emblem) | `roleCards.ts` (build/14): the dealt identity card and the role chip. Made by `pipeline/role-cards/`. |
 | `models/fallen-automaton/` | `robot_default`, `robot_hands_extended`, `robot_headless`, each a `.gltf` with its own `.bin` (about 1 MB per pose, 2.95 MB in all) | The three wrecked automatons on the bunker floor (build/17). Separate glTF, no Draco, no textures (flat PBR factors). Made by `pipeline/fallen-automaton/`. |
+| `modes/` | `ai-in-disguise.webp`, `humans-in-disguise.webp` (480×720) | The two game-mode cards on the New game screen (build/18). Made by `pipeline/game-modes/`. |
 
 The 16 GLBs are self-contained (textures embedded), about 3–6 MB each and 72 MB
 in all. Each is a Rocketbox avatar converted by
@@ -72,6 +73,7 @@ concrete and steel. Nothing blocks play, but the credits file blocks release.
 | `hud-and-mockups/` | Five early HUD mock-ups (cyberpunk, retro mainframe, Victorian XIII room, modern WebGL, first-person diegetic) and the "hover actions" layout concept that the shipped table-anchored actions follow. |
 | `role-cards/` | The four illustrated role cards, 1024×1536 PNG (`01-hunters`, `02-guardian`, `03-infiltrator`, `04-mastermind`). The source of `runtime/public/cards/`. There is no Examiner card. |
 | `fallen-automaton/` | How the three wrecked automatons should look (build/17): `ingame_security_camera.png` (the default camera, eight seats, day lighting), `ingame_top.png` (floor plan), one close-up per pose (`ingame_default.png`, `ingame_headless.png`, `ingame_hands_extended.png`), and `poses_vs_original_top.jpg` (Cycles render of the three exports beside the original collection). |
+| `game-modes/` | The two game-mode portraits, 1024×1536 PNG: `ai-in-disguise.png` (a machine wearing a human face, two humans arguing at the table behind) and `humans-in-disguise.png` (a human putting on a robot mask, two robots arguing behind). The source of `runtime/public/modes/`. |
 
 ## pipeline (how the binaries were made)
 
@@ -81,6 +83,7 @@ concrete and steel. Nothing blocks play, but the credits file blocks release.
 | `room-blender-v4/` | The modular headless Blender pipeline for the XIII room: `SPEC.md`, `build_all.py`, `harness.py`, the `mod_*.py` modules, `rb_*.py`/`rbm_*.py` helpers, `calib/` camera solutions and `tools/` (including `fetch_polyhaven.py`). 120 small files, about 1.5 MB. |
 | `role-cards/` | `export_role_cards.py`: Pillow script that writes the eight web files in `runtime/public/cards/` from `reference/role-cards/` (emblem crop centres are in the script). |
 | `fallen-automaton/` | `build.py`: Blender 5.2 background script (`blender -b --factory-startup --python build.py`) that appends the hidden `Fallen Automaton` collection (183 objects) from `reference/xiii-room-blender/`, never saving that file. It lightly decimates dense primitives, merges the objects into jointed body parts, poses and cuts the three variants and exports the six files in `runtime/public/models/fallen-automaton/` byte for byte. `render.py` renders Cycles previews of the exports next to the original. Output goes to `./out` (or `AUTOMATON_OUT`). |
+| `game-modes/` | `export_mode_cards.py`: Pillow script that writes the two files in `runtime/public/modes/` from `reference/game-modes/` (480×720 WebP, quality 82, method 6); its output matches the shipped files byte for byte. |
 
 Not copied, on purpose:
 

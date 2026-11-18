@@ -41,8 +41,14 @@ describe.skipIf(!E2E_ENABLED)('presentation and accessibility in a real browser'
   it('keyboard: the menu, dialogs, identity card, HUD and message box work without a mouse and focus returns where it came from', async () => {
     const player = await session.player('Kay', table(1));
     const { page, bot } = player;
-    // First visit: the look picker opens with focus inside it; Escape keeps the look on screen, and
+    // First visit: the lobby name is asked first with focus in its box, and Enter saves it (build/18
+    // section 5.2). The look picker follows with focus inside it; Escape keeps the look on screen, and
     // Escape also closes the practice invitation that follows.
+    await page.waitFor('document.querySelector("#name-dialog[open]")', { label: 'name question on first visit' });
+    expect(await page.eval<string>(FOCUS_JS)).toBe('name-input');
+    await page.type('#name-input', 'Kay');
+    await page.press('Enter');
+    await page.waitFor('!document.querySelector("#name-dialog[open]")', { label: 'name saved by Enter' });
     await page.waitFor('document.querySelector(".theme-picker[open]")', { label: 'look picker on first visit' });
     expect(await page.eval<boolean>('document.querySelector(".theme-picker").contains(document.activeElement)'), 'focus inside the look picker').toBe(true);
     await bot.dismissFirstVisit({ keyboard: true });
@@ -60,21 +66,22 @@ describe.skipIf(!E2E_ENABLED)('presentation and accessibility in a real browser'
       const visible = await page.eval<boolean>(`(() => { const s = getComputedStyle(document.getElementById(${JSON.stringify(id)})); return (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0) || s.boxShadow !== 'none'; })()`);
       expect(visible, `${id} focus indicator`).toBe(true);
     }
-    // Enter opens the dialog with focus inside; Escape closes it and focus returns to the opener.
+    // Enter opens the mode screen with focus on a card; Escape closes it and focus returns to the opener.
     await page.focus('#menu-new');
     await page.press('Enter');
-    await page.waitFor('document.querySelector("#entry-dialog[open]")', { label: 'dialog opened by keyboard' });
-    expect(await page.eval<boolean>('document.getElementById("entry-dialog").contains(document.activeElement)')).toBe(true);
+    await page.waitFor('document.querySelector("#mode-dialog[open]")', { label: 'mode screen opened by keyboard' });
+    expect(await page.eval<string | undefined>('document.activeElement?.dataset.mode')).toBe('ai');
     await page.press('Escape');
-    await page.waitFor('!document.querySelector("dialog[open]")', { label: 'dialog closed by Escape' });
+    await page.waitFor('!document.querySelector("dialog[open]")', { label: 'mode screen closed by Escape' });
     expect(await page.eval<string>(FOCUS_JS)).toBe('menu-new');
-    // Create a table entirely from the keyboard.
+    // Create a table entirely from the keyboard: Tab to the second card and press Enter.
     await page.press('Enter');
-    await page.waitFor('document.querySelector("#entry-dialog[open]")', { label: 'dialog again' });
-    await page.type('#name', 'Kay');
-    await page.focus('#create');
+    await page.waitFor('document.querySelector("#mode-dialog[open]")', { label: 'mode screen again' });
+    await page.press('Tab');
+    expect(await page.eval<string | undefined>('document.activeElement?.dataset.mode')).toBe('humans');
     await page.press('Enter');
     await bot.waitScreen('lobby');
+    await page.waitFor(`document.querySelector('select[name=infiltratorSide]').value === 'humans'`, { label: 'table in Humans in Disguise' });
     await bot.configure({ side: 'humans', humans: 1, ai: 3, numbers: FAST_RULES });
     await sleep(600);
     await page.focus('#start');
@@ -134,13 +141,18 @@ describe.skipIf(!E2E_ENABLED)('presentation and accessibility in a real browser'
     }
     await page.setViewport(360, 640, 2, true);
     await bot.dismissFirstVisit();
-    await page.click('#menu-new');
+    await page.click('#menu-join');
     await page.waitFor('document.querySelector("#entry-dialog[open]")', { label: 'dialog' });
     const dialog = await page.eval<{ w: number; right: number; inner: number }>('(() => { const r = document.getElementById("entry-dialog").getBoundingClientRect(); return { w: r.width, right: r.right, inner: window.innerWidth }; })()');
     expect(dialog.right).toBeLessThanOrEqual(dialog.inner + 1);
     await screenshot(page, 'phone-entry-dialog');
-    await page.type('#name', 'Wyn');
-    await page.click('#create');
+    await page.click('#entry-close');
+    await page.waitFor('!document.querySelector("dialog[open]")', { label: 'dialog closed' });
+    // The mode screen is laid out for desktop (build/18); here it is only used from the keyboard.
+    await page.click('#menu-new');
+    await page.waitFor('document.querySelector("#mode-dialog[open]")', { label: 'mode screen' });
+    await page.focus('.mode-card[data-mode="ai"]');
+    await page.press('Enter');
     await bot.waitScreen('lobby');
     const lobby = await overflow();
     expect(lobby.inner, 'lobby layout width at 360').toBe(360);

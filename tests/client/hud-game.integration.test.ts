@@ -18,26 +18,24 @@ async function tick(room: RoomHarness, clients: RoomClient[], ms = 500): Promise
   for (const client of clients) client.hud.app.frame();
 }
 
-/** The host creates a table through the entry dialog; guests join with the code. */
+/**
+ * The host creates a table from the mode card (build/18 section 3) and sets the seats; guests then join
+ * with the code only. Names come from each client's saved lobby name.
+ */
 async function seatTable(room: RoomHarness, labels: string[], config: Partial<GameConfig>, record?: (who: string, kind: string) => void): Promise<RoomClient[]> {
   const clients = labels.map((label) => roomClient(room, label, newDoc(), record === undefined ? undefined : (kind) => record(label, kind)));
   const [host, ...guests] = clients as [RoomClient, ...RoomClient[]];
+  const mode = config.infiltratorSide ?? 'ai';
   host.hud.click('#menu-new');
-  (host.hud.$('#name') as HTMLInputElement).value = 'Alice';
-  host.hud.click('#create');
+  host.hud.click(`.mode-card[data-mode="${mode}"]`);
   await settle();
   expect(host.hud.app.currentScreen()).toBe('lobby');
   const code = host.hud.$('#lobby-code').textContent ?? '';
   expect(code).toMatch(/^[A-Z]{4}$/);
-  for (const guest of guests) {
-    guest.hud.click('#menu-join');
-    (guest.hud.$('#name') as HTMLInputElement).value = guest.label;
-    (guest.hud.$('#code') as HTMLInputElement).value = code.toLowerCase();
-    guest.hud.click('#join');
-    await settle();
-    expect(guest.hud.app.currentScreen()).toBe('lobby');
-  }
-  // The host edits settings through the form; the edit is debounced and flushed before Start.
+  // The table opens in the picked mode.
+  expect(host.net.received.filter((m) => m.t === 'lobby').at(-1)).toMatchObject({ config: { infiltratorSide: mode } });
+  // The host edits settings through the form. A new table holds only its mode's smallest number of humans,
+  // so the edit is sent before the guests join; Start would flush it otherwise.
   const form = host.hud.$('#config') as HTMLFormElement;
   for (const [name, value] of Object.entries(config)) {
     const field = form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement;
@@ -47,13 +45,23 @@ async function seatTable(room: RoomHarness, labels: string[], config: Partial<Ga
   const ai = form.elements.namedItem('aiCount') as HTMLInputElement;
   ai.value = String(config.aiCount);
   ai.dispatchEvent(new Event('input', { bubbles: true }));
+  host.hud.app.lobby.flushConfig();
+  await settle();
+  for (const guest of guests) {
+    guest.hud.click('#menu-join');
+    (guest.hud.$('#code') as HTMLInputElement).value = code.toLowerCase();
+    guest.hud.click('#join');
+    await settle();
+    expect(guest.hud.app.currentScreen()).toBe('lobby');
+  }
+  expect(host.hud.$('#lobby-players').textContent).toContain(`${host.label} (you)`);
   await settle();
   return clients;
 }
 
 async function startGame(room: RoomHarness, clients: RoomClient[]): Promise<void> {
   const host = clients[0] as RoomClient;
-  // The config update has not been sent yet; Start flushes it first.
+  // seatTable sent the settings before the guests joined; Start flushes any later edit first.
   await tick(room, clients, 600);
   const start = host.hud.$('#start') as HTMLButtonElement;
   expect(start.disabled, host.hud.$('#lobby-hint').textContent ?? '').toBe(false);

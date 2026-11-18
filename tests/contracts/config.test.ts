@@ -10,8 +10,8 @@ import {
 
 const EXPECTED_DEFAULTS: Readonly<GameConfig> = {
   infiltratorSide: 'ai',
-  humanCount: 4,
-  aiCount: 2,
+  humanCount: 3,
+  aiCount: 1,
   turnSeconds: 30,
   discussionRounds: 1,
   accuseSeconds: 25,
@@ -231,7 +231,7 @@ describe('CON-CFG-02: every default lies within its range', () => {
     expect(value).toBeLessThanOrEqual(EXPECTED_NUMERIC_LIMITS[field].max);
   });
 
-  it('CON-CFG-02: default humanCount 4 lies within the ai side range for the default side', () => {
+  it('CON-CFG-02: default humanCount 3 lies within the ai side range for the default side', () => {
     expect(DEFAULT_CONFIG.infiltratorSide).toBe('ai');
     expect(DEFAULT_CONFIG.humanCount).toBeGreaterThanOrEqual(
       EXPECTED_HUMAN_COUNT_BY_SIDE.ai.min,
@@ -274,7 +274,7 @@ describe('CON-CFG-03: frozen objects and arrays', () => {
 
   it('CON-CFG-03: assigning a scalar on DEFAULT_CONFIG throws TypeError', () => {
     expect(() => assignUnchecked(DEFAULT_CONFIG, 'humanCount', 9)).toThrow(TypeError);
-    expect(DEFAULT_CONFIG.humanCount).toBe(4);
+    expect(DEFAULT_CONFIG.humanCount).toBe(3);
   });
 
   it('CON-CFG-03: pushing to DEFAULT_CONFIG.aiModels throws TypeError and leaves it empty', () => {
@@ -315,7 +315,7 @@ describe('CON-CFG-03: frozen objects and arrays', () => {
     const copy: GameConfig = { ...DEFAULT_CONFIG, aiModels: [] };
     copy.humanCount = 9;
     expect(copy.humanCount).toBe(9);
-    expect(DEFAULT_CONFIG.humanCount).toBe(4);
+    expect(DEFAULT_CONFIG.humanCount).toBe(3);
   });
 
   it('CON-CFG-03: a spread copy still shares the frozen aiModels array, so pushing to it throws', () => {

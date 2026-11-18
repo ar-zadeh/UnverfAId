@@ -151,7 +151,7 @@ describe('CON-SEQ-01: create and fill a lobby, the lobby content per recipient',
     const before = serverSteps(createAndFillLobby)
       .map((s) => s.message)
       .filter((m): m is Extract<ServerMessage, { t: 'lobby' }> => m.t === 'lobby')[1];
-    expect(before?.config.aiCount).toBe(2);
+    expect(before?.config.aiCount).toBe(1);
     expect(before?.config.aiCount).not.toBe(3);
   });
 

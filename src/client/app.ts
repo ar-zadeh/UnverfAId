@@ -10,6 +10,7 @@ import {
   roleLabel,
   type ClientGestureKind,
   type ClientMessage,
+  type InfiltratorSide,
   type PrivateState,
   type PublicState,
   type Reveal,
@@ -25,6 +26,7 @@ import type { GpuSupport } from './gpu.js';
 import { Hud } from './hud.js';
 import { codename, floorSeat, isSeated, seatsSelectable } from './hud-model.js';
 import { LobbyView } from './lobby.js';
+import { LobbyName, LobbyNameDialog } from './lobbyName.js';
 import { MainMenu } from './menu.js';
 import { MEMBERSHIP_KEY, type NetHandlers, type NetStatus } from './net.js';
 import type { SafeStorage, Timers } from './platform.js';
@@ -45,7 +47,7 @@ export const INTRO_FOCUS_MS = 9_000;
 export const RESULT_BADGE_MS = 9_000;
 export const HANDS_BADGE_MS = 4_500;
 export const REVEAL_TALK_MS = 7_000;
-export const NAME_KEY = 'aah.name';
+export { NAME_KEY } from './lobbyName.js';
 export const ACCOUNT_KEY = 'aah.account';
 
 /** Errors that end a stored seat (section 6.9). */
@@ -141,6 +143,9 @@ export class App {
   readonly tutorial: Tutorial;
   readonly coach: Coach;
   readonly themePicker: ThemePicker;
+  /** The lobby name (build/18 section 5) and the dialog that asks for it. */
+  readonly lobbyName: LobbyName;
+  readonly nameDialog: LobbyNameDialog;
   readonly net: GameNet;
   /** Null without IndexedDB (build/16 section 4). */
   readonly recorder: GameRecorder | null;
@@ -169,6 +174,8 @@ export class App {
   private savedLobby: LobbyMessage | null = null;
   private savedNarration: NarrationMessage | null = null;
   private replay: Replay | null = null;
+  /** The mode card behind the last create; applied to the first lobby of the new table (build/18 section 4). */
+  private pendingMode: InfiltratorSide | null = null;
 
   constructor(private readonly deps: AppDeps) {
     const doc = deps.doc;
@@ -177,6 +184,8 @@ export class App {
     this.crtAvailable = (deps.gpu ?? 'hardware') === 'hardware';
     bindUiTheme(doc, this.prefs);
     this.themePicker = new ThemePicker(byId(doc, SHELL_ROOT_ID), this.prefs);
+    this.lobbyName = new LobbyName(deps.storage);
+    this.nameDialog = new LobbyNameDialog(doc, this.lobbyName);
     const clock = new GameClock(
       () => deps.timers.now(),
       () => (this.tutorial?.isOpen === true ? this.tutorial.now : (this.replay?.engine.now ?? null)),
@@ -209,13 +218,13 @@ export class App {
       }),
     });
     this.menu = new MainMenu(doc, this.prefs, this.audio, {
-      onCreate: () => this.send({ t: 'create', name: this.playerName() }),
+      onCreate: (mode) => this.createTable(mode),
       onJoin: () => this.joinCode(),
       onHelp: () => this.tutorial.open(),
       onSettingsClosed: () => this.resetEndGame(),
       onCompareThemes: () => this.themePicker.open(),
       onSavedGames: () => void this.savedGames.refresh(),
-    }, { crtAvailable: this.crtAvailable, savedGames: store !== null });
+    }, { crtAvailable: this.crtAvailable, savedGames: store !== null, storage: deps.storage, lobbyName: this.lobbyName });
     this.lobby = new LobbyView(doc, deps.timers, {
       send: (message) => this.send(message),
       onHelp: () => this.tutorial.open(),
@@ -227,7 +236,6 @@ export class App {
       onStatus: (status) => this.statusChanged(status),
     });
 
-    byId<HTMLInputElement>(doc, 'name').value = deps.storage.get(NAME_KEY) ?? '';
     byId(doc, 'end-game').addEventListener('click', () => {
       byId(doc, 'end-game').hidden = true;
       byId(doc, 'end-game-confirmation').hidden = false;
@@ -256,16 +264,25 @@ export class App {
       this.net.accountChanged();
     }
     this.net.connect();
-    // A first visit picks a look, then is offered the guided practice (D-04, D-11). A player with a
-    // room to return to is never interrupted.
+    // A first visit is asked for a lobby name, picks a look, then is offered the guided practice
+    // (D-04, D-11, build/18 section 5.2). A player with a room to return to is never interrupted.
     const noRoom = (): boolean => this.deps.storage.get(MEMBERSHIP_KEY) === null;
-    if (!noRoom() || this.themePicker.isOpen) return;
-    if (this.prefs.get().uiTheme === null) {
-      this.themePicker.open(() => {
-        if (noRoom() && !tutorialSeen(this.deps.storage)) this.tutorial.open();
+    if (!noRoom() || this.themePicker.isOpen || this.nameDialog.isOpen) return;
+    const lookThenPractice = (): void => {
+      if (this.prefs.get().uiTheme === null) {
+        this.themePicker.open(() => {
+          if (noRoom() && !tutorialSeen(this.deps.storage)) this.tutorial.open();
+        });
+      } else if (!tutorialSeen(this.deps.storage)) {
+        this.tutorial.open();
+      }
+    };
+    if (this.lobbyName.get() === null) {
+      this.nameDialog.open(() => {
+        if (noRoom()) lookThenPractice();
       });
-    } else if (!tutorialSeen(this.deps.storage)) {
-      this.tutorial.open();
+    } else {
+      lookThenPractice();
     }
   }
 
@@ -337,11 +354,23 @@ export class App {
     else if (level !== 'info') this.menu.showError(text);
   }
 
+  /** The saved lobby name, or "Player". */
   private playerName(): string {
-    const value = byId<HTMLInputElement>(this.doc, 'name').value.trim();
-    const name = value === '' ? 'Player' : value;
-    this.deps.storage.set(NAME_KEY, name);
-    return name;
+    return this.lobbyName.forTable();
+  }
+
+  /** Runs `then` at once with a saved name; otherwise asks for one first and runs it when the question closes. */
+  private withLobbyName(then: () => void): void {
+    if (this.lobbyName.get() !== null) then();
+    else this.nameDialog.open(then);
+  }
+
+  /** A mode card was clicked (build/18 section 4): create the table, then set its mode on the first lobby. */
+  private createTable(mode: InfiltratorSide): void {
+    this.withLobbyName(() => {
+      this.pendingMode = mode;
+      this.send({ t: 'create', name: this.playerName() });
+    });
   }
 
   private joinCode(): void {
@@ -350,7 +379,10 @@ export class App {
       this.menu.showError('Table codes are 4 letters.');
       return;
     }
-    this.send({ t: 'join', roomCode, name: this.playerName() });
+    this.withLobbyName(() => {
+      this.pendingMode = null;
+      this.send({ t: 'join', roomCode, name: this.playerName() });
+    });
   }
 
   /** Releases the seat, forgets it, and reloads into the main menu. A replay only reloads: a live seat stays saved. */
@@ -543,6 +575,7 @@ export class App {
       this.screen !== 'game' ||
       this.menu.isAnyDialogOpen() ||
       this.themePicker.isOpen ||
+      this.nameDialog.isOpen ||
       byId(this.doc, 'tutorial').querySelector('dialog[open]') !== null ||
       this.hud?.isIdentityVisible() === true ||
       !byId(this.doc, 'gameover').hidden
@@ -585,6 +618,10 @@ export class App {
         this.host = message.youAreHost;
         this.lobbyPhase = message.phase;
         this.lobby.render(message, this.myPlayerId);
+        // The server creates every table in the default mode; the host's card picks the real one.
+        const mode = this.pendingMode;
+        this.pendingMode = null;
+        if (mode !== null && message.youAreHost && message.config.infiltratorSide !== mode) this.lobby.chooseMode(mode);
         if (message.phase === 'lobby') {
           this.endGameSent = false;
           if (this.pub !== null && this.pub.phase !== 'lobby') this.resetGameView();

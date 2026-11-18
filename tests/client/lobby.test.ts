@@ -109,6 +109,33 @@ describe('lobby', () => {
     expect(h.$('#blackout-rounds-label').textContent).toBe('Blackout rounds (3 + Mastermind)');
   });
 
+  it('the Game mode select names both modes, and a mode change resets to that mode\'s smallest table (build/18 section 6.3)', async () => {
+    const h = mountHud();
+    h.receive({ t: 'welcome', playerId: ALICE_ID, roomCode: 'QMTR', reconnectToken: 'tok' });
+    const alone = lobbyMessage().players.slice(0, 1);
+    h.receive(lobbyMessage({ players: alone, config: { ...lobbyMessage().config, humanCount: 5, aiCount: 1 } }));
+    const side = field(h, 'infiltratorSide') as HTMLSelectElement;
+    expect(side.closest('label')?.querySelector('span')?.textContent).toBe('Game mode');
+    expect([...side.options].map((o) => o.textContent)).toEqual([
+      'AI in Disguise: they pretend to be human, you hunt them',
+      'Humans in Disguise: you pretend to be AI, they hunt you',
+    ]);
+    expect(h.$('#lobby').textContent).toContain('Choose the game mode and how many human seats to fill;');
+    edit(h, 'infiltratorSide', 'humans');
+    expect(field(h, 'humanCount').value).toBe('1');
+    expect(field(h, 'aiCount').value).toBe('3');
+    edit(h, 'infiltratorSide', 'ai');
+    expect(field(h, 'humanCount').value).toBe('3');
+    expect(field(h, 'aiCount').value).toBe('1');
+    // A human-count change keeps the picked value.
+    edit(h, 'humanCount', '6');
+    expect(field(h, 'humanCount').value).toBe('6');
+    expect(field(h, 'aiCount').value).toBe('2');
+    await h.advance(CONFIG_DEBOUNCE_MS);
+    expect(h.net.of('config')).toHaveLength(1);
+    expect(h.net.last('config')?.config).toMatchObject({ infiltratorSide: 'ai', humanCount: 6, aiCount: 2 });
+  });
+
   it('model picks survive an intermediate AI count, and a mix is described', async () => {
     const h = mountHud();
     h.receive(lobbyMessage({ models: MODELS, config: { ...lobbyMessage().config, aiCount: 3, humanCount: 3, aiModels: ['grok:b', 'openrouter:a', 'grok:b'] } }));

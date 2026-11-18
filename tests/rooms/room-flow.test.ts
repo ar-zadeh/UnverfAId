@@ -83,8 +83,8 @@ describe('rooms: create, join, and names', () => {
     h.send(host.conn, { t: 'join', roomCode: 'ZZZZ', name: 'Alice' });
     expect(host.conn.last('error')?.message).toBe('Room ZZZZ not found.');
     // Still seated: a lobby control from this socket still works.
-    h.configure(host.conn, { aiCount: 1 });
-    expect(host.conn.last('lobby')?.config.aiCount).toBe(1);
+    h.configure(host.conn, { aiCount: 2 });
+    expect(host.conn.last('lobby')?.config.aiCount).toBe(2);
   });
 });
 
@@ -348,7 +348,7 @@ describe('rooms: lobby recovery and host rules', () => {
     const host = h.createRoom('alice', 'Alice');
     const bob = h.joinRoom('bob', host.code, 'Bob');
     h.configure(bob.conn, { aiCount: 3 });
-    expect(host.conn.last('lobby')?.config.aiCount).toBe(2);
+    expect(host.conn.last('lobby')?.config.aiCount).toBe(1);
 
     h.configure(host.conn, { infiltratorSide: 'humans', humanCount: 1, aiModels: ['some-model'] });
     // Two humans are seated, so humanCount rises from 1 to 2 and the AI count is re-suggested (2 x 3).
@@ -409,7 +409,7 @@ describe('rooms: start, end, and return to the lobby', () => {
     expect(bob.conn.last('error')?.message).toBe('Only the host can start the game.');
 
     h.send(host.conn, { t: 'start' });
-    expect(host.conn.last('error')?.message).toBe('Waiting for 2 more human players.');
+    expect(host.conn.last('error')?.message).toBe('Waiting for 1 more human player.');
 
     h.configure(host.conn, { humanCount: 3, aiCount: 1 });
     h.joinRoom('cara', host.code);

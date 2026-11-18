@@ -13,7 +13,20 @@ import { baseUrl } from './env.js';
 export const SHELL_ROOT_ID = 'app';
 
 /** Screens and overlays built inside the Shell_Root, in document order. */
-export const SHELL_ROOT_PARTS = Object.freeze(['landing', 'entry-dialog', 'settings-dialog', 'saved-dialog', 'lobby', 'game', 'tutorial'] as const);
+export const SHELL_ROOT_PARTS = Object.freeze([
+  'landing',
+  'mode-dialog',
+  'entry-dialog',
+  'name-dialog',
+  'settings-dialog',
+  'saved-dialog',
+  'lobby',
+  'game',
+  'tutorial',
+] as const);
+
+/** The player-facing names of the two game modes (build/18 section 1). */
+export const MODE_NAMES = Object.freeze({ ai: 'AI in Disguise', humans: 'Humans in Disguise' } as const);
 /** Elements inserted immediately before the Shell_Root, in order (identified by id or class). */
 export const SHELL_SIBLINGS = Object.freeze(['account-controls', 'access-gate', 'access-review'] as const);
 
@@ -110,17 +123,50 @@ const LANDING_HTML =
   '<div class="room-utilities"><button type="button" id="menu-sound" aria-pressed="true">Sound on</button>' +
   '<span aria-hidden="true">/</span><button type="button" id="menu-reveal" aria-pressed="false">Reveal menu</button></div></footer>';
 
+// New game: one tall picture card per mode (build/18 section 3). Clicking a card is the choice.
+function modeCard(mode: keyof typeof MODE_NAMES, image: string, kicker: string, line: string, cta: string): string {
+  return (
+    `<button class="mode-card" type="button" data-mode="${mode}">` +
+    `<img src="${baseUrl()}modes/${image}" alt="" width="480" height="720">` +
+    `<span class="mode-card-text"><span class="mode-card-kicker">${kicker}</span><strong>${MODE_NAMES[mode]}</strong>` +
+    `<span class="mode-card-line">${line}</span>` +
+    `<span class="mode-card-cta">${cta} <span aria-hidden="true">↗</span></span></span></button>`
+  );
+}
+
+const MODE_HTML =
+  '<button type="button" id="mode-close" class="dialog-close" aria-label="Back to main menu">×</button>' +
+  '<header class="mode-head"><p class="eyebrow">New game</p><h2 id="mode-title">Who wears the mask?</h2>' +
+  '<p id="mode-description" class="muted">Every seat claims to be the same thing. Choose who is lying.</p></header>' +
+  '<div class="mode-cards">' +
+  modeCard(
+    'ai',
+    'ai-in-disguise.webp',
+    'The machines hide',
+    `The AI pretend to be human. You and the other humans hunt them down. <b>Needs at least ${CONFIG_LIMITS.humanCount.bySide.ai.min} human players.</b>`,
+    'Hunt the AI',
+  ) +
+  modeCard('humans', 'humans-in-disguise.webp', 'You hide', 'You pretend to be an AI. The real AI hunt for the humans among them.', 'Wear the mask') +
+  '</div>';
+
+// Join only (build/18 section 5.4): the name is asked once, in the name dialog below.
 const ENTRY_HTML =
   '<button type="button" id="entry-close" class="dialog-close" aria-label="Back to main menu">×</button>' +
-  '<p class="eyebrow">Your seat is waiting</p><h2 id="entry-title">Take the first seat.</h2>' +
-  '<p id="entry-description" class="muted">Start a table. Invite your friends. Let the suspicion in.</p>' +
-  '<label class="field"><span>Your name</span><input id="name" maxlength="20" autocomplete="nickname" placeholder="Only shown in the lobby"></label>' +
-  '<button type="button" id="create" class="primary">Create a table <span aria-hidden="true">↗</span></button>' +
-  '<div id="join-fields" hidden><label class="field-label" for="code">Table code</label>' +
+  '<p class="eyebrow">Your seat is waiting</p><h2 id="entry-title">Someone is expecting you.</h2>' +
+  '<p id="entry-description" class="muted">Enter the four-letter code shared by your host.</p>' +
+  '<div id="join-fields"><label class="field-label" for="code">Table code</label>' +
   '<div class="join"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE">' +
   '<button type="button" id="join" class="primary">Join</button></div></div>' +
   '<p id="landing-error" class="error" role="alert" hidden></p>' +
   '<p class="dialog-footnote">Familiar faces. Hidden allegiances.</p>';
+
+// The lobby name, asked on the first visit (build/18 section 5.2). No close button: Escape dismisses it.
+const NAME_HTML =
+  '<p class="eyebrow">Welcome in</p><h2 id="name-title">What should we call you?</h2>' +
+  '<p id="name-description" class="muted">Your friends see this name in the lobby while the table fills up. Once the game starts, everyone gets a codename instead.</p>' +
+  '<label class="field"><span>Lobby name</span><input id="name-input" maxlength="20" autocomplete="nickname" placeholder="Your name"></label>' +
+  '<button type="button" id="name-save" class="primary">That\'s me <span aria-hidden="true">↗</span></button>' +
+  '<p class="dialog-footnote">You can change it any time in Settings.</p>';
 
 // F-only: #settings-test-status (the sound test's result line, empty and invisible until it has text) and the
 // licence and texture links that share the footnote line with the reference's "Voice credits".
@@ -128,6 +174,7 @@ const SETTINGS_HTML =
   '<button type="button" id="settings-close" class="dialog-close" aria-label="Close settings">×</button>' +
   '<p class="eyebrow">Before the lights go out</p><h2 id="settings-title">Set the atmosphere.</h2>' +
   '<p class="muted">Your preferences stay with you on this device.</p>' +
+  '<label class="setting-row setting-name"><span><strong>Lobby name</strong><small>What your friends see in the lobby. Applies to the next table you create or join.</small></span><input id="settings-name" maxlength="20" autocomplete="nickname" placeholder="Player"></label>' +
   '<label class="setting-row"><span><strong>Sound effects and music</strong><small>Cracks in the dark, hatches, and a low, looping score.</small></span><input id="settings-sound" type="checkbox" checked></label>' +
   '<div class="setting-volume"><label for="settings-volume">Audio volume <output id="settings-volume-value" for="settings-volume">65%</output></label>' +
   '<input id="settings-volume" type="range" min="0" max="100" step="1" value="65"><button type="button" id="settings-test" class="link small">Test sound</button></div>' +
@@ -179,14 +226,14 @@ const LOBBY_HTML =
   '<button type="button" id="copy-lobby-code">Copy code</button></div>' +
   '<p>Share this four-letter code. Your friends can choose <b>Join a game</b> from the main menu and enter it to take a seat.</p>' +
   '<p id="table-invite-status" class="muted" role="status" aria-live="polite"></p></section>' +
-  '<p class="muted">The AI join when the game starts with shuffled seats, names, and looks. Choose who is in disguise and how many human seats to fill; all humans play on the same team.</p>' +
+  '<p class="muted">The AI join when the game starts with shuffled seats, names, and looks. Choose the game mode and how many human seats to fill; all humans play on the same team.</p>' +
   '<h3 class="section-label player-count-label">Human players <span id="human-seat-count" class="muted" aria-live="polite"></span></h3>' +
   '<ul id="lobby-players" class="players" aria-label="Human players"></ul>' +
   '<h3 class="section-label">House settings</h3>' +
   '<form id="config" class="config">' +
-  '<label><span>Who is in disguise</span><select name="infiltratorSide">' +
-  '<option value="ai">The AI: they pretend to be human, you hunt them</option>' +
-  '<option value="humans">The humans: you pretend to be AI, they hunt you</option></select></label>' +
+  '<label><span>Game mode</span><select name="infiltratorSide">' +
+  `<option value="ai">${MODE_NAMES.ai}: they pretend to be human, you hunt them</option>` +
+  `<option value="humans">${MODE_NAMES.humans}: you pretend to be AI, they hunt you</option></select></label>` +
   `<label><span>Human players (including you)</span><select name="humanCount">${humanCountOptions()}</select></label>` +
   numberField('aiCount', 'AI players (in disguise)', 'ai-label') +
   '<label title="Puts every AI on one model. Open Mix models to pick one per AI."><span>AI model</span><select id="ai-model-all"></select></label>' +
@@ -251,7 +298,9 @@ const HUD_HTML =
 
 const APP_HTML =
   `<section id="landing" class="screen" aria-label="Main menu">${LANDING_HTML}</section>` +
+  `<dialog id="mode-dialog" class="room-dialog mode-dialog" aria-labelledby="mode-title" aria-describedby="mode-description">${MODE_HTML}</dialog>` +
   `<dialog id="entry-dialog" class="room-dialog" aria-labelledby="entry-title" aria-describedby="entry-description">${ENTRY_HTML}</dialog>` +
+  `<dialog id="name-dialog" class="room-dialog" aria-labelledby="name-title" aria-describedby="name-description">${NAME_HTML}</dialog>` +
   `<dialog id="settings-dialog" class="room-dialog" aria-labelledby="settings-title">${SETTINGS_HTML}</dialog>` +
   `<dialog id="saved-dialog" class="room-dialog saved-dialog" aria-labelledby="saved-title" aria-describedby="saved-description">${SAVED_HTML}</dialog>` +
   `<section id="lobby" class="screen" aria-label="Lobby" hidden>${LOBBY_HTML}</section>` +

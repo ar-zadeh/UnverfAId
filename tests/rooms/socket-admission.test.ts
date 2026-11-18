@@ -205,8 +205,8 @@ describe('rooms over real sockets', () => {
 
     // The old tab's close event has run by now. The seat and the host role are still there.
     await new Promise((resolve) => setTimeout(resolve, 50));
-    newTab.send({ t: 'config', config: { aiCount: 1 } });
-    await bob.waitFor(() => bob.last('lobby')?.config.aiCount === 1, 'host config applied by the new tab');
+    newTab.send({ t: 'config', config: { aiCount: 2 } });
+    await bob.waitFor(() => bob.last('lobby')?.config.aiCount === 2, 'host config applied by the new tab');
     const lobby = bob.last('lobby');
     expect(lobby?.players.map((p) => ({ name: p.name, isHost: p.isHost, connected: p.connected }))).toEqual([
       { name: 'Alice', isHost: true, connected: true },

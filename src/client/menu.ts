@@ -1,14 +1,26 @@
-// Landing room, entry dialog, and settings dialog (build/07 sections 4, 12, 14). The options are
-// always in the DOM; the flashlight only decides what is visible. Dialogs open with showModal(),
-// trap focus natively, close on Escape or a backdrop click, and return focus to their opener.
+// Landing room, the "Who wears the mask?" mode screen, the join dialog, and the settings dialog
+// (build/07 sections 4, 12, 14; build/18 sections 3 and 5.3). The options are always in the DOM; the
+// flashlight only decides what is visible. Dialogs open with showModal(), trap focus natively, close on
+// Escape or a backdrop click, and return focus to their opener.
 
+import { INFILTRATOR_SIDES, type InfiltratorSide } from '../shared/protocol.js';
 import type { GameAudio, TestSoundResult } from './audio.js';
 import { byId, isHtmlElement } from './dom.js';
+import type { LobbyName } from './lobbyName.js';
+import type { SafeStorage } from './platform.js';
 import { isUiTheme, type PreferenceStore } from './preferences.js';
 import { currentUiTheme } from './uiTheme.js';
 
+/** The last mode card picked. It only decides which card has focus next time (build/18 section 4). */
+export const MODE_KEY = 'aah.mode';
+
+function isInfiltratorSide(value: unknown): value is InfiltratorSide {
+  return typeof value === 'string' && (INFILTRATOR_SIDES as readonly string[]).includes(value);
+}
+
 export interface MenuHandlers {
-  onCreate(): void;
+  /** A mode card was clicked: create a table in that mode. */
+  onCreate(mode: InfiltratorSide): void;
   onJoin(): void;
   onHelp(): void;
   /** The settings dialog closed (any way). */
@@ -26,6 +38,10 @@ export interface MenuOptions {
   crtAvailable?: boolean;
   /** False when this browser cannot keep saved games (no IndexedDB): the option says so (build/16 section 4). */
   savedGames?: boolean;
+  /** Where the last picked mode (`aah.mode`) is kept. Without it the choice lasts for the page. */
+  storage?: SafeStorage;
+  /** The lobby name shown and changed in Settings (build/18 section 5.3). */
+  lobbyName?: LobbyName;
 }
 
 /** The Saved games option's subtitle when this browser has no IndexedDB. */
@@ -58,6 +74,7 @@ function closeDialog(dialog: HTMLDialogElement): void {
 export class MainMenu {
   private active = true;
   private readonly landing: HTMLElement;
+  private readonly modes: HTMLDialogElement;
   private readonly entry: HTMLDialogElement;
   private readonly settings: HTMLDialogElement;
   private readonly saved: HTMLDialogElement;
@@ -66,6 +83,9 @@ export class MainMenu {
   private pending: { x: number; y: number } | null = null;
   private testGeneration = 0;
   private readonly crtAvailable: boolean;
+  private readonly storage: SafeStorage | null;
+  private readonly lobbyName: LobbyName | null;
+  private pickedMode: InfiltratorSide | null = null;
 
   constructor(
     private readonly doc: Document,
@@ -75,12 +95,15 @@ export class MainMenu {
     options: MenuOptions = {},
   ) {
     this.crtAvailable = options.crtAvailable ?? true;
+    this.storage = options.storage ?? null;
+    this.lobbyName = options.lobbyName ?? null;
     this.landing = byId(doc, 'landing');
+    this.modes = byId<HTMLDialogElement>(doc, 'mode-dialog');
     this.entry = byId<HTMLDialogElement>(doc, 'entry-dialog');
     this.settings = byId<HTMLDialogElement>(doc, 'settings-dialog');
     this.saved = byId<HTMLDialogElement>(doc, 'saved-dialog');
 
-    byId(doc, 'menu-new').addEventListener('click', () => this.openEntry('create'));
+    byId(doc, 'menu-new').addEventListener('click', () => this.openModes());
     byId(doc, 'menu-join').addEventListener('click', () => this.openEntry('join'));
     byId(doc, 'menu-settings').addEventListener('click', () => this.openSettings());
     byId(doc, 'landing-help').addEventListener('click', () => handlers.onHelp());
@@ -93,7 +116,19 @@ export class MainMenu {
       if ((event.target as Element).closest('button') !== null) audio.click();
     });
 
-    byId(doc, 'create').addEventListener('click', () => handlers.onCreate());
+    // The cards are outside #landing, so the landing's click sound does not cover them.
+    for (const card of this.modes.querySelectorAll<HTMLButtonElement>('.mode-card')) {
+      card.addEventListener('click', () => {
+        const mode = card.dataset.mode;
+        if (!isInfiltratorSide(mode)) return;
+        audio.click();
+        this.pickedMode = mode;
+        this.storage?.set(MODE_KEY, mode);
+        closeDialog(this.modes);
+        handlers.onCreate(mode);
+      });
+    }
+    byId(doc, 'mode-close').addEventListener('click', () => closeDialog(this.modes));
     byId(doc, 'join').addEventListener('click', () => handlers.onJoin());
     byId(doc, 'code').addEventListener('keydown', (event) => {
       if ((event as KeyboardEvent).key === 'Enter') {
@@ -106,7 +141,7 @@ export class MainMenu {
     byId(doc, 'settings-done').addEventListener('click', () => closeDialog(this.settings));
     byId(doc, 'saved-close').addEventListener('click', () => closeDialog(this.saved));
 
-    for (const dialog of [this.entry, this.settings, this.saved]) {
+    for (const dialog of [this.modes, this.entry, this.settings, this.saved]) {
       dialog.addEventListener('click', (event) => {
         if (event.target === dialog && this.outside(dialog, event as MouseEvent)) closeDialog(dialog);
       });
@@ -118,6 +153,11 @@ export class MainMenu {
       });
     }
 
+    // The lobby name is not a preference: it stays in `aah.name`. An emptied box shows the saved name again.
+    const name = byId<HTMLInputElement>(doc, 'settings-name');
+    name.addEventListener('change', () => {
+      name.value = this.lobbyName?.save(name.value) ?? '';
+    });
     const sound = byId<HTMLInputElement>(doc, 'settings-sound');
     sound.addEventListener('change', () => {
       prefs.save({ sound: sound.checked });
@@ -157,7 +197,7 @@ export class MainMenu {
     byId(doc, 'settings-test').addEventListener('click', () => void this.testSound());
 
     this.landing.addEventListener('pointermove', (event) => {
-      if (this.active && !this.entry.open && !this.settings.open && !this.saved.open) this.aim(event.clientX, event.clientY);
+      if (this.active && !this.isAnyDialogOpen()) this.aim(event.clientX, event.clientY);
     });
     this.landing.addEventListener('focusin', (event) => {
       const option = (event.target as Element).closest<HTMLElement>('.room-option');
@@ -188,20 +228,30 @@ export class MainMenu {
     this.openers.set(dialog, isHtmlElement(active) && active !== this.doc.body ? active : null);
   }
 
+  /** `create` opens the mode screen (a table is created from its cards); `join` opens the join dialog. */
   openEntry(kind: EntryKind): void {
-    const create = kind === 'create';
-    byId(this.doc, 'entry-title').textContent = create ? 'Take the first seat.' : 'Someone is expecting you.';
-    byId(this.doc, 'entry-description').textContent = create
-      ? 'Start a table. Invite your friends. Let the suspicion in.'
-      : 'Enter the four-letter code shared by your host.';
-    byId(this.doc, 'create').hidden = !create;
-    byId(this.doc, 'join-fields').hidden = create;
+    if (kind === 'create') {
+      this.openModes();
+      return;
+    }
     byId(this.doc, 'landing-error').hidden = true;
     this.remember(this.entry);
     openDialog(this.entry);
-    const name = byId<HTMLInputElement>(this.doc, 'name');
-    if (!create && name.value.trim() !== '') byId(this.doc, 'code').focus();
-    else name.focus();
+    byId(this.doc, 'code').focus();
+  }
+
+  /** New game: "Who wears the mask?", with the card of the last mode picked focused. */
+  openModes(): void {
+    this.remember(this.modes);
+    openDialog(this.modes);
+    const mode = this.lastMode();
+    this.modes.querySelector<HTMLElement>(`.mode-card[data-mode="${mode}"]`)?.focus();
+  }
+
+  private lastMode(): InfiltratorSide {
+    if (this.pickedMode !== null) return this.pickedMode;
+    const stored = this.storage?.get(MODE_KEY);
+    return isInfiltratorSide(stored) ? stored : 'ai';
   }
 
   /** The landing's error display: opens the entry dialog in join mode when it is closed. */
@@ -217,6 +267,7 @@ export class MainMenu {
   }
 
   openSettings(): void {
+    if (!this.settings.open) byId<HTMLInputElement>(this.doc, 'settings-name').value = this.lobbyName?.get() ?? '';
     this.remember(this.settings);
     openDialog(this.settings);
     byId(this.doc, 'settings-close').focus();
@@ -243,15 +294,16 @@ export class MainMenu {
   }
 
   isAnyDialogOpen(): boolean {
-    return this.entry.open || this.settings.open || this.saved.open;
+    return this.modes.open || this.entry.open || this.settings.open || this.saved.open;
   }
 
-  /** Called by show(): leaving the landing closes both dialogs. */
+  /** Called by show(): leaving the landing closes the landing's dialogs. */
   setActive(active: boolean): void {
     const leaving = this.active && !active;
     this.active = active;
     this.audio.setLandingActive(active);
     if (!active) {
+      closeDialog(this.modes);
       closeDialog(this.entry);
       closeDialog(this.saved);
       if (leaving) closeDialog(this.settings);

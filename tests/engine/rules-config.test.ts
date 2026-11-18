@@ -371,11 +371,11 @@ describe('ENG-CFG-02: humanCount is clamped per side after the general clamp', (
     expect(sanitizeConfig({ humanCount: 2 }, BASE).humanCount).toBe(2);
   });
 
-  it('ENG-CFG-02: switching the side alone re-clamps the kept humanCount to the new range', () => {
+  it('ENG-CFG-02: switching the side alone starts at the new side minimum (rules 2.2.3 / build/18 section 6.2)', () => {
     const twelveHumans = base({ infiltratorSide: 'ai', humanCount: 12, aiCount: 3 });
     const twoHumans = base({ infiltratorSide: 'humans', humanCount: 2, aiCount: 6 });
 
-    expect(sanitizeConfig({ infiltratorSide: 'humans' }, twelveHumans).humanCount).toBe(7);
+    expect(sanitizeConfig({ infiltratorSide: 'humans' }, twelveHumans).humanCount).toBe(1);
     expect(sanitizeConfig({}, twelveHumans).humanCount).toBe(12);
     expect(sanitizeConfig({ infiltratorSide: 'ai' }, twoHumans).humanCount).toBe(3);
     expect(sanitizeConfig({}, twoHumans).humanCount).toBe(2);
@@ -427,9 +427,10 @@ describe('ENG-CFG-03 and ENG-RULE-09: the automatic AI count', () => {
     const fiveHumansAi = base({ infiltratorSide: 'ai', humanCount: 5, aiCount: 1 });
     const fiveHumansDisguised = base({ infiltratorSide: 'humans', humanCount: 5, aiCount: 9 });
 
-    expect(sanitizeConfig({ infiltratorSide: 'humans' }, fiveHumansAi).aiCount).toBe(11);
+    // The side change names humanCount 5, so the count stays at the base value (rules 2.2.3).
+    expect(sanitizeConfig({ infiltratorSide: 'humans', humanCount: 5 }, fiveHumansAi).aiCount).toBe(11);
     expect(sanitizeConfig({ infiltratorSide: 'ai' }, fiveHumansAi).aiCount).toBe(1);
-    expect(sanitizeConfig({ infiltratorSide: 'ai' }, fiveHumansDisguised).aiCount).toBe(1);
+    expect(sanitizeConfig({ infiltratorSide: 'ai', humanCount: 5 }, fiveHumansDisguised).aiCount).toBe(1);
     expect(sanitizeConfig({ infiltratorSide: 'humans' }, fiveHumansDisguised).aiCount).toBe(9);
   });
 
@@ -459,7 +460,8 @@ describe('ENG-CFG-03 and ENG-RULE-09: the automatic AI count', () => {
 
     const fiveHumansAi = base({ infiltratorSide: 'ai', humanCount: 5, aiCount: 1 });
     expect(sanitizeConfig({ infiltratorSide: 'humans', aiCount: 4 }, fiveHumansAi).aiCount).toBe(4);
-    expect(sanitizeConfig({ infiltratorSide: 'humans' }, fiveHumansAi).aiCount).toBe(11);
+    // The side change alone drops humanCount to 1 (rules 2.2.3), which suggests 3 AI.
+    expect(sanitizeConfig({ infiltratorSide: 'humans' }, fiveHumansAi).aiCount).toBe(3);
   });
 
   it.each([
@@ -761,5 +763,64 @@ describe('ENG-RULE-09 and ENG-MOD-01: sanitizeConfig is pure', () => {
     expect(now).toHaveBeenCalledTimes(1);
     expect(timeout).toHaveBeenCalledTimes(1);
     expect(interval).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('rules 2.2.3 / build/18 section 6.2: default table and the human count on a mode change', () => {
+  /** A mode 'ai' table with 5 humans and 1 AI, built from the defaults. */
+  const FIVE_HUMANS_AI: GameConfig = {
+    ...DEFAULT_CONFIG,
+    aiModels: [],
+    infiltratorSide: 'ai',
+    humanCount: 5,
+    aiCount: 1,
+  };
+
+  it('the defaults are 3 humans and 1 AI, and an empty request keeps them', () => {
+    expect(DEFAULT_CONFIG.humanCount).toBe(3);
+    expect(DEFAULT_CONFIG.aiCount).toBe(1);
+
+    const result = sanitizeConfig({}, DEFAULT_CONFIG);
+    expect(result.humanCount).toBe(3);
+    expect(result.aiCount).toBe(1);
+  });
+
+  it('a switch to "humans" with no humanCount starts at 1 human, which suggests 3 AI', () => {
+    const result = sanitizeConfig({ infiltratorSide: 'humans' }, FIVE_HUMANS_AI);
+
+    expect(result.infiltratorSide).toBe('humans');
+    expect(result.humanCount).toBe(1);
+    expect(result.aiCount).toBe(3);
+  });
+
+  it('a switch back to "ai" with no humanCount starts at 3 humans, which suggests 1 AI', () => {
+    const disguised = sanitizeConfig({ infiltratorSide: 'humans' }, FIVE_HUMANS_AI);
+    const result = sanitizeConfig({ infiltratorSide: 'ai' }, disguised);
+
+    expect(result.infiltratorSide).toBe('ai');
+    expect(result.humanCount).toBe(3);
+    expect(result.aiCount).toBe(1);
+  });
+
+  it('an explicit humanCount with a side change is kept, and the AI count follows it', () => {
+    const result = sanitizeConfig({ infiltratorSide: 'humans', humanCount: 4 }, FIVE_HUMANS_AI);
+
+    expect(result.humanCount).toBe(4);
+    // min(12, 16 - 4) = 12, and 4 * 3 = 12.
+    expect(result.aiCount).toBe(12);
+  });
+
+  it('a change that keeps the side keeps the base humanCount and aiCount (contrast)', () => {
+    const result = sanitizeConfig({ turnSeconds: 40 }, FIVE_HUMANS_AI);
+
+    expect(result.turnSeconds).toBe(40);
+    expect(result.humanCount).toBe(5);
+    expect(result.aiCount).toBe(1);
+  });
+
+  it('a non-finite humanCount with a side change counts as not set', () => {
+    const result = sanitizeConfig({ infiltratorSide: 'humans', humanCount: Number.NaN }, FIVE_HUMANS_AI);
+
+    expect(result.humanCount).toBe(1);
   });
 });

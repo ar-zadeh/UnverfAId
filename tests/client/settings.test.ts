@@ -96,6 +96,19 @@ describe('preferences', () => {
     expect(h.$('#menu-sound').textContent).toBe('Sound off');
   });
 
+  it('the lobby name is the first row and shows the saved name when Settings opens (build/18 section 5.3)', () => {
+    const storage = new MemoryStorage();
+    storage.setItem('aah.name', 'Ada');
+    const h = mountHud({ storage });
+    const first = h.$('#settings-dialog').querySelector('.setting-row');
+    expect(first?.classList.contains('setting-name')).toBe(true);
+    expect(first?.querySelector('strong')?.textContent).toBe('Lobby name');
+    h.click('#menu-settings');
+    const name = h.$('#settings-name') as HTMLInputElement;
+    expect(name.value).toBe('Ada');
+    expect(name.maxLength).toBe(20);
+  });
+
   it('closing the settings dialog returns focus to its opener', () => {
     const h = mountHud();
     const opener = h.$('#menu-settings');

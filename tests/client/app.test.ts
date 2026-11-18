@@ -219,21 +219,68 @@ describe('connection and session handling', () => {
     expect([h.net.accountChanges, h.net.connects]).toEqual([2, 3]);
   });
 
-  it('Main menu releases the seat and reloads; create and join validate the code and remember the name', () => {
+  it('Main menu releases the seat and reloads; join validates the code and sends the lobby name saved in Settings', () => {
     const h = mountHud();
+    h.click('#menu-settings');
+    const name = h.$('#settings-name') as HTMLInputElement;
+    expect(name.value).toBe('');
+    name.value = '  Zed ';
+    name.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(h.storage.getItem('aah.name')).toBe('Zed');
+    expect(name.value).toBe('Zed');
+    // An emptied box never overwrites the saved name; it shows it again.
+    name.value = '   ';
+    name.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(name.value).toBe('Zed');
+    expect(h.storage.getItem('aah.name')).toBe('Zed');
+    // The name is not a preference.
+    expect(h.storage.getItem('aah.preferences') ?? '').not.toContain('Zed');
+    h.click('#settings-done');
     h.click('#menu-join');
     (h.$('#code') as HTMLInputElement).value = 'ab';
     h.click('#join');
     expect(h.$('#landing-error').textContent).toBe('Table codes are 4 letters.');
-    (h.$('#name') as HTMLInputElement).value = '  Zed ';
     (h.$('#code') as HTMLInputElement).value = ' qmtr ';
     h.key('Enter', {}, h.$('#code'));
     expect(h.net.last('join')).toEqual({ t: 'join', roomCode: 'QMTR', name: 'Zed' });
-    expect(h.storage.getItem('aah.name')).toBe('Zed');
+    expect((h.$('#name-dialog') as HTMLDialogElement).open).toBe(false);
     h.receive({ t: 'welcome', playerId: ALICE_ID, roomCode: 'QMTR', reconnectToken: 'tok' });
     h.receive(lobbyMessage());
+    expect(h.$('#lobby-players').textContent).toContain('Alice (you)');
     h.click('#main-menu-lobby');
     expect([h.net.leaves, h.reloads]).toEqual([1, 1]);
+  });
+
+  it('the name dialog saves a trimmed name on Enter and on its button, and an empty name cannot be saved', () => {
+    const h = mountHud();
+    const dialog = h.$('#name-dialog') as HTMLDialogElement;
+    const input = h.$('#name-input') as HTMLInputElement;
+    const save = h.$('#name-save') as HTMLButtonElement;
+    h.app.nameDialog.open();
+    expect(dialog.open).toBe(true);
+    expect(h.doc.activeElement).toBe(input);
+    expect(save.disabled).toBe(true);
+    h.key('Enter', {}, input);
+    expect(dialog.open).toBe(true);
+    input.value = '  Ada  ';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(save.disabled).toBe(false);
+    h.key('Enter', {}, input);
+    expect(dialog.open).toBe(false);
+    expect(h.storage.getItem('aah.name')).toBe('Ada');
+    // Reopened, it shows the saved name; the button saves too, cut to 20 characters.
+    h.app.nameDialog.open();
+    expect(input.value).toBe('Ada');
+    input.value = ' Bo the very long name indeed ';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    h.click(save);
+    expect(dialog.open).toBe(false);
+    expect(h.storage.getItem('aah.name')).toBe('Bo the very long nam');
+    // Escape (any close) keeps the saved name.
+    h.app.nameDialog.open();
+    input.value = 'Cy';
+    dialog.close();
+    expect(h.storage.getItem('aah.name')).toBe('Bo the very long nam');
   });
 });
 

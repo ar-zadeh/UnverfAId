@@ -277,7 +277,12 @@ export class LobbyView {
       next[index] = target.value;
       this.picks = next;
       this.renderModels();
-    } else if (target.name === 'infiltratorSide' || target.name === 'humanCount') {
+    } else if (target.name === 'infiltratorSide') {
+      // A mode change starts at the new mode's smallest table (build/18 section 6.3).
+      const side = this.side();
+      this.syncHumanCountChoices(side, CONFIG_LIMITS.humanCount.bySide[side].min, true);
+      this.renderModels();
+    } else if (target.name === 'humanCount') {
       this.syncHumanCountChoices(this.side(), Number(this.field<HTMLSelectElement>('humanCount').value), true);
       this.renderModels();
     } else if (target.name === 'aiCount') {
@@ -292,6 +297,19 @@ export class LobbyView {
       this.configTimer = null;
       this.handlers.send({ t: 'config', config: this.readConfigForm() });
     }, CONFIG_DEBOUNCE_MS);
+  }
+
+  /**
+   * Sets the mode as picking it in the select does, and sends the settings at once without the
+   * debounce: the table the host created from a mode card starts in that mode (build/18 section 4).
+   */
+  chooseMode(mode: InfiltratorSide): void {
+    if (!this.isHost) return;
+    this.cancelPending();
+    this.field<HTMLSelectElement>('infiltratorSide').value = mode;
+    this.syncHumanCountChoices(mode, CONFIG_LIMITS.humanCount.bySide[mode].min, true);
+    this.renderModels();
+    this.handlers.send({ t: 'config', config: this.readConfigForm() });
   }
 
   /** Sends a pending debounced edit now. Returns whether one was pending. */

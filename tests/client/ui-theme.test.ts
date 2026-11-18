@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { COACH_OFF_KEY } from '../../src/client/coach.js';
 import { ROLE_CARD_OPEN_MS } from '../../src/client/hud.js';
+import { NAME_KEY } from '../../src/client/lobbyName.js';
 import { PREFERENCES_KEY, parsePreferences } from '../../src/client/preferences.js';
 import { TUTORIAL_SEEN_KEY, TUTORIAL_VERSION } from '../../src/client/tutorial.js';
 import { UI_THEMES, currentUiTheme } from '../../src/client/uiTheme.js';
@@ -101,9 +102,10 @@ describe('interface look preference', () => {
   });
 });
 
+// A saved lobby name skips the name question that otherwise comes first (game-modes.test.ts).
 describe('first entry', () => {
   it('with no look saved and the tutorial unseen, approval opens the picker first, then the invitation once', () => {
-    const h = mountHud();
+    const h = mountHud({ storage: storageWith({ [NAME_KEY]: 'Ada' }) });
     const invite = vi.spyOn(h.app.tutorial, 'open');
     h.app.approved('user_a');
     expect(dialogOpen(h, '.theme-picker')).toBe(true);
@@ -119,7 +121,7 @@ describe('first entry', () => {
   });
 
   it('with no look saved and the tutorial seen, the picker opens and nothing follows it', () => {
-    const h = mountHud({ storage: storageWith({ [TUTORIAL_SEEN_KEY]: String(TUTORIAL_VERSION) }) });
+    const h = mountHud({ storage: storageWith({ [NAME_KEY]: 'Ada', [TUTORIAL_SEEN_KEY]: String(TUTORIAL_VERSION) }) });
     h.app.approved('user_a');
     expect(dialogOpen(h, '.theme-picker')).toBe(true);
     h.click('[data-theme-confirm]');
@@ -127,7 +129,7 @@ describe('first entry', () => {
   });
 
   it('with a saved look the invitation opens directly', () => {
-    const h = mountHud({ storage: storageWith({ [PREFERENCES_KEY]: JSON.stringify({ uiTheme: 'crimson' }) }) });
+    const h = mountHud({ storage: storageWith({ [NAME_KEY]: 'Ada', [PREFERENCES_KEY]: JSON.stringify({ uiTheme: 'crimson' }) }) });
     h.app.approved('user_a');
     expect(dialogOpen(h, '.theme-picker')).toBe(false);
     expect(dialogOpen(h, '.practice-welcome')).toBe(true);

@@ -99,8 +99,8 @@ describe('browser networking over the authenticated room server', () => {
     await waitFor(() => alice.last('error')?.message === 'Room ZZZZ not found.', 'membership refusal');
     expect(alice.stored()).toEqual(original);
     expect(alice.net.isMembershipPending()).toBe(false);
-    expect(alice.net.send({ t: 'config', config: { aiCount: 1 } })).toBe(true);
-    await waitFor(() => alice.last('lobby')?.config.aiCount === 1, 'original host action');
+    expect(alice.net.send({ t: 'config', config: { aiCount: 2 } })).toBe(true);
+    await waitFor(() => alice.last('lobby')?.config.aiCount === 2, 'original host action');
     expect(alice.last('lobby')?.roomCode).toBe(original?.roomCode);
   });
 });

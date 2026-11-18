@@ -289,9 +289,9 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
       // Every supplied public file is served byte for byte, and its listed hash matches.
       const sums = fs.readFileSync(path.join(BUILD_DIR, 'assets', 'SHA256SUMS.txt'), 'utf8').split('\n');
       const publicEntries = sums.map((line) => /^([0-9a-f]{64}) [ *](runtime\/public\/.+?)\r?$/.exec(line)).filter((m): m is RegExpExecArray => m !== null);
-      // 16 models, 9 textures, 3 more public files, the 8 role cards (build/14 section 1), and the three
-      // fallen automatons as .gltf + .bin (build/17 section 1).
-      expect(publicEntries.length).toBe(16 + 9 + 3 + 8 + 6);
+      // 16 models, 9 textures, 3 more public files, the 8 role cards (build/14 section 1), the three
+      // fallen automatons as .gltf + .bin (build/17 section 1), and the two mode pictures (build/18 section 2).
+      expect(publicEntries.length).toBe(16 + 9 + 3 + 8 + 6 + 2);
       for (const entry of publicEntries) {
         const relative = (entry[2] as string).replace('runtime/public/', '');
         expect(files, relative).toContain(relative);
@@ -303,6 +303,7 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
       expect(files.filter((f) => f.startsWith('models/fallen-automaton/')).sort()).toEqual(robots.sort());
       const cards = ['hunter', 'guardian', 'infiltrator', 'mastermind'].flatMap((key) => [`cards/${key}.webp`, `cards/${key}-sign.webp`]);
       expect(files.filter((f) => f.startsWith('cards/')).sort()).toEqual(cards.sort());
+      expect(files.filter((f) => f.startsWith('modes/')).sort()).toEqual(['modes/ai-in-disguise.webp', 'modes/humans-in-disguise.webp']);
       expect(files).toContain('voice-credits.txt');
       expect(files).toContain('models/realistic/LICENSE.txt');
       expect(files).toContain('textures/bunker/LICENSE.txt');

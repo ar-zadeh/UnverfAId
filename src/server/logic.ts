@@ -96,6 +96,9 @@ function mergeModels(requested: unknown, base: readonly string[]): string[] {
  *   A missing or non-finite value (NaN, Infinity, a string, null) keeps the base value, which goes
  *   through the same rounding and clamping, so the result is always inside the limits.
  * - A boolean is taken only when it is a real boolean.
+ * - When `infiltratorSide` changes and the partial carries no usable `humanCount`, the fallback for
+ *   the human count is the new side's minimum (3 with 'ai', 1 with 'humans') instead of the base
+ *   value (rules 2.2.3, build/18 section 6.2). A usable `humanCount` is kept.
  * - `humanCount` is then clamped to the range of the resulting side: 3 to 15 with 'ai', 1 to 7 with
  *   'humans'.
  * - When the partial carries no usable `aiCount` and the side or `humanCount` differs from the base
@@ -112,15 +115,18 @@ function mergeModels(requested: unknown, base: readonly string[]): string[] {
 export function sanitizeConfig(partial: unknown, base: Readonly<GameConfig>): GameConfig {
   const infiltratorSide = mergeSide(ownValue(partial, 'infiltratorSide'), base.infiltratorSide);
 
+  // A mode change starts at the new mode's minimum unless the request names a count (rules 2.2.3).
+  const sideChanged = infiltratorSide !== base.infiltratorSide;
+  const humanFallback = sideChanged ? CONFIG_LIMITS.humanCount.bySide[infiltratorSide].min : base.humanCount;
   // The general clamp comes first; the range of the resulting side follows (ENG-CFG-02).
   const humanCount = clampInteger(
-    mergeInteger(ownValue(partial, 'humanCount'), base.humanCount, CONFIG_LIMITS.humanCount),
+    mergeInteger(ownValue(partial, 'humanCount'), humanFallback, CONFIG_LIMITS.humanCount),
     CONFIG_LIMITS.humanCount.bySide[infiltratorSide],
   );
 
   // Each property of `partial` is read once, so the check and the use see the same value.
   const requestedAiCount = ownValue(partial, 'aiCount');
-  const tableChanged = infiltratorSide !== base.infiltratorSide || humanCount !== base.humanCount;
+  const tableChanged = sideChanged || humanCount !== base.humanCount;
   const aiCount =
     !isFiniteNumber(requestedAiCount) && tableChanged
       ? suggestedAiCount(humanCount, infiltratorSide)

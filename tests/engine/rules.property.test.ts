@@ -672,10 +672,13 @@ function configOracle(partial: unknown, base: GameConfig): GameConfig {
   const side: InfiltratorSide =
     requestedSide === 'ai' || requestedSide === 'humans' ? requestedSide : base.infiltratorSide;
 
+  // Rules 2.2.3 / build/18 section 6.2: a side change with no usable humanCount starts at the new
+  // side's minimum (3 with 'ai', 1 with 'humans') instead of the base count.
+  const humanFallback = side !== base.infiltratorSide ? (side === 'ai' ? 3 : 1) : base.humanCount;
   // ENG-CFG-02: the general clamp first, then the range for the resulting side.
   const generalHumans = isFiniteNumber(own(partial, 'humanCount'))
     ? clampRounded(own(partial, 'humanCount') as number, 1, 15)
-    : clampRounded(base.humanCount, 1, 15);
+    : clampRounded(humanFallback, 1, 15);
   const humanCount =
     side === 'ai' ? clampRounded(generalHumans, 3, 15) : clampRounded(generalHumans, 1, 7);
 
@@ -876,7 +879,7 @@ describe('config merging (ENG-CFG-01..04)', () => {
     // An explicit aiCount wins over the suggestion (the suggestion for 3 humans is 1).
     expect(sanitizeConfig({ humanCount: 3, aiCount: 5 }, DEFAULT_CONFIG).aiCount).toBe(5);
     // humanCount and side unchanged from the base (4 humans, mode 'ai'): the base aiCount 2 stays, not the suggestion 1.
-    expect(sanitizeConfig({ humanCount: 4 }, DEFAULT_CONFIG).aiCount).toBe(2);
+    expect(sanitizeConfig({ humanCount: 4 }, { ...DEFAULT_CONFIG, humanCount: 4, aiCount: 2 }).aiCount).toBe(2);
     // An explicit aiCount is clamped to 12.
     expect(sanitizeConfig({ aiCount: 99 }, DEFAULT_CONFIG).aiCount).toBe(12);
   });

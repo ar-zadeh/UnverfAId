@@ -157,20 +157,28 @@ export class PlayerBot {
   private async closeDialog(): Promise<void> {
     await this.dismissFirstVisit();
     if ((await this.snap()).dialogOpen) {
-      await this.page.click('#entry-close');
+      const modes = await this.page.eval<boolean>('!!document.querySelector("#mode-dialog[open]")');
+      await this.page.click(modes ? '#mode-close' : '#entry-close');
       await this.page.waitFor('!document.querySelector("dialog[open]")', { label: 'dialog closed' });
     }
   }
 
   /**
-   * A first visit asks for an interface look, then offers the guided practice (build/13 section 4.2).
-   * The bot keeps the selected look and skips the practice like a returning player. With `keyboard`
-   * it does both with Escape, which keeps the look on screen and closes the invitation.
+   * A first visit asks for a lobby name (build/18 section 5.2), then an interface look, then offers the
+   * guided practice (build/13 section 4.2). The bot types its name and presses Enter, keeps the selected
+   * look and skips the practice like a returning player. With `keyboard` it does the last two with
+   * Escape, which keeps the look on screen and closes the invitation.
    */
   async dismissFirstVisit(options: { keyboard?: boolean } = {}): Promise<void> {
     const welcome = '!!document.querySelector(".practice-welcome[open]")';
+    const picker = '!!document.querySelector(".theme-picker[open]")';
+    if (await this.page.eval<boolean>('!!document.querySelector("#name-dialog[open]")')) {
+      await this.answerName();
+      // The look picker opens from the name dialog's close event; give it time to appear.
+      await this.appears(`${picker} || ${welcome}`, INVITATION_WAIT_MS);
+    }
     let offered: boolean;
-    if (await this.page.eval<boolean>('!!document.querySelector(".theme-picker[open]")')) {
+    if (await this.page.eval<boolean>(picker)) {
       if (options.keyboard === true) await this.page.press('Escape');
       else await this.page.click('[data-theme-confirm]');
       await this.page.waitFor('!document.querySelector(".theme-picker[open]")', { label: 'look picker closed' });
@@ -196,24 +204,34 @@ export class PlayerBot {
     }
   }
 
-  async createTable(): Promise<string> {
+  /** Types the bot's name into the open "What should we call you?" dialog and presses Enter. */
+  private async answerName(): Promise<void> {
+    await this.page.type('#name-input', this.name);
+    await this.page.press('Enter');
+    await this.page.waitFor('!document.querySelector("#name-dialog[open]")', { label: 'name dialog closed' });
+  }
+
+  /** New game: clicks the card of the wanted mode (build/18 section 3). The table opens in that mode. */
+  async createTable(mode: 'ai' | 'humans' = 'ai'): Promise<string> {
     await this.closeDialog();
     await this.page.click('#menu-new');
-    await this.page.waitFor('document.querySelector("#entry-dialog[open]")', { label: 'entry dialog' });
-    await this.page.type('#name', this.name);
-    await this.page.click('#create');
+    await this.page.waitFor('document.querySelector("#mode-dialog[open]")', { label: 'mode screen' });
+    await this.page.click(`.mode-card[data-mode="${mode}"]`);
+    if (await this.appears('document.querySelector("#name-dialog[open]")', 500)) await this.answerName();
     await this.waitScreen('lobby');
     await this.page.waitFor('document.getElementById("lobby-code").textContent.length === 4', { label: 'lobby code' });
+    await this.page.waitFor(`document.querySelector('select[name=infiltratorSide]').value === ${JSON.stringify(mode)}`, { label: `${mode} mode` });
     return (await this.snap()).lobbyCode;
   }
 
+  /** Join a game: the code only; the name was asked on the first visit. */
   async joinTable(code: string): Promise<void> {
     await this.closeDialog();
     await this.page.click('#menu-join');
     await this.page.waitFor('document.querySelector("#entry-dialog[open]")', { label: 'entry dialog' });
-    await this.page.type('#name', this.name);
     await this.page.type('#code', code);
     await this.page.click('#join');
+    if (await this.appears('document.querySelector("#name-dialog[open]")', 500)) await this.answerName();
     await this.waitScreen('lobby');
   }
 

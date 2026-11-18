@@ -21,6 +21,7 @@ trailer/
 /src/client/public/models/
 /src/client/public/textures/
 /src/client/public/cards/
+/src/client/public/modes/
 /src/client/public/voice-credits.txt
 /src/client/assets/
 # The product brief is always tracked (FND-IGNORE-02, FND-OD-11)

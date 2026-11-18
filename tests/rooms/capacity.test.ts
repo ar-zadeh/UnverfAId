@@ -309,7 +309,7 @@ describe('runtime admission (Q-08)', () => {
     // Many invalid starts (the table is incomplete): each answers its own error and consumes nothing.
     for (let i = 0; i < 5; i += 1) {
       h.send(host, { t: 'start' });
-      expect(host.last('error')?.message).toMatch(/^Waiting for 3 more human players\./);
+      expect(host.last('error')?.message).toMatch(/^Waiting for 2 more human players\./);
     }
     h.send(host, { t: 'config', config: { humanCount: 3, aiCount: 1 } });
     for (const suffix of ['b', 'c']) {

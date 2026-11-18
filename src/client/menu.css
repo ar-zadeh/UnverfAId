@@ -102,6 +102,28 @@ button.room-option:focus-visible { outline-offset: 8px; }
 .room-dialog .field { display: flex; flex-direction: column; gap: 8px; font-size: 12px; margin: 0 0 20px; }
 .room-dialog input:not([type='checkbox']):not([type='range']) { width: 100%; border-radius: 3px; background: #0c1411; }
 .room-dialog > .primary { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: 22px; border-radius: 3px; font-size: 12px; }
+/* New game: the two game modes as tall picture cards over the blurred menu. Clicking a card is the choice. */
+.room-dialog.mode-dialog { width: min(860px, calc(100% - 32px)); padding: 34px 40px 40px; border: 0; background: transparent; box-shadow: none; overflow: visible; }
+.room-dialog.mode-dialog::backdrop { background: #03050480; backdrop-filter: blur(14px); }
+.mode-head h2, .mode-head .muted { text-shadow: 0 2px 18px #000; }
+.mode-head { text-align: center; margin-bottom: 26px; }
+.mode-head h2 { margin-bottom: 8px; font-size: 34px; }
+.mode-head .muted { margin: 0; font-size: 12px; color: #a39d90; }
+.mode-cards { display: flex; justify-content: center; gap: 22px; }
+.mode-dialog .mode-card { --card-h: min(500px, calc(100dvh - 250px)); position: relative; flex: none; height: var(--card-h); aspect-ratio: 2 / 3; min-height: 0; margin: 0; padding: 0; overflow: hidden; border: 1px solid #ffffff1f; border-radius: 6px; background: #000; color: #ece6d6; font: inherit; text-align: left; cursor: pointer; box-shadow: 0 18px 50px #000a; transition: transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1), border-color 0.3s, box-shadow 0.4s, filter 0.3s; }
+.mode-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: saturate(0.85) brightness(0.82); transition: transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1), filter 0.4s; }
+.mode-card::before { content: ''; position: absolute; inset: 0; z-index: 1; background: linear-gradient(to top, #060606 0%, #060606f0 24%, #06060699 42%, #06060600 62%); }
+.mode-card-text { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; flex-direction: column; gap: 8px; padding: 22px; }
+.mode-card-kicker { font-size: 9px; letter-spacing: 2.6px; text-transform: uppercase; color: var(--accent); }
+.mode-card strong { font: 400 29px/1.08 Georgia, serif; letter-spacing: -0.5px; color: #f1ebdc; }
+.mode-card-line { font-size: 12px; line-height: 1.55; color: #bdb6a6; }
+.mode-card-line b { font-weight: 700; color: #f1ebdc; }
+.mode-card-cta { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; padding-top: 13px; border-top: 1px solid #ffffff1f; font-size: 10px; letter-spacing: 2px; text-transform: uppercase; color: #d9d2c1; transition: color 0.3s, border-color 0.3s; }
+.mode-dialog .mode-card:is(:hover, :focus-visible) { transform: translateY(-6px); border-color: #e6bd7880; box-shadow: 0 30px 70px #000d, 0 0 40px #b0242a33; outline: none; }
+.mode-dialog .mode-card:focus-visible { box-shadow: 0 30px 70px #000d, 0 0 0 2px var(--accent); }
+.mode-card:is(:hover, :focus-visible) img { transform: scale(1.045); filter: saturate(1) brightness(1); }
+.mode-card:is(:hover, :focus-visible) .mode-card-cta { color: var(--accent); border-color: #e6bd7866; }
+.mode-cards:has(.mode-card:is(:hover, :focus-visible)) .mode-card:not(:is(:hover, :focus-visible)) { filter: brightness(0.5) saturate(0.6); }
 .settings-actions { margin-top: 22px; }
 .settings-actions .spacer { flex: 1; }
 .room-dialog > .primary[hidden], .room-dialog [hidden] { display: none; }
@@ -185,3 +207,4 @@ button.room-option:focus-visible { outline-offset: 8px; }
   .room-tagline { font-size: 16px; margin-top: 16px; }
   .room-kicker { margin-bottom: 16px; }
 }
+.setting-name input { flex: none; width: 180px !important; }

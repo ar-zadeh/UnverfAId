@@ -153,9 +153,12 @@ export interface RoomClient {
 /** Mounts a full App for an account label in its own document and connects it. */
 export function roomClient(room: RoomHarness, label: string, doc: Document, record?: (kind: string) => void): RoomClient {
   let net: RoomNet | null = null;
+  // A saved lobby name, so neither the first visit nor create and join ask for one (build/18 section 5).
+  const storage = new MemoryStorage();
+  storage.setItem('aah.name', label);
   const hud = mountHud({
     doc,
-    storage: new MemoryStorage(),
+    storage,
     deps: {
       timers: {
         now: () => room.clock.now(),

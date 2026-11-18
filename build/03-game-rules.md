@@ -90,8 +90,8 @@ Defaults are `DEFAULT_CONFIG` (`src/shared/protocol.ts`); limits are `CONFIG_LIM
 | Field | Default | Min | Max | Meaning |
 | --- | --- | --- | --- | --- |
 | `infiltratorSide` | `'ai'` | | | Which kind is in disguise. |
-| `humanCount` | 4 | 1 | 15 | Humans expected at the table, host included. Narrowed further per side (2.2). |
-| `aiCount` | 2 | 1 | 12 | AI players. |
+| `humanCount` | 3 | 1 | 15 | Humans expected at the table, host included. Narrowed further per side (2.2). The default is the fewest humans AI in Disguise allows ([build/18](18-game-modes-and-lobby-name.md)). |
+| `aiCount` | 1 | 1 | 12 | AI players. The default table is the smallest AI in Disguise table: 3 humans and 1 AI. |
 | `turnSeconds` | 30 | 5 | 120 | Length of every speaking turn (discussion, ice breaker, trial defence). |
 | `discussionRounds` | 1 | 1 | 3 | How many times every living player speaks per day. |
 | `accuseSeconds` | 25 | 5 | 120 | Length of the accusation round. |
@@ -114,7 +114,7 @@ Defaults are `DEFAULT_CONFIG` (`src/shared/protocol.ts`); limits are `CONFIG_LIM
 
 1. `infiltratorSide` is taken if it is exactly `'ai'` or `'humans'`, else kept.
 2. Every number is rounded and clamped to `CONFIG_LIMITS`; a missing or non-finite value keeps the base value. Booleans must be real booleans.
-3. `humanCount` is then clamped per side: with `'ai'`, 3 to 15 (`MIN_PLAYERS - 1` to `MAX_PLAYERS - 1`); with `'humans'`, 1 to 7 (`floor((16 - 1) / 2)`).
+3. `humanCount` is then clamped per side: with `'ai'`, 3 to 15 (`MIN_PLAYERS - 1` to `MAX_PLAYERS - 1`); with `'humans'`, 1 to 7 (`floor((16 - 1) / 2)`). **A mode change starts at the new mode's minimum:** if `infiltratorSide` changed and the request carries no `humanCount`, the count becomes that side's minimum (3 for `'ai'`, 1 for `'humans'`) instead of the base value. A request that does carry `humanCount` keeps it (still clamped).
 4. **Automatic AI count.** If the request does not set `aiCount` and either the side changed or `humanCount` changed, `aiCount` becomes `suggestedAiCount(humanCount, side)`: `floor(humans / 3)` with `'ai'`, `humans × 3` with `'humans'`, clamped to `[1, min(12, 16 − humans)]`.
 5. `aiModels` keeps only strings, at most 12, each cut to 80 characters.
 

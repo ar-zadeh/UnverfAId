@@ -205,11 +205,14 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-/** Default settings. Frozen at runtime. Copy with spread before changing a value. */
+/**
+ * Default settings. Frozen at runtime. Copy with spread before changing a value. The table is the
+ * smallest AI in Disguise table: 3 humans and 1 AI (build/18 section 6.1).
+ */
 export const DEFAULT_CONFIG: Readonly<GameConfig> = deepFreeze<GameConfig>({
   infiltratorSide: 'ai',
-  humanCount: 4,
-  aiCount: 2,
+  humanCount: 3,
+  aiCount: 1,
   turnSeconds: 30,
   discussionRounds: 1,
   accuseSeconds: 25,

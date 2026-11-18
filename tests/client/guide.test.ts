@@ -274,13 +274,16 @@ describe('tutorial seen flag', () => {
   });
 
   it('a first visit after approval opens the welcome dialog; a seen tutorial or a saved room does not', () => {
-    // With a look already picked; the look picker that comes first otherwise is tested in ui-theme.test.ts.
+    // With a lobby name saved and a look already picked; the name question and the look picker that come
+    // first otherwise are tested in game-modes.test.ts and ui-theme.test.ts.
     const picked = new MemoryStorage();
+    picked.setItem('aah.name', 'Ada');
     picked.setItem('aah.preferences', JSON.stringify({ uiTheme: 'lamplight' }));
     const first = mountHud({ storage: picked });
     first.app.approved('user_a');
     expect((first.$('.practice-welcome') as HTMLDialogElement).open).toBe(true);
     const seen = new MemoryStorage();
+    seen.setItem('aah.name', 'Ada');
     seen.setItem(TUTORIAL_SEEN_KEY, '12');
     const again = mountHud({ storage: seen });
     again.app.approved('user_a');
@@ -438,9 +441,10 @@ describe('practice tutorial interface', () => {
     expect(h.app.tutorial.isOpen).toBe(false);
     expect(h.app.currentScreen()).toBe('landing');
     expect(h.$('#game').classList.contains('practice-mode')).toBe(false);
-    expect((h.$('#entry-dialog') as HTMLDialogElement).open).toBe(true);
-    expect(h.$('#create').hidden).toBe(false);
-    expect(h.doc.activeElement?.id).toBe('name');
+    // "Create a table" goes through the mode cards like New game (build/18 section 3.3).
+    expect((h.$('#mode-dialog') as HTMLDialogElement).open).toBe(true);
+    expect((h.$('#entry-dialog') as HTMLDialogElement).open).toBe(false);
+    expect(h.doc.activeElement?.getAttribute('data-mode')).toBe('ai');
     expect(h.net.sent).toEqual([]);
   });
 
