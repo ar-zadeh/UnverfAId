@@ -5,6 +5,9 @@ import {
   CHALLENGE_GRANT_SECONDS,
   CLIENT_GESTURE_KINDS,
   CODENAMES,
+  FEMALE_CODENAMES,
+  MALE_CODENAMES,
+  codenameGender,
   GESTURE_KINDS,
   INFILTRATOR_SIDES,
   INVALID_MESSAGE,
@@ -59,24 +62,75 @@ const EXPECTED_NOTICE_LEVELS = ['info', 'warn', 'error'];
 const EXPECTED_GESTURE_KINDS = ['point', 'thumbs_up', 'thumbs_down'];
 const EXPECTED_CLIENT_GESTURE_KINDS = ['thumbs_up', 'thumbs_down'];
 
-const EXPECTED_CODENAMES = [
-  'Ash',
-  'Birch',
-  'Cedar',
-  'Dune',
-  'Ember',
-  'Flint',
-  'Gale',
-  'Hazel',
-  'Iris',
-  'Juniper',
-  'Kestrel',
-  'Lark',
-  'Moss',
-  'Nova',
-  'Onyx',
-  'Pearl',
+const EXPECTED_MALE_CODENAMES = [
+  'Adam',
+  'Arthur',
+  'Caleb',
+  'Daniel',
+  'David',
+  'Diego',
+  'Elias',
+  'Ethan',
+  'Felix',
+  'Gabriel',
+  'Henry',
+  'Hugo',
+  'Isaac',
+  'Jacob',
+  'Jonah',
+  'Julian',
+  'Leo',
+  'Lucas',
+  'Marco',
+  'Mateo',
+  'Nathan',
+  'Noah',
+  'Oliver',
+  'Omar',
+  'Oscar',
+  'Owen',
+  'Peter',
+  'Samuel',
+  'Simon',
+  'Theo',
+  'Thomas',
+  'Victor',
 ];
+const EXPECTED_FEMALE_CODENAMES = [
+  'Alice',
+  'Amelia',
+  'Anna',
+  'Beatrice',
+  'Carmen',
+  'Chloe',
+  'Clara',
+  'Elena',
+  'Eliza',
+  'Emma',
+  'Eva',
+  'Fiona',
+  'Hannah',
+  'Helen',
+  'Julia',
+  'Laura',
+  'Leah',
+  'Lena',
+  'Lucy',
+  'Maria',
+  'Maya',
+  'Mia',
+  'Naomi',
+  'Nina',
+  'Nora',
+  'Olivia',
+  'Rachel',
+  'Rosa',
+  'Sara',
+  'Sofia',
+  'Stella',
+  'Zoe',
+];
+const EXPECTED_CODENAMES = [...EXPECTED_MALE_CODENAMES, ...EXPECTED_FEMALE_CODENAMES];
 const EXPECTED_MARKER_COLORS = [
   '#e63946',
   '#f4a261',
@@ -231,13 +285,22 @@ describe('CON-TYPE-04: protocol constants', () => {
 });
 
 describe('CON-TYPE-05: codenames, markers and skin tones', () => {
-  it('CON-TYPE-05: CODENAMES has 16 entries in brief order', () => {
+  it('CON-TYPE-05: CODENAMES is the 32 male then the 32 female names, in order (playtest 2026-11-18)', () => {
+    expect(MALE_CODENAMES).toEqual(EXPECTED_MALE_CODENAMES);
+    expect(FEMALE_CODENAMES).toEqual(EXPECTED_FEMALE_CODENAMES);
     expect(CODENAMES).toEqual(EXPECTED_CODENAMES);
-    expect(CODENAMES).toHaveLength(16);
+    expect(CODENAMES).toHaveLength(64);
+  });
+
+  it('CON-TYPE-05: codenameGender reads the lists; other names have none', () => {
+    for (const name of MALE_CODENAMES) expect(codenameGender(name)).toBe('male');
+    for (const name of FEMALE_CODENAMES) expect(codenameGender(name)).toBe('female');
+    expect(codenameGender('Birch')).toBeNull();
+    expect(codenameGender('alice')).toBeNull();
   });
 
   it('CON-TYPE-05: codenames are unique', () => {
-    expect(new Set(CODENAMES).size).toBe(16);
+    expect(new Set(CODENAMES).size).toBe(64);
   });
 
   it('CON-TYPE-05: MARKER_COLORS has 16 entries in brief order', () => {
@@ -356,7 +419,7 @@ describe('CON-MOD-01 and CON-MOD-03: frozen module arrays', () => {
   it('CON-MOD-03: later reads return the literal lists after failed writes', () => {
     expect(PHASES[0]).toBe('lobby');
     expect(ROLES[0]).toBe('infiltrator');
-    expect(CODENAMES[0]).toBe('Ash');
+    expect(CODENAMES[0]).toBe('Adam');
     expect(MARKER_COLORS[0]).toBe('#e63946');
     expect(SKIN_TONES[5]).toBe('#a86b3c');
   });

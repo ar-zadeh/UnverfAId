@@ -37,14 +37,14 @@ export const LESSONS: Record<TutorialStep, Lesson> = {
     // The dealt card first, as in a real game. Dismissed with Got it instead, the beacon moves to the chip's Find me.
     chapter: '01 / The room', title: 'First, find yourself', target: ['#identity:not([hidden]) .role-art', '#role-card'],
     hotspot: ['#identity-find', '#role-card .find-me', '#role-card .role-chip'], cue: 'Show me at the table',
-    html: '<p>Every game deals you a <b>role card</b>. You are <b>Cedar</b>, a Hunter. Everyone plays under a codename handed out at random each game.</p><p>Click <b>Show me at the table</b> to see your character. Look for the <b>YOU</b> tag, golden arrow and glowing ring.</p>',
+    html: '<p>Every game deals you a <b>role card</b>. You are <b>Cedar</b>, a Hunter. Everyone plays under a codename handed out at random each game.</p><p>Click <b>Show me at the table</b> to see your character. Look for the <b>YOU</b> tag, golden arrow and glowing ring. Only you can see them.</p><p>Your role card then moves to the <b>top left</b>. Hover it any time to read it again.</p>',
     task: 'Click Show me at the table.', cta: 'I found my character',
     altTask: { gone: '#identity-find', task: 'Hover your role card in the top left, then click Find me.' },
   },
   icebreaker: {
     // The card in the middle while this lesson is open; it moves to the action panel when the player goes on.
     chapter: '02 / The ice breaker', title: 'Day 1 opens with an ice breaker', target: ['.icebreaker-stage', '#action .icebreaker-question'],
-    html: '<p>Before the discussion starts, the Narrator opens with an <b>ice breaker</b>: one question that everyone answers in turn.</p><p>It is about everyday <b>human life</b>, so the AI in disguise have to <b>make their answers up</b>. Listen for answers that sound too neat, too generic or oddly vague. When the humans are in disguise, it asks about life as an AI instead.</p><p>Then the question moves to the top right, where you can read it again.</p>',
+    html: '<p>The game starts with an <b>ice breaker</b>: one question that everyone answers in turn.</p><p>It tests whoever is in disguise. AI posing as humans have to <b>invent a human answer</b>, and humans posing as AI have to sound like a machine. Today the AI are in disguise, so listen for answers that sound too neat or vague.</p>',
     cta: 'Who answers first?',
   },
   speaker: {
@@ -52,40 +52,27 @@ export const LESSONS: Record<TutorialStep, Lesson> = {
     html: '<p>The banner names whose turn it is. Right now it is <b>Ash</b>: gold name tag, gold ring, typing dots.</p><p>When the turn ends, the message appears in a speech bubble. Only the latest one is shown, so <b>remember who said what</b>.</p><p>Resume to watch Ash’s <b>15-second</b> turn.</p>',
     cta: 'Resume · watch Ash’s turn',
   },
-  bot_message: {
-    chapter: '02 / The ice breaker', title: 'The game is running: watch Ash', seat: 0,
-    html: '<p>Ash is taking a <b>15-second turn</b>. Watch the gold marker and typing dots. The message stays hidden until the turn ends.</p><p>We’ll stop when the message appears.</p>',
-  },
   // The thumbs sit under the message on display ("React at the table"), never on your own; the panel buttons are the
-  // fallback for a table that cannot show controls on the characters.
-  thumbs_up: {
-    chapter: '03 / React and speak', title: 'Try a thumbs up', seat: 0, glow: 'Their message', hotspot: [BUBBLE_THUMB('thumbs_up'), '#action [data-g="thumbs_up"]'], cue: 'A thumbs up',
-    html: '<p><b>Ash has finished.</b> Their message is now above their character. Birch is next to type.</p><p>A <b>thumbs up</b> backs the latest message, so here it supports <b>Ash</b>. It is a public reaction, separate from accusations and votes. In a real game, reactions appear together after a short interval.</p>',
-    task: 'Click Thumbs up under Ash’s answer.',
-  },
-  thumbs_down: {
-    chapter: '03 / React and speak', title: 'Try a thumbs down', seat: 0, hotspot: [BUBBLE_THUMB('thumbs_down'), '#action [data-g="thumbs_down"]'], cue: 'Try it',
-    html: '<p><b>Thumbs down</b> shows doubt or disagreement. Try it and watch the gesture by your character.</p><p>Your latest reaction replaces the previous one. Reactions stay visible until the next message appears. Neither thumb eliminates anyone.</p>',
-    task: 'Click Thumbs down under Ash’s answer.', cta: 'Continue to my turn',
+  // fallback for a table that cannot show controls on the characters. Either thumb completes the task.
+  reactions: {
+    chapter: '03 / React and speak', title: 'React to Ash’s answer', seat: 0, glow: 'Their message',
+    hotspot: [BUBBLE_THUMB('thumbs_up'), '#action [data-g="thumbs_up"]'], cue: 'A thumbs up',
+    html: '<p><b>Ash has finished.</b> Their message is above their character.</p><p>A <b>thumbs up</b> backs a message and a <b>thumbs down</b> shows doubt. Your latest reaction replaces the previous one, and neither eliminates anyone.</p>',
+    task: 'React to Ash’s answer with a thumbs up or down.', cta: 'Continue to my turn',
   },
   compose: {
     chapter: '03 / React and speak', title: 'Your turn to answer', target: '#compose', hotspot: ['#send:not(:disabled)'], cue: 'click Send',
-    html: '<p>It is <b>your turn</b>. Type below, then click <b>Send</b> or press <b>Enter</b>.</p><p>You can draft any time but only send on your turn. Punctuation is removed as you type; dots stay.</p>',
-    task: 'Type your answer and send it.', cta: 'Next · message options',
-  },
-  compose_options: {
-    chapter: '03 / React and speak', title: 'Before your message goes out', target: '#compose .auto-send',
-    html: '<p><b>Your message is saved, still private.</b> Edit it and press <b>Update</b> to replace it.</p><p>This option sends your latest draft automatically when time runs out. You can try it now. When you resume, your turn ends and the table sees the final version.</p>',
-    cta: 'Resume · reveal my message',
+    html: '<p>It is <b>your turn</b>. Type below, then click <b>Send</b> or press <b>Enter</b>.</p><p>You can draft any time, but you can only send on your turn. Until your turn ends, you can still edit your message and press <b>Update</b>.</p><p>Periods are the only punctuation you can use.</p>',
+    task: 'Type your answer and send it.', cta: 'Resume · reveal my message',
   },
   message_result: {
     chapter: '03 / React and speak', title: 'That is what the table sees', seat: 2, glow: 'Your message',
-    html: '<p>Your message is now in Cedar’s speech bubble. Sending saved it; ending the turn revealed it.</p><p>Say nothing and the table sees <b>“says nothing”</b>. Practice now moves to the end of discussion, when everyone chooses whom to accuse.</p>',
+    html: '<p>Your message is now in Cedar’s speech bubble. If you stay silent, the table sees <b>“says nothing”</b>.</p><p>Next, everyone chooses whom to accuse.</p>',
     cta: 'Continue to accusations',
   },
   accuse: {
     chapter: '04 / The trial', title: 'Choose who should stand trial', target: '#action', hotspot: ['#action button[data-select-seat="1"]'], cue: 'Click every player',
-    html: '<p>Now everyone picks who should stand trial. <b>Click every player you suspect</b>, at the table or with the <b>Accuse</b> buttons. Click again to undo.</p><p>Choices stay private until the ballot ends. It takes <b>3 of the other 5</b> players to send someone to trial.</p>',
+    html: '<p>Now everyone picks who should stand trial. <b>Click every player you suspect</b>, at the table or with the <b>Accuse</b> buttons. Click again to undo.</p><p>Choices stay private until the ballot ends. A player goes to trial when a <b>majority</b> of the others accuse them. Here that is 3 of the other 5.</p>',
     task: 'Accuse Birch. Try selecting and clearing other players too.', cta: 'Resume · reveal accusations',
   },
   accusation_result: {
@@ -95,31 +82,22 @@ export const LESSONS: Record<TutorialStep, Lesson> = {
   },
   defence_intro: {
     chapter: '04 / The trial', title: 'A final chance to defend yourself', target: '#action',
-    html: '<p>The accused have <b>white rings</b>. Each gets one final defence before the table decides whom to eliminate.</p><p>Only the defendant whose turn it is can send. Everyone else listens and can react. Birch goes first, then you.</p>',
+    html: '<p>The accused have <b>white rings</b>. Each gets one final defence before the table decides whom to eliminate.</p>',
     cta: 'Resume · hear Birch’s defence',
-  },
-  bot_defence: {
-    chapter: '04 / The trial', title: 'Birch is preparing a defence', seat: 1,
-    html: '<p>A defence looks like any other turn, but the stakes are higher: it’s Birch’s last chance to speak before the table votes someone out.</p><p>This bot turn lasts <b>15 seconds</b>, then pauses so you can read it.</p>',
   },
   defence_read: {
     chapter: '04 / The trial', title: 'Read Birch’s defence', seat: 1, glow: 'Birch’s defence',
-    html: '<p>Birch’s defence is above their character. Read it before continuing.</p><p>You are on trial too. Next, explain your reasoning and convince the table to keep you.</p>',
+    html: '<p>Birch’s defence is above their character. It was their last chance to speak before the vote.</p><p>You are on trial too. Next, convince the table to keep you.</p>',
     cta: 'Start my defence',
   },
   defence: {
     chapter: '04 / The trial', title: 'Make your final defence', target: '#compose', hotspot: ['#send:not(:disabled)'], cue: 'send it',
     html: '<p>It is <b>Cedar’s final defence</b>. Type your case below and send it. You can still edit before resuming.</p><p>Explain why you suspected Birch or point to something you noticed. Focus on what players said and did.</p>',
-    task: 'Send your defence, or use auto-send.', cta: 'Resume · reveal my defence',
-  },
-  defence_result: {
-    chapter: '04 / The trial', title: 'The defences are finished', seat: 2, glow: 'Your final defence',
-    html: '<p>Your final defence is visible to the table. The others can weigh both cases.</p><p>Next comes a <b>separate final vote</b>. Only the players on trial can be eliminated by this vote.</p>',
-    cta: 'Continue to final voting',
+    task: 'Send your defence.', cta: 'Continue to final voting',
   },
   vote: {
     chapter: '05 / The verdict', title: 'One final vote per player', target: '#action .vote-answer',
-    html: '<p>The Narrator calls the accused <b>one at a time</b>. Choose <b>Yes, raise my hand</b> to vote Birch out, or <b>No</b>.</p><p>You get <b>one vote in total</b>, never for yourself. You can change it until the hands are revealed.</p>',
+    html: '<p>The Narrator calls the accused <b>one at a time</b>. Choose <b>Yes, raise my hand</b> to vote Birch out, or <b>No</b>.</p><p>In this trial, everyone has <b>one vote</b> to cast, however many players are accused. You can change it until the hands are revealed.</p>',
     task: 'Choose Yes or No for Birch.', cta: 'Resume · reveal hands',
   },
   hands: {
@@ -176,9 +154,6 @@ export const LESSONS: Record<TutorialStep, Lesson> = {
   },
 };
 
-/** The first card again, once the player has found their character. The dealt card has shrunk to the chip by then. */
-export const FOUND_HTML = '<p><b>That is you: Cedar.</b> The golden arrow, ring and <b>YOU</b> tag help you find yourself; other players do not see them.</p><p>Your role card now waits in the <b>top left</b>. Hover it any time to read it again or to find yourself.</p>';
-
 /** One line of speech for a card: paragraph and list ends become spaces, tags go, spaces collapse. */
 export function spokenText(html: string): string {
   return html
@@ -189,11 +164,10 @@ export function spokenText(html: string): string {
     .trim();
 }
 
-/** Every recorded line: one per step, plus the found-yourself variant of the first card. */
+/** Every recorded line: one per step. */
 export function voiceLines(): Record<string, string> {
   const lines: Record<string, string> = {};
   for (const [step, lesson] of Object.entries(LESSONS)) lines[step] = spokenText(lesson.html);
-  lines.environment_found = spokenText(FOUND_HTML);
   return lines;
 }
 

@@ -441,12 +441,15 @@ describe('react at the table: the panel (build/15 sections 2.4 and 4.2)', () => 
     expect(buttons(actionHtml(pub, priv, null)).some((b) => b.dataset.g === 'thumbs_up')).toBe(true);
   });
 
-  it('accusations and the final vote keep their Public reactions thumbs in the panel', () => {
+  it('accusations and the final vote show no thumbs, in table mode or in the panel', () => {
     for (const table of [aiTable('day_accuse'), aiTable('day_vote', { suspects: [0] })]) {
       const { pub, priv } = view(table, 3);
-      const html = actionHtml(pub, priv, null, false, AT);
-      expect(text(html)).toContain('Public reactions');
-      expect(buttons(html).filter((b) => b.dataset.g !== undefined)).toHaveLength(2);
+      for (const options of [AT, {}]) {
+        const html = actionHtml(pub, priv, null, false, options);
+        expect(text(html)).not.toContain('Public reactions');
+        expect(text(html)).not.toContain('Public gestures');
+        expect(buttons(html).filter((b) => b.dataset.g !== undefined)).toHaveLength(0);
+      }
     }
   });
 

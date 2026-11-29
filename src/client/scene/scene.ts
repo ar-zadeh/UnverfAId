@@ -11,9 +11,11 @@ import {
   Float32BufferAttribute,
   Group,
   LineBasicMaterial,
+  DoubleSide,
   LineSegments,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
   PCFShadowMap,
   PerspectiveCamera,
   ACESFilmicToneMapping,
@@ -53,6 +55,7 @@ import { CrtPipeline } from './crt.js';
 import type { AutomatonFetcher } from './fallenAutomatons.js';
 import { EyeView, FALL_PITCH, HEAD_CLEARANCE, SPEAKER_GAZE_Y, TABLE_GAZE } from './firstPerson.js';
 import { ROOM_HALF_DEPTH, ROOM_HALF_WIDTH, hatchHoleCorners, seatPlace, seatPlaces } from './layout.js';
+import { accusationArrows, type ArrowSizes, type PlanPoint } from './lighting.js';
 import { PhaseLighting, VOTE_TARGET_SPOT } from './phaseLighting.js';
 import { BunkerRoom } from './room.js';
 import { ELIMINATION_DURATION_MS } from './timeline.js';
@@ -61,6 +64,8 @@ import type { AccusationLine, BadgeStyle, BubbleKind, Rect, RingKind, SceneView,
 
 export const CLICK_SLOP_PX = 6;
 export const ACCUSATION_LINE_Y = 1.3;
+/** Accusation arrow sizes in metres: the tip stops at the accused's shoulders, and mutual arrows sit 0.28 m apart. */
+export const ACCUSATION_ARROW: ArrowSizes = Object.freeze({ stop: 0.45, start: 0.3, head: 0.6, wing: 0.28, apart: 0.14 });
 export const MAX_FRAME_SECONDS = 0.1;
 export const INTRO_DEFAULT_FOCUS_MS = 6_000;
 
@@ -147,6 +152,9 @@ export class GameScene implements SceneView {
   private readonly loader: AvatarLoader;
   private readonly accusationMaterial = new LineBasicMaterial({ color: 0xff2a1a, toneMapped: false, fog: false });
   private readonly accusationLines = new LineSegments(new BufferGeometry(), this.accusationMaterial);
+  /** The filled arrowheads at the accused's end of each accusation line. */
+  private readonly accusationHeadMaterial = new MeshBasicMaterial({ color: 0xff2a1a, toneMapped: false, fog: false, side: DoubleSide });
+  private readonly accusationHeads = new Mesh(new BufferGeometry(), this.accusationHeadMaterial);
   private readonly seatsGroup = new Group();
   private floor: Mesh | null = null;
   private figures: FigureKit | null = null;
@@ -255,7 +263,9 @@ export class GameScene implements SceneView {
     this.lighting = new PhaseLighting(this.scene);
     this.accusationLines.frustumCulled = false;
     this.accusationLines.name = 'accusation-lines';
-    this.scene.add(this.accusationLines, this.seatsGroup);
+    this.accusationHeads.frustumCulled = false;
+    this.accusationHeads.name = 'accusation-heads';
+    this.scene.add(this.accusationLines, this.accusationHeads, this.seatsGroup);
     this.room = new BunkerRoom(this.scene, this.lighting, {
       baseUrl: options.baseUrl ?? baseUrl(),
       renderer: deps.createRenderer === undefined ? (renderer as unknown as WebGLRenderer) : null,
@@ -676,18 +686,30 @@ export class GameScene implements SceneView {
     this.setLines(lines);
   }
 
+  /** Accusations as arrows from the accuser to the accused; a pair who accuse each other get two side by side. */
   private setLines(lines: readonly AccusationLine[]): void {
+    const placeOf = (seat: number): PlanPoint | undefined => {
+      const place = this.characters.get(seat)?.place;
+      return place === undefined ? undefined : { x: place.x, y: place.z };
+    };
+    const y = ACCUSATION_LINE_Y;
     const positions: number[] = [];
-    for (const line of lines) {
-      const from = this.characters.get(line.from)?.place;
-      const to = this.characters.get(line.to)?.place;
-      if (from === undefined || to === undefined) continue;
-      positions.push(from.x, ACCUSATION_LINE_Y, from.z, to.x, ACCUSATION_LINE_Y, to.z);
+    const heads: number[] = [];
+    for (const arrow of accusationArrows(lines, placeOf, ACCUSATION_ARROW)) {
+      const [tip, left, right] = arrow.head;
+      positions.push(arrow.from.x, y, arrow.from.y, arrow.to.x, y, arrow.to.y);
+      // The head's outline too, so it still reads where the filled triangle is seen edge on.
+      positions.push(left.x, y, left.y, tip.x, y, tip.y, right.x, y, right.y, tip.x, y, tip.y);
+      heads.push(tip.x, y, tip.y, left.x, y, left.y, right.x, y, right.y);
     }
     this.accusationLines.geometry.dispose();
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
     this.accusationLines.geometry = geometry;
+    this.accusationHeads.geometry.dispose();
+    const headGeometry = new BufferGeometry();
+    headGeometry.setAttribute('position', new Float32BufferAttribute(heads, 3));
+    this.accusationHeads.geometry = headGeometry;
   }
 
   setRoleTags(tags: ReadonlyMap<number, string>): void {
@@ -1211,6 +1233,8 @@ export class GameScene implements SceneView {
     }
     this.accusationLines.geometry.dispose();
     this.accusationMaterial.dispose();
+    this.accusationHeads.geometry.dispose();
+    this.accusationHeadMaterial.dispose();
     this.loader.dispose();
     this.labelRenderer.domElement.remove();
     this.caption.remove();

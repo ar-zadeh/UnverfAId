@@ -37,7 +37,7 @@
 //               every method answers with BRAIN_FALLBACKS (the same values the Game uses for a
 //               rejection, so a default Brain never has a visible effect).
 //   moderator   Moderator. Default: a scripted 01-contracts Moderator that allows every message.
-//   config      partial GameConfig merged over DEFAULT_CONFIG. Then `mode`, `humans`, and `ais`
+//   config      partial GameConfig merged over FIXTURE_CONFIG. Then `mode`, `humans`, and `ais`
 //               overwrite infiltratorSide, humanCount, and aiCount. The merged config is not
 //               sanitized: a value the Game rejects (for example aiCount 0) surfaces as the RangeError
 //               from the Game constructor, unchanged.
@@ -51,6 +51,7 @@
 // Scripted human players and playToEnd are provided below (task 12.2).
 
 import { createQuestionHistory } from '../../src/server/questions.js';
+import { FIXTURE_CONFIG } from './fixture-config.js';
 import { neutralPersonaSource } from '../../src/server/agents/mock-brain.js';
 import {
   BRAIN_FALLBACKS,
@@ -61,7 +62,6 @@ import { Game } from '../../src/server/game.js';
 import type { GameHost, GameOutcome, GameServices, PersonaSource, QuestionHistory, QuestionProvider } from '../../src/server/services.js';
 import type { RoutedClientMessage } from '../../src/server/validation.js';
 import {
-  DEFAULT_CONFIG,
   type GameConfig,
   type InfiltratorSide,
   type Phase,
@@ -161,7 +161,7 @@ function turnKey(turn: { speakerSeat: number; endsAt: number } | null): string |
 /** Builds the config a Game receives from the driver options. */
 function buildConfig(options: CreateGameOptions): GameConfig {
   return {
-    ...DEFAULT_CONFIG,
+    ...FIXTURE_CONFIG,
     ...options.config,
     infiltratorSide: options.mode,
     humanCount: options.humans,

@@ -590,7 +590,7 @@ export function roleCardHtml(pub: PublicState, priv: PrivateState, practice = fa
   const parts: string[] = [];
   parts.push(
     '<div class="rs-head">' +
-      '<button type="button" class="collapse small" title="Shrink to your role name" aria-label="Shrink the role card" aria-expanded="true">▾</button>' +
+      '<button type="button" class="collapse small" title="Shrink to your role name" aria-label="Shrink the role card" aria-expanded="true"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
       `<span class="you-chip">YOU</span><span class="you-name">${escapeHtml(me?.codename ?? '')}</span>` +
       `<span class="rs-kind ${team}">${escapeHtml(kindText(role, priv.isMastermind))}${alive ? '' : ' · out'}</span>` +
       '</div>',
@@ -1006,11 +1006,8 @@ export function actionHtml(
   }
   const extra: string[] = [];
   if (pub.phase === 'day_status_vote' && !alive) extra.push(statusVoteHtml(pub, priv, false));
-  if (alive && (pub.phase === 'day_accuse' || pub.phase === 'day_vote')) {
-    const label = pub.phase === 'day_accuse' ? 'Public reactions (your accusations stay secret)' : 'Public reactions';
-    extra.push(`<div class="public-reactions"><p class="hint">${label}</p>${THUMBS}</div>`);
-  }
-  if (alive && ['day_discussion', 'day_trial', 'day_accuse', 'day_vote'].includes(pub.phase)) {
+  // The accusation and vote screens have no thumbs: reactions belong to the messages of discussion and trial.
+  if (alive && ['day_discussion', 'day_trial'].includes(pub.phase)) {
     extra.push('<p class="hint">Public gestures appear together after a short interval.</p>');
   }
   extra.push(evidenceHtml(pub));
@@ -1020,6 +1017,18 @@ export function actionHtml(
 // ---------------------------------------------------------------------------
 // Game over (7.11)
 // ---------------------------------------------------------------------------
+
+/**
+ * The end of a replay whose game stopped before either side won (the host ended it, or the table emptied): the
+ * same card as game over, so a replay always ends on one, with Watch again and Main menu (playtest 2026-11-18).
+ */
+export function replayEndHtml(): string {
+  return (
+    '<div class="card wide gameover-card" role="dialog" aria-modal="true" aria-labelledby="gameover-title"><h2 id="gameover-title">End of the replay.</h2>' +
+    '<p class="muted">This game stopped before either side won, so there is no winner and no role reveal.</p>' +
+    '<div class="row"><button type="button" id="watch-again" class="primary">Watch again</button><button type="button" id="gameover-main-menu">Main menu</button></div></div>'
+  );
+}
 
 /** `replay` offers Watch again instead of Play again or the host message (build/16 section 7). */
 export function gameOverHtml(pub: PublicState, winner: Team, players: readonly FinalReveal[], isHost: boolean, replay = false): string {

@@ -10,6 +10,7 @@
  * from build/04 sections 4 and 5. Nothing here imports the projection module.
  */
 import fc from 'fast-check';
+import { FIXTURE_CONFIG } from './fixture-config.js';
 import {
   CODENAMES,
   CONFIG_LIMITS,
@@ -290,15 +291,15 @@ export function buildTable(options: BuildTableOptions): TableSnapshot {
   const { mode, humans, ais, phase, seed } = options;
   const startWithDay = options.startWithDay ?? DEFAULT_CONFIG.startWithDay;
   const config: GameConfig = {
-    ...DEFAULT_CONFIG,
+    ...FIXTURE_CONFIG,
     infiltratorSide: mode,
     humanCount: humans,
     aiCount: ais,
     startWithDay,
     enableGuardian: options.enableGuardian ?? DEFAULT_CONFIG.enableGuardian,
-    enableExaminer: options.enableExaminer ?? DEFAULT_CONFIG.enableExaminer,
+    enableExaminer: options.enableExaminer ?? FIXTURE_CONFIG.enableExaminer,
     icebreaker: options.icebreaker ?? DEFAULT_CONFIG.icebreaker,
-    challenges: options.challenges ?? DEFAULT_CONFIG.challenges,
+    challenges: options.challenges ?? FIXTURE_CONFIG.challenges,
     statusReports: options.statusReports ?? DEFAULT_CONFIG.statusReports,
     aiModels: [],
   };
@@ -615,7 +616,7 @@ export function buildLobby(options: BuildLobbyOptions): LobbySnapshot {
   });
   return {
     roomCode,
-    config: options.config ? structuredClone(options.config) : { ...DEFAULT_CONFIG, aiModels: [] },
+    config: options.config ? structuredClone(options.config) : { ...FIXTURE_CONFIG, aiModels: [] },
     llmMode: options.llmMode ?? 'mock',
     models: (options.models ?? []).map((m) => ({ ...m })),
     phase: options.phase ?? 'lobby',

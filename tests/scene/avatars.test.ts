@@ -4,6 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { AVATARS, assignAvatars, avatarUrl, dealSeed, getCharacterModelOrder } from '../../src/client/scene/avatars.js';
+import { assignSeats } from '../../src/server/logic.js';
+import { DEFAULT_CONFIG, codenameGender } from '../../src/shared/protocol.js';
 import { mulberry32 } from '../../src/shared/random.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -53,6 +55,31 @@ describe('avatar assignment', () => {
     // A different deal reshuffles the cast (contrast), so the check above would notice a dependency.
     const other = assignAvatars(table(9, 8));
     expect([...other.values()].map((a) => a.id)).not.toEqual([...plain.values()].map((a) => a.id));
+  });
+
+  it('gives a name from the gendered lists an avatar of that gender, at every table size (playtest 2026-11-18)', () => {
+    for (let count = 4; count <= 16; count += 1) {
+      const seats = assignSeats(
+        Array.from({ length: count - 1 }, (_, i) => `h${i}`),
+        { ...DEFAULT_CONFIG, infiltratorSide: 'ai', humanCount: count - 1, aiCount: 1, aiModels: [] },
+        mulberry32(300 + count),
+      );
+      const avatars = assignAvatars(seats);
+      expect(new Set([...avatars.values()].map((a) => a.id)).size).toBe(count);
+      for (const seat of seats) expect(avatars.get(seat.seat)?.voice).toBe(codenameGender(seat.codename));
+    }
+  });
+
+  it('a name outside the lists still gets a distinct avatar, beside matched names', () => {
+    const players = [
+      { seat: 0, codename: 'Adam' },
+      { seat: 1, codename: 'Alice' },
+      { seat: 2, codename: 'Birch' },
+    ];
+    const avatars = assignAvatars(players);
+    expect(avatars.get(0)?.voice).toBe('male');
+    expect(avatars.get(1)?.voice).toBe('female');
+    expect(new Set([...avatars.values()].map((a) => a.id)).size).toBe(3);
   });
 
   it('shuffles with a documented seed over the sorted seat list', () => {

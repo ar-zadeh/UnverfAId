@@ -4,6 +4,7 @@ import {
   CODENAMES,
   DEFAULT_CONFIG,
   MARKER_COLORS,
+  codenameGender,
   SKIN_TONES,
   validateTable,
   type GameConfig,
@@ -394,6 +395,24 @@ describe('ENG-SET-05: codenames, colours and skin tones', () => {
     for (const name of names) {
       expect(CODENAMES).toContain(name);
     }
+  });
+
+  it('ENG-SET-05: names follow gender, eight of each at most, and vary from game to game (playtest 2026-11-18)', () => {
+    const full = table({ infiltratorSide: 'ai', humanCount: 15, aiCount: 1 });
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 40; seed += 1) {
+      const seats = assignSeats(ids(15), full, mulberry32(seed));
+      const names = seats.map((seat) => seat.codename);
+      expect(new Set(names).size).toBe(16);
+      const genders = names.map((name) => codenameGender(name));
+      expect(genders.filter((g) => g === 'male')).toHaveLength(8);
+      expect(genders.filter((g) => g === 'female')).toHaveLength(8);
+      for (const name of names) seen.add(name);
+    }
+    // Forty full tables draw from all 64 names, so no single name keeps coming back.
+    expect(seen.size).toBe(64);
+    const small = assignSeats(ids(4), table({ infiltratorSide: 'ai', humanCount: 4, aiCount: 2 }), mulberry32(3));
+    for (const seat of small) expect(codenameGender(seat.codename)).not.toBeNull();
   });
 
   it('ENG-SET-05: colours are unique and come from MARKER_COLORS (contrast: a second seed gives other colours)', () => {

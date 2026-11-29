@@ -5,9 +5,9 @@
 // engine-oracles.ts. A suite's own scenario builders stay in that suite's file.
 
 import type { BrainFactory } from '../../src/server/agents/contract.js';
+import { FIXTURE_CONFIG } from './fixture-config.js';
 import type { Game } from '../../src/server/game.js';
 import {
-  DEFAULT_CONFIG,
   type GameConfig,
   type NarrationKind,
   type PrivateState,
@@ -290,10 +290,10 @@ export function speakerOf(game: Game): number {
   return turn.speakerSeat;
 }
 
-/** A valid table config: an AI-infiltrator game with the given overrides applied over DEFAULT_CONFIG. */
+/** A valid table config: an AI-infiltrator game with the given overrides applied over FIXTURE_CONFIG. */
 export function validConfig(overrides: Partial<GameConfig> = {}): GameConfig {
   return {
-    ...DEFAULT_CONFIG,
+    ...FIXTURE_CONFIG,
     infiltratorSide: 'ai',
     humanCount: 4,
     aiCount: 2,

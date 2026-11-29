@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { PHASES, type InfiltratorSide } from '../../src/shared/protocol.js';
 import { FOG_MAX_COVER, GroundFog, installGroundFog, mistClearing, mistCover } from '../../src/client/scene/fog.js';
 import { LEVELS, TONES, lightingFor, tubeFlicker } from '../../src/client/scene/lightPresets.js';
-import { accusationLines, litSeat } from '../../src/client/scene/lighting.js';
+import { accusationArrows, accusationLines, litSeat } from '../../src/client/scene/lighting.js';
 import { PhaseLighting, VOTE_TARGET_SPOT } from '../../src/client/scene/phaseLighting.js';
 
 function rig(): { lighting: PhaseLighting; tube: MeshStandardMaterial; glass: MeshStandardMaterial; scene: Scene } {
@@ -225,5 +225,45 @@ describe('shared presentation helpers', () => {
     expect(accusationLines('day_accuse', false, result)).toEqual([]);
     expect(accusationLines('day_trial', true, result)).toEqual([]);
     expect(accusationLines('day_accuse', true, null)).toEqual([]);
+  });
+
+  describe('accusation arrows (playtest 2026-11-18)', () => {
+    const sizes = { stop: 1, start: 0.5, head: 1, wing: 0.5, apart: 0.25 };
+    const places = new Map([
+      [0, { x: 0, y: 0 }],
+      [1, { x: 10, y: 0 }],
+      [2, { x: 0, y: 10 }],
+    ]);
+    const placeOf = (seat: number) => places.get(seat);
+
+    it('points from the accuser to the accused: the head is at the accused end, its tip short of their centre', () => {
+      const [arrow] = accusationArrows([{ from: 0, to: 1 }], placeOf, sizes);
+      expect(arrow?.from).toEqual({ x: 0.5, y: 0 });
+      expect(arrow?.to).toEqual({ x: 8, y: 0 });
+      expect(arrow?.head[0]).toEqual({ x: 9, y: 0 });
+      // The back corners sit behind the tip, on either side of the shaft.
+      expect(arrow?.head.slice(1).map((p) => p.x)).toEqual([8, 8]);
+      expect(arrow?.head.slice(1).map((p) => Math.abs(p.y))).toEqual([0.5, 0.5]);
+      // Reversed, the head moves to the other end.
+      const [back] = accusationArrows([{ from: 1, to: 0 }], placeOf, sizes);
+      expect(back?.head[0]).toEqual({ x: 1, y: 0 });
+    });
+
+    it('two players who accuse each other get two separate parallel arrows, one each way', () => {
+      const arrows = accusationArrows([{ from: 0, to: 1 }, { from: 1, to: 0 }, { from: 2, to: 0 }], placeOf, sizes);
+      const [ab, ba, single] = arrows;
+      expect(ab?.from.y).toBeCloseTo(0.25);
+      expect(ba?.from.y).toBeCloseTo(-0.25);
+      expect(ab?.head[0].x).toBeCloseTo(9);
+      expect(ba?.head[0].x).toBeCloseTo(1);
+      // A one-way accusation stays on the centre line.
+      expect(single?.from.x).toBeCloseTo(0);
+      expect(single?.head[0]).toEqual({ x: 0, y: 1 });
+    });
+
+    it('skips seats without a place and pairs too close to draw', () => {
+      expect(accusationArrows([{ from: 0, to: 7 }], placeOf, sizes)).toEqual([]);
+      expect(accusationArrows([{ from: 0, to: 1 }], (seat) => (seat === 0 ? { x: 0, y: 0 } : { x: 2, y: 0 }), sizes)).toEqual([]);
+    });
   });
 });

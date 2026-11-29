@@ -158,6 +158,9 @@ h2 { font-weight: 600; letter-spacing: -0.6px; }
 /* The role sheet (build/15 section 5): who you are, what you are after, what you can do, and what applies now. */
 #role-card .rs-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
 #role-card .rs-head .collapse { order: 3; margin-left: auto; float: none; }
+/* A large, easy target for the arrow that shrinks the card (playtest 2026-11-18). */
+#role-card .rs-head .collapse { display: inline-grid; place-items: center; width: 38px; height: 38px; padding: 0; align-self: center; }
+#role-card .rs-head .collapse svg { width: 22px; height: 22px; }
 #role-card .rs-kind { flex-basis: 100%; order: 4; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
 #role-card .rs-kind.hunter { color: #8be0a4; }
 #role-card .rs-kind.infiltrator { color: #ff8a8f; }
@@ -287,6 +290,7 @@ h2 { font-weight: 600; letter-spacing: -0.6px; }
   #role-card .you-name { font-size: 1.05em; overflow-wrap: anywhere; }
   #role-card .you-chip { font-size: 0.6em; }
   #role-card .collapse { padding: 2px 6px; }
+  #role-card .rs-head .collapse { width: 34px; height: 34px; padding: 0; }
   #compose { bottom: 8px; width: calc(100% - 16px); padding: 10px; }
   #compose textarea { font-size: 0.8rem; padding: 8px; }
   .compose-row { gap: 8px; font-size: 0.7rem; }

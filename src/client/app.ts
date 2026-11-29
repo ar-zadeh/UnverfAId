@@ -132,6 +132,8 @@ class GameClock extends ServerClock {
 interface Replay {
   engine: ReplayEngine;
   controls: ReplayControls | null;
+  /** The end card has been shown for the current end; a seek back clears it. */
+  endShown: boolean;
 }
 
 export class App {
@@ -206,6 +208,7 @@ export class App {
       liveTable: () => this.pub !== null && this.pub.phase !== 'lobby' && this.pub.phase !== 'game_over',
       rectOf: (seat) => this.scene?.screenRectOf(seat) ?? null,
       deal: () => this.hud?.dealPracticeCard(),
+      onRewind: () => this.rewindPractice(),
       // Only practice started from the main menu ends with a way into a real game.
       launch: {
         available: () => this.practiceFrom === 'landing',
@@ -588,6 +591,10 @@ export class App {
     if (replay !== null) {
       replay.engine.tick(this.deps.timers.now());
       replay.controls?.render();
+      if (replay.engine.ended !== replay.endShown) {
+        replay.endShown = replay.engine.ended;
+        if (replay.engine.ended) this.showReplayEnd();
+      }
     }
     this.hud?.tick();
     this.coach.tick();
@@ -754,6 +761,19 @@ export class App {
     this.hud?.setPracticeMode(true);
   }
 
+  /**
+   * Guided practice went back a step (playtest 2026-11-18). The table is redrawn from the earlier snapshot, so a
+   * player out after a later vote stands again and old bubbles, rings and lines go.
+   */
+  private rewindPractice(): void {
+    this.audio.stopFallSounds();
+    this.effectsState = null;
+    this.lastRevealAt = null;
+    this.disclosureKey = '';
+    this.handsKey = '';
+    this.scene?.clear();
+    this.hud?.rewindPractice();
+  }
   /** Practice closed: put back the lobby or the live table, or the screen the player came from. */
   private endPractice(): void {
     const saved = this.savedState;
@@ -1063,7 +1083,7 @@ export class App {
       reset: () => this.resetGameView(),
       dispatch: (msg, catchingUp) => this.replayMessage(msg, catchingUp),
     });
-    const replay: Replay = { engine, controls: null };
+    const replay: Replay = { engine, controls: null, endShown: false };
     this.replay = replay;
     byId(this.doc, 'game').classList.add('replay-mode');
     this.show('game');
@@ -1097,6 +1117,16 @@ export class App {
     } else {
       this.route(message);
     }
+  }
+
+  /**
+   * The replay reached its last moment (playtest 2026-11-18). A finished game shows its game-over card with the
+   * winning side; a game that stopped early gets the replay's own end card. Either way the viewer sees it is over.
+   */
+  private showReplayEnd(): void {
+    const pub = this.pub;
+    if (pub !== null && pub.phase === 'game_over' && pub.winner !== null) this.renderFinalResults();
+    else this.hud?.showReplayEnd();
   }
 
   private endReplay(): void {

@@ -902,6 +902,21 @@ button.round {
   color: var(--accent);
   border-color: rgba(255, 209, 102, 0.5);
 }
+/* The settings gear: a drawn gear, large and centred in its button (playtest 2026-11-18). */
+#game-settings {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  line-height: 0;
+}
+#game-settings svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
 .landing-foot {
   display: flex;
   gap: 10px;

@@ -27,6 +27,7 @@ button.danger { background: #5a1f22; border-color: #ff8d8d; }
 .table2d[data-phase='blackout'] { filter: brightness(0.45); }
 .table2d-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .accusation-line { stroke: #ff4d4d; stroke-width: 0.4; }
+.accusation-head { fill: #ff4d4d; }
 .table2d-seats { list-style: none; margin: 0; padding: 0; }
 .seat-figure { position: relative; width: 56px; height: 72px; padding: 0; background: none; border: 3px solid transparent; border-radius: 50%; display: grid; justify-items: center; align-content: end; gap: 3px; cursor: default; }
 .table2d.selecting .seat.selectable .seat-figure { cursor: pointer; }

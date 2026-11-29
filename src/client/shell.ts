@@ -236,7 +236,7 @@ const LOBBY_HTML =
   `<option value="humans">${MODE_NAMES.humans}: you pretend to be AI, they hunt you</option></select></label>` +
   `<label><span>Human players (including you)</span><select name="humanCount">${humanCountOptions()}</select></label>` +
   numberField('aiCount', 'AI players (in disguise)', 'ai-label') +
-  '<label title="Puts every AI on one model. Open Mix models to pick one per AI."><span>AI model</span><select id="ai-model-all"></select></label>' +
+  '<label title="Puts every AI on one model, or choose Mixed to pick one per AI."><span>AI model</span><select id="ai-model-all"></select></label>' +
   '<details id="ai-model-mix" class="ai-model-mix"><summary>Mix models <span id="ai-model-mix-note" class="muted"></span></summary>' +
   '<p class="muted">Pick the model behind each AI. The picks are shuffled across the AI seats when the game starts, so the order here gives nothing away.</p>' +
   '<div id="ai-model-list" class="ai-model-list"></div></details>' +
@@ -277,7 +277,8 @@ const HUD_HTML =
   '<label class="toggle"><input type="checkbox" id="autocam" checked aria-label="Auto camera"><span>Auto camera</span></label>' +
   '<label class="toggle" title="See the table through your character\'s eyes (V)"><input type="checkbox" id="first-person" aria-label="First person"><span>First person</span></label>' +
   '<button type="button" id="copy-game-code" class="small table-code-button" title="Copy the table code to share"><span>Table code</span><strong id="room" class="code"></strong></button>' +
-  '<button type="button" id="game-settings" class="small round" title="Game settings" aria-label="Game settings">⚙</button>' +
+  '<button type="button" id="game-settings" class="small round" title="Game settings" aria-label="Game settings">' +
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M10.3 2h3.4l.5 2.7a7.7 7.7 0 0 1 1.9 1.1l2.6-.9 1.7 2.9-2.1 1.8a7.8 7.8 0 0 1 0 2.2l2.1 1.8-1.7 2.9-2.6-.9a7.7 7.7 0 0 1-1.9 1.1l-.5 2.7h-3.4l-.5-2.7a7.7 7.7 0 0 1-1.9-1.1l-2.6.9-1.7-2.9 2.1-1.8a7.8 7.8 0 0 1 0-2.2L3.6 7.8l1.7-2.9 2.6.9a7.7 7.7 0 0 1 1.9-1.1ZM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8Z"/></svg></button>' +
   '<button type="button" id="main-menu-game" class="small" title="Return to main menu" aria-label="Return to main menu">Main menu</button>' +
   '<button type="button" id="help" class="small round" title="How to play" aria-label="How to play">?</button></div>' +
   '<div id="turn-banner" hidden><span id="turn-swatch" class="swatch"></span><span id="turn-text" role="status" aria-live="polite"></span>' +

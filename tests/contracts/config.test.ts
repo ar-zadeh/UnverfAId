@@ -20,11 +20,11 @@ const EXPECTED_DEFAULTS: Readonly<GameConfig> = {
   blackoutRounds: 2,
   maxMessageChars: 240,
   enableGuardian: true,
-  enableExaminer: true,
+  enableExaminer: false,
   startWithDay: true,
   statusReports: false,
   icebreaker: true,
-  challenges: true,
+  challenges: false,
   challengeSeconds: 30,
   aiModels: [],
 };
@@ -129,18 +129,18 @@ describe('CON-CFG-01: DEFAULT_CONFIG', () => {
     expect(DEFAULT_CONFIG.infiltratorSide).not.toBe('humans');
   });
 
-  it('CON-CFG-01: the five on-by-default booleans are true', () => {
+  it('CON-CFG-01: the three on-by-default booleans are true', () => {
     expect(DEFAULT_CONFIG.enableGuardian).toBe(true);
-    expect(DEFAULT_CONFIG.enableExaminer).toBe(true);
     expect(DEFAULT_CONFIG.startWithDay).toBe(true);
     expect(DEFAULT_CONFIG.icebreaker).toBe(true);
-    expect(DEFAULT_CONFIG.challenges).toBe(true);
   });
 
-  it('CON-CFG-01: statusReports is the one boolean that defaults to off (contrast)', () => {
+  it('CON-CFG-01: the Examiner, challenges and status reports default to off (playtest 2026-11-18)', () => {
+    expect(DEFAULT_CONFIG.enableExaminer).toBe(false);
+    expect(DEFAULT_CONFIG.challenges).toBe(false);
     expect(DEFAULT_CONFIG.statusReports).toBe(false);
     const booleans = Object.entries(DEFAULT_CONFIG).filter(([, value]) => typeof value === 'boolean');
-    expect(booleans.filter(([, value]) => value === false).map(([key]) => key)).toEqual(['statusReports']);
+    expect(booleans.filter(([, value]) => value === false).map(([key]) => key).sort()).toEqual(['challenges', 'enableExaminer', 'statusReports']);
   });
 
   it('CON-CFG-01: aiModels defaults to an empty array (mock mode)', () => {

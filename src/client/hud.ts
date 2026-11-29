@@ -22,6 +22,7 @@ import {
   challengeAtTable,
   colourOf,
   gameOverHtml,
+  replayEndHtml,
   identityHtml,
   isIcebreaker,
   isSeated,
@@ -305,6 +306,17 @@ export class Hud {
     }
   }
 
+  /**
+   * Guided practice went back a step: the next snapshot redraws the panel, the banner and the ice breaker from
+   * scratch. The draft box keeps its text, so a step that asks for Send again can be sent at once.
+   */
+  rewindPractice(): void {
+    if (!this.practice) return;
+    this.resetIcebreaker();
+    this.lastPhase = null;
+    this.lastActionHtml = '';
+    byId(this.doc, 'narration').hidden = true;
+  }
   get replayMode(): boolean {
     return this.replay;
   }
@@ -849,6 +861,18 @@ export class Hud {
     if (opening || focusId !== null) {
       (focusId ? this.doc.getElementById(focusId) : overlay.querySelector('button'))?.focus();
     }
+  }
+
+  /** The replay reached its end without a winner: the end card, with Watch again. */
+  showReplayEnd(): void {
+    const overlay = byId(this.doc, 'gameover');
+    const opening = overlay.hidden;
+    if (opening) this.rememberModalFocus();
+    const html = replayEndHtml();
+    if (overlay.innerHTML !== html) overlay.innerHTML = html;
+    overlay.hidden = false;
+    this.syncModal();
+    if (opening) overlay.querySelector<HTMLElement>('#watch-again')?.focus();
   }
 
   hideGameOver(): void {

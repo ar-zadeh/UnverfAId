@@ -3,11 +3,15 @@
 // accusation lines. It needs no WebGL or media, so the game stays playable when they fail. The
 // figures are mouse targets only (tabindex -1): the action panel is the keyboard path to every pick.
 
-import type { InfiltratorSide, Phase, PublicPlayer } from '../../shared/protocol.js';
+import { codenameGender, type InfiltratorSide, type Phase, type PublicPlayer } from '../../shared/protocol.js';
 import { escapeHtml } from '../dom.js';
 import type { Elimination } from '../eliminations.js';
 import type { Timers } from '../platform.js';
+import { accusationArrows, type ArrowSizes, type PlanPoint } from './lighting.js';
 import type { AccusationLine, BadgeStyle, BubbleKind, Rect, RingKind, SceneView, TableChallenge } from './types.js';
+
+/** Accusation arrow sizes in the 0 to 100 seat box: the tip stops at the seat's edge. */
+const FLAT_ARROW: ArrowSizes = Object.freeze({ stop: 6, start: 4, head: 3.2, wing: 1.6, apart: 1 });
 
 interface Reaction {
   seat: number;
@@ -277,20 +281,30 @@ export class TableView implements SceneView {
     }
   }
 
+  /** Accusations as arrows from the accuser to the accused, in the 0 to 100 box of the seat positions. */
   setAccusationLines(lines: readonly AccusationLine[]): void {
     const doc = this.host.ownerDocument;
+    const ns = 'http://www.w3.org/2000/svg';
     this.lines.replaceChildren();
-    for (const line of lines) {
-      const from = this.seats.get(line.from);
-      const to = this.seats.get(line.to);
-      if (from === undefined || to === undefined) continue;
-      const element = doc.createElementNS('http://www.w3.org/2000/svg', 'line');
-      element.setAttribute('x1', from.style.getPropertyValue('--x').replace('%', ''));
-      element.setAttribute('y1', from.style.getPropertyValue('--y').replace('%', ''));
-      element.setAttribute('x2', to.style.getPropertyValue('--x').replace('%', ''));
-      element.setAttribute('y2', to.style.getPropertyValue('--y').replace('%', ''));
+    const placeOf = (seat: number): PlanPoint | undefined => {
+      const li = this.seats.get(seat);
+      if (li === undefined) return undefined;
+      const x = Number.parseFloat(li.style.getPropertyValue('--x'));
+      const y = Number.parseFloat(li.style.getPropertyValue('--y'));
+      return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : undefined;
+    };
+    const round = (n: number): string => String(Math.round(n * 100) / 100);
+    for (const arrow of accusationArrows(lines, placeOf, FLAT_ARROW)) {
+      const element = doc.createElementNS(ns, 'line');
+      element.setAttribute('x1', round(arrow.from.x));
+      element.setAttribute('y1', round(arrow.from.y));
+      element.setAttribute('x2', round(arrow.to.x));
+      element.setAttribute('y2', round(arrow.to.y));
       element.setAttribute('class', 'accusation-line');
-      this.lines.append(element);
+      const head = doc.createElementNS(ns, 'polygon');
+      head.setAttribute('points', arrow.head.map((p) => `${round(p.x)},${round(p.y)}`).join(' '));
+      head.setAttribute('class', 'accusation-head');
+      this.lines.append(element, head);
     }
   }
 
@@ -323,8 +337,10 @@ export class TableView implements SceneView {
     // No reels in the flat view.
   }
 
+  /** The codename's gender when it has one, else alternating by seat. */
   voiceForSeat(seat: number): 'male' | 'female' {
-    return seat % 2 === 0 ? 'male' : 'female';
+    const codename = this.players.find((p) => p.seat === seat)?.codename;
+    return (codename === undefined ? null : codenameGender(codename)) ?? (seat % 2 === 0 ? 'male' : 'female');
   }
 
   screenRectOf(seat: number): Rect | null {

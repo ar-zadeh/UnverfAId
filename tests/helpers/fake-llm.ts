@@ -2,12 +2,13 @@
 // fake `fetch` answers from a script and never opens a socket. Lives under tests/helpers and is
 // never imported from src/.
 
+import { FIXTURE_CONFIG } from './fixture-config.js';
 import {
   neutralPersonas,
 } from '../../src/server/agents/mock-brain.js';
 import type { BrainIdentity, TableInfo } from '../../src/server/agents/contract.js';
 import type { FetchLike } from '../../src/server/chat-client.js';
-import { DEFAULT_CONFIG, type GameConfig, type Role } from '../../src/shared/protocol.js';
+import { type GameConfig, type Role } from '../../src/shared/protocol.js';
 
 export interface RecordedRequest {
   url: string;
@@ -103,7 +104,7 @@ export function tableInfo(overrides: Partial<TableInfo> = {}): TableInfo {
 }
 
 export function gameConfig(overrides: Partial<GameConfig> = {}): GameConfig {
-  return { ...structuredClone(DEFAULT_CONFIG), ...overrides } as GameConfig;
+  return { ...structuredClone(FIXTURE_CONFIG), ...overrides } as GameConfig;
 }
 
 /** A Brain base context. */

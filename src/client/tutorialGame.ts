@@ -26,19 +26,14 @@ export const BASIC_LESSONS = Object.freeze([
   'environment',
   'icebreaker',
   'speaker',
-  'bot_message',
-  'thumbs_up',
-  'thumbs_down',
+  'reactions',
   'compose',
-  'compose_options',
   'message_result',
   'accuse',
   'accusation_result',
   'defence_intro',
-  'bot_defence',
   'defence_read',
   'defence',
-  'defence_result',
   'vote',
   'hands',
   'vote_self',
@@ -80,7 +75,15 @@ const ASH_ANSWER = 'pouring my cereal and then finding the empty milk carton som
 const BIRCH_ANSWER = 'oh the usual things really. bad weather and traffic. mornings are hard for everyone.';
 const BIRCH_DEFENCE = 'my mornings really are that boring. cedar accused me without asking a single question.';
 
-const RUN_STEPS: ReadonlySet<TutorialStep> = new Set(['bot_message', 'bot_defence', 'guardian_run', 'infiltrator_run']);
+const RUN_STEPS: ReadonlySet<TutorialStep> = new Set(['guardian_run', 'infiltrator_run']);
+/**
+ * The bot turns that play under the card that announced them: Continue starts the turn and the card stays up while it
+ * runs; when it ends, the message is revealed and the next card opens.
+ */
+const BOT_TURNS: Partial<Record<TutorialStep, { seat: number; text: string; then: TutorialStep }>> = {
+  speaker: { seat: 0, text: ASH_ANSWER, then: 'reactions' },
+  defence_intro: { seat: 1, text: BIRCH_DEFENCE, then: 'defence_read' },
+};
 const DAY_PHASES: ReadonlySet<Phase> = new Set(['day_discussion', 'day_trial', 'day_accuse', 'day_vote']);
 
 function practiceConfig(): GameConfig {
@@ -100,6 +103,21 @@ function practiceConfig(): GameConfig {
   };
 }
 
+/** A step as it was when it opened: what Back restores (playtest 2026-11-18). */
+interface StepEntry {
+  step: TutorialStep;
+  now: number;
+  running: boolean;
+  pub: PublicState;
+  priv: PrivateState;
+  foundSelf: boolean;
+  answeredVote: boolean;
+  deadline: number;
+}
+
+/** Back goes this many steps at most; a full run of the tutorial is well under it. */
+const HISTORY_LIMIT = 100;
+
 export class TutorialGame {
   step: TutorialStep = 'briefing';
   now: number;
@@ -112,10 +130,62 @@ export class TutorialGame {
   private reacted = false;
   private answeredVote = false;
   private deadline = 0;
+  private readonly history: StepEntry[] = [];
 
   constructor(now: number = Date.now()) {
     this.now = now;
     this.resetTable();
+    this.remember();
+  }
+
+  /** True when there is an earlier step to go back to. */
+  get canGoBack(): boolean {
+    return this.history.length > 1 || this.inBotTurn;
+  }
+
+  /** True while a bot turn plays under the card that started it. */
+  private get inBotTurn(): boolean {
+    return this.running && BOT_TURNS[this.step] !== undefined;
+  }
+
+  /**
+   * Back to the previous step, exactly as it was when it opened: its table, its clock, and its task still to do, so an
+   * interactive step asks for its action again (step 8 asks for Send). Finished blackout lessons stay finished.
+   */
+  back(): boolean {
+    // During a bot turn, Back stops the turn and shows its card again as it opened: that card is still the last entry.
+    if (!this.inBotTurn) {
+      if (this.history.length < 2) return false;
+      this.history.pop();
+    }
+    const entry = structuredClone(this.history.at(-1) as StepEntry);
+    this.step = entry.step;
+    this.now = entry.now;
+    this.running = entry.running;
+    this.paused = false;
+    this.pub = entry.pub;
+    this.priv = entry.priv;
+    this.foundSelf = entry.foundSelf;
+    this.answeredVote = entry.answeredVote;
+    this.deadline = entry.deadline;
+    this.reacted = false;
+    return true;
+  }
+
+  private remember(): void {
+    this.history.push(
+      structuredClone({
+        step: this.step,
+        now: this.now,
+        running: this.running,
+        pub: this.pub,
+        priv: this.priv,
+        foundSelf: this.foundSelf,
+        answeredVote: this.answeredVote,
+        deadline: this.deadline,
+      }),
+    );
+    if (this.history.length > HISTORY_LIMIT) this.history.shift();
   }
 
   /** True once the player pressed Find me on the first lesson. */
@@ -129,11 +199,9 @@ export class TutorialGame {
     switch (this.step) {
       case 'environment':
         return this.foundSelf;
-      case 'thumbs_up':
-      case 'thumbs_down':
+      case 'reactions':
         return this.reacted;
       case 'compose':
-      case 'compose_options':
       case 'defence':
         return this.priv.sentText !== null;
       case 'accuse':
@@ -171,7 +239,9 @@ export class TutorialGame {
     const priv = this.priv;
     switch (message.t) {
       case 'say': {
-        if (step !== 'compose' && step !== 'compose_options' && step !== 'defence') return false;
+        if (step !== 'compose' && step !== 'defence') return false;
+        // The first answer is the Send lesson: an auto-send draft does not count, so Send stays live until pressed.
+        if (step === 'compose' && message.auto === true) return false;
         if (typeof message.text !== 'string') return false;
         const text = cleanMessage(message.text, this.pub.config.maxMessageChars);
         if (text === '') return false;
@@ -181,7 +251,7 @@ export class TutorialGame {
       }
       case 'gesture':
         if (!DAY_PHASES.has(this.pub.phase)) return false;
-        if (message.kind === step) this.reacted = true;
+        if (step === 'reactions') this.reacted = true;
         return true;
       case 'accuse': {
         if (step !== 'accuse' || !this.isTarget(message.targetSeat) || message.targetSeat === TUTORIAL_YOU) return false;
@@ -217,7 +287,8 @@ export class TutorialGame {
     // A running step ends at once: the message is revealed, or the lights come on, and the next card opens.
     if (this.running) return this.tick(this.deadline - this.now);
     const step = this.step;
-    if (step === 'guardian') this.enter('guardian_run');
+    if (BOT_TURNS[step] !== undefined) this.startBotTurn();
+    else if (step === 'guardian') this.enter('guardian_run');
     else if (step === 'infiltrator') this.enter('infiltrator_run');
     else if (step === 'guardian_result' || step === 'infiltrator_result') {
       this.completed.add(step === 'guardian_result' ? 'guardian' : 'infiltrator');
@@ -241,9 +312,8 @@ export class TutorialGame {
         case 'environment':
           this.findSelf();
           break;
-        case 'thumbs_up':
-        case 'thumbs_down':
-          this.act({ t: 'gesture', kind: this.step });
+        case 'reactions':
+          this.act({ t: 'gesture', kind: 'thumbs_up' });
           break;
         case 'compose':
           this.act({ t: 'say', text: 'my alarm. i snooze it five times and then panic' });
@@ -303,15 +373,13 @@ export class TutorialGame {
     this.now = Math.min(this.deadline, this.now + elapsedMs);
     if (this.now < this.deadline) return false;
     this.running = false;
+    const turn = BOT_TURNS[this.step];
+    if (turn !== undefined) {
+      this.reveal(turn.seat, turn.text);
+      this.enter(turn.then);
+      return true;
+    }
     switch (this.step) {
-      case 'bot_message':
-        this.reveal(0, ASH_ANSWER);
-        this.enter('thumbs_up');
-        break;
-      case 'bot_defence':
-        this.reveal(1, BIRCH_DEFENCE);
-        this.enter('defence_read');
-        break;
       case 'guardian_run':
         this.enter('guardian_result');
         break;
@@ -329,6 +397,15 @@ export class TutorialGame {
         break;
     }
     return true;
+  }
+
+  /** Runs the bot turn the current card announced. Back returns to the card as it was before the turn started. */
+  private startBotTurn(): void {
+    this.now += 1;
+    this.running = true;
+    this.paused = false;
+    this.deadline = this.now + BOT_MS;
+    this.pub.turnEndsAt = this.deadline;
   }
 
   private isTarget(seat: unknown): seat is number {
@@ -425,16 +502,15 @@ export class TutorialGame {
     pub.phaseEndsAt = null;
     switch (step) {
       case 'icebreaker':
-        // The question stays up through message_result; Ash's turn waits until bot_message.
+        // The question stays up through message_result; Ash's turn waits until the speaker card starts it.
         pub.icebreaker = { question: TUTORIAL_ICEBREAKER };
         pub.discussionRound = 0;
         this.speaking(0, 'day_discussion');
         break;
       case 'speaker':
-      case 'bot_message':
         this.speaking(0, 'day_discussion');
         break;
-      case 'thumbs_up':
+      case 'reactions':
         this.speaking(1, 'day_discussion');
         break;
       case 'compose':
@@ -446,9 +522,6 @@ export class TutorialGame {
         // The round goes on with Dune answering.
         this.reveal(TUTORIAL_YOU, priv.sentText);
         this.speaking(3, 'day_discussion');
-        break;
-      case 'defence_result':
-        this.reveal(TUTORIAL_YOU, priv.sentText);
         break;
       case 'accuse':
         // The rest of the answers and the discussion after them are skipped.
@@ -473,7 +546,6 @@ export class TutorialGame {
         break;
       }
       case 'defence_intro':
-      case 'bot_defence':
         this.speaking(1, 'day_trial');
         break;
       case 'defence':
@@ -538,5 +610,6 @@ export class TutorialGame {
         pub.turnEndsAt = this.deadline;
       }
     }
+    this.remember();
   }
 }

@@ -73,24 +73,100 @@ export const SESSION_REPLACED_CLOSE_CODE = 4001;
 // Fixed lists (CON-TYPE-05)
 // ---------------------------------------------------------------------------
 
-export const CODENAMES = Object.freeze([
-  'Ash',
-  'Birch',
-  'Cedar',
-  'Dune',
-  'Ember',
-  'Flint',
-  'Gale',
-  'Hazel',
-  'Iris',
-  'Juniper',
-  'Kestrel',
-  'Lark',
-  'Moss',
-  'Nova',
-  'Onyx',
-  'Pearl',
+/**
+ * Codenames by the look they go with (playtest 2026-11-18): every character is drawn as a man or a woman, so each
+ * seat's name comes from the matching list. 32 each, so names vary from game to game and never repeat in one.
+ */
+export const MALE_CODENAMES = Object.freeze([
+  'Adam',
+  'Arthur',
+  'Caleb',
+  'Daniel',
+  'David',
+  'Diego',
+  'Elias',
+  'Ethan',
+  'Felix',
+  'Gabriel',
+  'Henry',
+  'Hugo',
+  'Isaac',
+  'Jacob',
+  'Jonah',
+  'Julian',
+  'Leo',
+  'Lucas',
+  'Marco',
+  'Mateo',
+  'Nathan',
+  'Noah',
+  'Oliver',
+  'Omar',
+  'Oscar',
+  'Owen',
+  'Peter',
+  'Samuel',
+  'Simon',
+  'Theo',
+  'Thomas',
+  'Victor',
 ] as const);
+
+export const FEMALE_CODENAMES = Object.freeze([
+  'Alice',
+  'Amelia',
+  'Anna',
+  'Beatrice',
+  'Carmen',
+  'Chloe',
+  'Clara',
+  'Elena',
+  'Eliza',
+  'Emma',
+  'Eva',
+  'Fiona',
+  'Hannah',
+  'Helen',
+  'Julia',
+  'Laura',
+  'Leah',
+  'Lena',
+  'Lucy',
+  'Maria',
+  'Maya',
+  'Mia',
+  'Naomi',
+  'Nina',
+  'Nora',
+  'Olivia',
+  'Rachel',
+  'Rosa',
+  'Sara',
+  'Sofia',
+  'Stella',
+  'Zoe',
+] as const);
+
+/** Every codename a seat can get: the male list, then the female list. */
+export const CODENAMES = Object.freeze([...MALE_CODENAMES, ...FEMALE_CODENAMES] as const);
+
+export type CodenameGender = 'male' | 'female';
+
+/**
+ * Seats of each gender at most: the cast has eight men and eight women (build/08 section 6.1), and a table has at
+ * most MAX_PLAYERS seats, so a full table is eight and eight.
+ */
+export const SEATS_PER_GENDER = 8;
+
+const MALE_SET: ReadonlySet<string> = new Set(MALE_CODENAMES);
+const FEMALE_SET: ReadonlySet<string> = new Set(FEMALE_CODENAMES);
+
+/** The gender a codename belongs to, or null for a name outside both lists (the practice table, older saved games). */
+export function codenameGender(codename: string): CodenameGender | null {
+  if (MALE_SET.has(codename)) return 'male';
+  if (FEMALE_SET.has(codename)) return 'female';
+  return null;
+}
 
 /** Name-marker colours. Index i pairs with MARKER_NAMES[i]. */
 export const MARKER_COLORS = Object.freeze([
@@ -221,11 +297,11 @@ export const DEFAULT_CONFIG: Readonly<GameConfig> = deepFreeze<GameConfig>({
   blackoutRounds: 2,
   maxMessageChars: 240,
   enableGuardian: true,
-  enableExaminer: true,
+  enableExaminer: false,
   startWithDay: true,
   statusReports: false,
   icebreaker: true,
-  challenges: true,
+  challenges: false,
   challengeSeconds: 30,
   aiModels: [],
 });

@@ -6,7 +6,10 @@
 // between calls. Randomness enters only through an `rng` argument.
 
 import {
-  CODENAMES,
+  FEMALE_CODENAMES,
+  MALE_CODENAMES,
+  SEATS_PER_GENDER,
+  type CodenameGender,
   CONFIG_LIMITS,
   MARKER_COLORS,
   SKIN_TONES,
@@ -253,12 +256,33 @@ function hunterRoles(hunters: number, config: GameConfig): Role[] {
  * 3. One entry per player is built: humans in the shuffled order, then the AI in index order. A
  *    Hunter-side entry takes the next role of the shuffled role list. An Infiltrator-side entry gets
  *    `infiltrator`. The entry list is shuffled. The position in the shuffled list is the seat.
- * 4. A copy of CODENAMES is shuffled. Seat i takes index i.
+ * 4. Codenames. A list of SEATS_PER_GENDER 'male' and as many 'female' entries is shuffled; seat i takes gender i.
+ *    Copies of MALE_CODENAMES and FEMALE_CODENAMES are shuffled, in that order, and each seat takes the next unused
+ *    name of its gender, in seat order. The client draws the avatar from the name's gender, so they always match.
  * 5. A copy of MARKER_COLORS is shuffled. Seat i takes index i.
  * 6. For seats 0 to N−1 in order, one draw picks the skin tone from SKIN_TONES.
  *
  * No argument is modified. `humanIds` is copied before shuffling and the shared lists are copied too.
  */
+/** Step 4 of `assignSeats`: one codename per seat, at most SEATS_PER_GENDER of each gender, none repeated. */
+function dealCodenames(count: number, rng: Rng): string[] {
+  const genders = shuffled(
+    [...Array<CodenameGender>(SEATS_PER_GENDER).fill('male'), ...Array<CodenameGender>(SEATS_PER_GENDER).fill('female')],
+    rng,
+  );
+  const pools: Record<CodenameGender, string[]> = {
+    male: shuffled([...MALE_CODENAMES], rng),
+    female: shuffled([...FEMALE_CODENAMES], rng),
+  };
+  const next: Record<CodenameGender, number> = { male: 0, female: 0 };
+  return Array.from({ length: count }, (_, seat) => {
+    const gender = at(genders, seat);
+    const name = at(pools[gender], next[gender]);
+    next[gender] += 1;
+    return name;
+  });
+}
+
 export function assignSeats(
   humanIds: readonly string[],
   config: GameConfig,
@@ -295,8 +319,8 @@ export function assignSeats(
   }));
   const entries = shuffled([...humanEntries, ...aiEntries], rng);
 
-  // (4) Codenames, (5) colours.
-  const codenames = shuffled([...CODENAMES], rng);
+  // (4) Codenames by gender, (5) colours.
+  const codenames = dealCodenames(entries.length, rng);
   const colors = shuffled([...MARKER_COLORS], rng);
 
   // (6) One skin draw per seat, in seat order.

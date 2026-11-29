@@ -229,30 +229,32 @@ function playBasics(h: HudHarness, frames: FrameStub): void {
   next(h);
   expect(stepOf(h)).toBe('icebreaker');
   next(h);
+  expect(stepOf(h)).toBe('speaker');
+  // Ash's turn plays under the speaker card.
   next(h);
-  expect(stepOf(h)).toBe('bot_message');
+  expect(stepOf(h)).toBe('speaker');
   runTurn(frames);
+  expect(stepOf(h)).toBe('reactions');
   h.click('#action [data-g="thumbs_up"]');
-  next(h);
-  h.click('#action [data-g="thumbs_down"]');
   next(h);
   expect(stepOf(h)).toBe('compose');
   h.type('i think birch agrees too fast');
   h.click('#send');
   next(h);
   next(h);
-  next(h);
   expect(stepOf(h)).toBe('accuse');
   h.click('#action button[data-select-seat="1"]');
   next(h);
   next(h);
+  expect(stepOf(h)).toBe('defence_intro');
+  // Birch's defence plays under the card that announced it.
   next(h);
-  expect(stepOf(h)).toBe('bot_defence');
+  expect(stepOf(h)).toBe('defence_intro');
   runTurn(frames);
+  expect(stepOf(h)).toBe('defence_read');
   next(h);
   h.type('i only asked what birch thinks');
   h.click('#send');
-  next(h);
   next(h);
   expect(stepOf(h)).toBe('vote');
   h.click('#action [data-hand="up"]');
@@ -338,15 +340,15 @@ describe('practice tutorial interface', () => {
     expect(t.$('#tutorial').dataset.step).toBe('briefing');
     expect(t.$('.practice-card').hidden).toBe(false);
     expect(t.$('#practice-title').textContent).toBe('Before we begin');
-    expect(t.$('.practice-counter').textContent).toBe('1 / 23');
-    expect(t.$('.practice-progress').getAttribute('style')).toContain('grid-template-columns:2fr 3fr 5fr 7fr 5fr');
+    expect(t.$('.practice-counter').textContent).toBe('1 / 18');
+    expect(t.$('.practice-progress').getAttribute('style')).toContain('grid-template-columns:2fr 2fr 3fr 5fr 5fr');
     expect(t.$('.practice-task').hidden).toBe(true);
     expect((t.$('[data-practice-next]') as HTMLButtonElement).disabled).toBe(false);
     expect(t.$('[data-practice-next]').textContent).toBe('Let’s begin');
     t.$('[data-practice-next]').click();
     expect(t.$('#tutorial').dataset.step).toBe('environment');
     expect(t.$('#practice-title').textContent).toBe('First, find yourself');
-    expect(t.$('.practice-counter').textContent).toBe('2 / 23');
+    expect(t.$('.practice-counter').textContent).toBe('2 / 18');
     expect(t.$('.practice-task-label').textContent).toBe('Try it');
     // Without a dealt card on screen the task asks for Find me on the chip instead.
     expect(t.$('.practice-task-text').textContent).toBe('Hover your role card in the top left, then click Find me.');
@@ -356,7 +358,9 @@ describe('practice tutorial interface', () => {
     expect(frames.pending()).toBe(1);
     t.tutorial.findSelf();
     expect(t.$('.practice-task-label').textContent).toBe('Done');
-    expect(t.$('.practice-body').textContent).toContain('That is you: Cedar.');
+    // The card stays as it was: there is no second "found yourself" card.
+    expect(t.$('.practice-body').textContent).toContain('Only you can see them.');
+    expect(t.$('.practice-body').textContent).not.toContain('That is you');
     expect((t.$('[data-practice-next]') as HTMLButtonElement).disabled).toBe(false);
     t.$('[data-practice-close]').click();
     expect(t.calls.close).toBe(1);
@@ -448,6 +452,108 @@ describe('practice tutorial interface', () => {
     expect(h.net.sent).toEqual([]);
   });
 
+  it('the welcome dialog closes from its X in the corner, and practice still starts when reopened (playtest 2026-11-18)', () => {
+    stubFrames();
+    const h = mountHud();
+    h.app.tutorial.open();
+    const dialog = h.$('.practice-welcome') as HTMLDialogElement;
+    expect(dialog.open).toBe(true);
+    expect(h.$('.practice-welcome-x').getAttribute('aria-label')).toBe('Close');
+    h.click('.practice-welcome-x');
+    expect(dialog.open).toBe(false);
+    expect(h.app.tutorial.isOpen).toBe(false);
+    h.app.tutorial.open();
+    expect(dialog.open).toBe(true);
+    h.click('[data-practice-start]');
+    expect(stepOf(h)).toBe('briefing');
+  });
+
+  it('step 8 needs Send even with auto-send ticked, and Back returns to it ready to send again (playtest 2026-11-18)', () => {
+    const frames = stubFrames();
+    const h = mountHud();
+    startPractice(h);
+    expect(h.$('[data-practice-back]').hidden).toBe(true);
+    passBriefing(h);
+    expect(h.$('[data-practice-back]').hidden).toBe(false);
+    h.click('#identity-find');
+    next(h);
+    next(h);
+    next(h);
+    runTurn(frames);
+    h.click('#action [data-g="thumbs_up"]');
+    next(h);
+    expect(stepOf(h)).toBe('compose');
+    expect(h.$('.practice-counter').textContent).toBe('6 / 18');
+    // Auto-send does not count here: Continue waits for Send, and Send stays live.
+    h.click('#auto-send');
+    h.type('my alarm clock');
+    h.clock.advance(1_000);
+    expect((h.$('[data-practice-next]') as HTMLButtonElement).disabled).toBe(true);
+    expect((h.$('#send') as HTMLButtonElement).disabled).toBe(false);
+    next(h);
+    expect(stepOf(h)).toBe('compose');
+    h.click('#send');
+    expect(h.$('#send').textContent).toBe('Sent');
+    next(h);
+    expect(stepOf(h)).toBe('message_result');
+    // Back: the answer card as it opened, so the answer has to be typed and sent again.
+    h.click('[data-practice-back]');
+    expect(stepOf(h)).toBe('compose');
+    expect((h.$('[data-practice-next]') as HTMLButtonElement).disabled).toBe(true);
+    h.type('my alarm clock');
+    expect((h.$('#send') as HTMLButtonElement).disabled).toBe(false);
+    h.click('#send');
+    next(h);
+    expect(stepOf(h)).toBe('message_result');
+    expect(h.net.sent).toEqual([]);
+  });
+
+  it('Back after the verdict stands the voted-out player up again', () => {
+    const frames = stubFrames();
+    const h = mountHud();
+    startPractice(h);
+    playBasics(h, frames);
+    // From the lessons card back to the verdict, then before it.
+    h.click('[data-practice-back]');
+    h.click('[data-practice-back]');
+    expect(stepOf(h)).toBe('verdict');
+    expect(h.app.snapshot().pub?.players.find((p) => p.seat === 1)?.alive).toBe(false);
+    h.click('[data-practice-back]');
+    expect(stepOf(h)).toBe('vote_self');
+    expect(h.app.snapshot().pub?.players.find((p) => p.seat === 1)?.alive).toBe(true);
+    next(h);
+    expect(stepOf(h)).toBe('verdict');
+  });
+
+  it('Hide puts the guide away so the table can be used, and Show guide brings it back', () => {
+    const frames = stubFrames();
+    const h = mountHud();
+    startPractice(h);
+    passBriefing(h);
+    h.click('[data-practice-min]');
+    expect(h.$('.practice-card').hidden).toBe(true);
+    expect(h.$('.practice-spotlight').hidden).toBe(true);
+    expect(h.$('.practice-restore').hidden).toBe(false);
+    expect(h.$('.practice-restore').textContent).toContain('2 / 18');
+    // The table still takes the step's action with the guide hidden.
+    h.click('#identity-find');
+    h.click('[data-practice-restore]');
+    expect(h.$('.practice-card').hidden).toBe(false);
+    expect(h.$('.practice-restore').hidden).toBe(true);
+    expect((h.$('[data-practice-next]') as HTMLButtonElement).disabled).toBe(false);
+    // A new card always shows: hidden during a running turn, the guide comes back when the turn ends.
+    next(h);
+    next(h);
+    next(h);
+    expect(stepOf(h)).toBe('speaker');
+    expect(h.$('.practice-clock').textContent).toContain('Game running');
+    h.click('[data-practice-min]');
+    runTurn(frames);
+    expect(stepOf(h)).toBe('reactions');
+    expect(h.$('.practice-card').hidden).toBe(false);
+    expect(h.$('.practice-restore').hidden).toBe(true);
+  });
+
   it('keeps a live table running behind practice and returns to its latest state', () => {
     stubFrames();
     const h = mountHud();
@@ -497,11 +603,11 @@ describe('practice progress, resume and chapter jumps', () => {
     expect(resumePoint({ step: 'environment', completed: [] })).toBeNull();
     expect(resumePoint({ step: 'icebreaker', completed: [] })).toEqual({ step: 'icebreaker', chapter: 'The ice breaker' });
     expect(resumePoint({ step: 'speaker', completed: [] })).toEqual({ step: 'icebreaker', chapter: 'The ice breaker' });
-    expect(resumePoint({ step: 'message_result', completed: [] })).toEqual({ step: 'thumbs_up', chapter: 'React and speak' });
+    expect(resumePoint({ step: 'message_result', completed: [] })).toEqual({ step: 'reactions', chapter: 'React and speak' });
     expect(resumePoint({ step: 'defence', completed: [] })).toEqual({ step: 'accuse', chapter: 'The trial' });
     expect(resumePoint({ step: 'outcomes', completed: [] })).toEqual({ step: 'vote', chapter: 'The verdict' });
     expect(resumePoint({ step: 'lessons', completed: [] })).toBeNull();
-    expect(JUMPS.map((j) => j.step)).toEqual(['briefing', 'icebreaker', 'thumbs_up', 'accuse', 'vote', 'lessons']);
+    expect(JUMPS.map((j) => j.step)).toEqual(['briefing', 'icebreaker', 'reactions', 'accuse', 'vote', 'lessons']);
   });
 
   it('a first visit offers only Start guided practice and Skip for now', () => {
@@ -535,7 +641,7 @@ describe('practice progress, resume and chapter jumps', () => {
     ]);
     t.$('[data-practice-start]').click();
     expect(t.$('#tutorial').dataset.step).toBe('accuse');
-    expect(t.$('.practice-counter').textContent).toBe('11 / 23');
+    expect(t.$('.practice-counter').textContent).toBe('8 / 18');
     t.tutorial.close(false);
 
     t.tutorial.open();
@@ -626,7 +732,7 @@ describe('HUD in practice mode', () => {
     expect(h.maybe('.practice-paused')).toBeNull();
     expect(h.$('[data-practice-next]').hidden).toBe(false);
     next(h);
-    expect(stepOf(h)).toBe('thumbs_up');
+    expect(stepOf(h)).toBe('reactions');
     expect(h.$('#timer').textContent).toBe('Paused');
     expect(h.$('.practice-clock').textContent).toBe('Game paused · continue when you’re ready');
   });

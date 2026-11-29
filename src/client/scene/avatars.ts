@@ -2,6 +2,7 @@
 // assignment reads only the seat number and codename of the public player list, so an avatar can
 // never reveal kind, team, or hidden role. Every client in a room derives the same cast.
 
+import { codenameGender } from '../../shared/protocol.js';
 export type Voice = 'male' | 'female';
 
 export interface AvatarSpec {
@@ -95,6 +96,27 @@ export function assignAvatars(players: readonly SeatIdentity[]): Map<number, Ava
   const order = getCharacterModelOrder(dealSeed(players));
   const byName = [...players].sort((a, b) => a.codename.localeCompare(b.codename) || a.seat - b.seat);
   const assigned = new Map<number, AvatarSpec>();
+  // A name from the gendered lists gets an avatar of that gender (playtest 2026-11-18). Names outside them (the
+  // practice table, games saved before the lists) are dealt the rest of the cast in order, as before.
+  if (byName.some((player) => codenameGender(player.codename) !== null)) {
+    const used = new Set<AvatarSpec>();
+    const take = (fits: (spec: AvatarSpec) => boolean): AvatarSpec | undefined => {
+      const spec = order.find((candidate) => !used.has(candidate) && fits(candidate));
+      if (spec !== undefined) used.add(spec);
+      return spec;
+    };
+    const unmatched: SeatIdentity[] = [];
+    for (const player of byName) {
+      const gender = codenameGender(player.codename);
+      const spec = gender === null ? undefined : take((candidate) => candidate.voice === gender);
+      if (spec === undefined) unmatched.push(player);
+      else assigned.set(player.seat, spec);
+    }
+    unmatched.forEach((player, index) => {
+      assigned.set(player.seat, take(() => true) ?? (order[index % order.length] as AvatarSpec));
+    });
+    return assigned;
+  }
   byName.forEach((player, index) => {
     assigned.set(player.seat, order[index % order.length] as AvatarSpec);
   });

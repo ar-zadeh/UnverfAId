@@ -71,6 +71,30 @@
   background: radial-gradient(ellipse at 50% 40%, #05090bcc, #000000f0);
   backdrop-filter: blur(6px);
 }
+/* Close (X) in the top corner: the same as Skip for now. */
+.practice-welcome-x {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid #c9b07c66;
+  border-radius: 50%;
+  background: #0f1715cc;
+  color: #f6eedb;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.practice-welcome-x:hover,
+.practice-welcome-x:focus-visible {
+  border-color: #e6bd78;
+  background: #1b2724;
+}
 /* The bunker with the round table where practice is played. */
 .practice-welcome-art {
   position: relative;
@@ -453,6 +477,7 @@
 .practice-card button.practice-voice[aria-pressed='false'] { border-color: #ffffff38; background: transparent; color: #93a09c; }
 .practice-voice[aria-pressed='false'] .practice-voice-wave { display: none; }
 .practice-voice[aria-pressed='false'] .practice-voice-off { display: inline; }
+.practice-card button.practice-min,
 .practice-card button.practice-x {
   min-height: 0;
   padding: 3px 10px;
@@ -638,6 +663,52 @@
   position: relative;
   flex: 1;
   overflow: hidden;
+}
+/* Back to the previous step (playtest 2026-11-18). */
+.practice-card button.practice-min {
+  width: 28px;
+  padding: 0;
+  font-size: 1rem;
+  line-height: 23px;
+}
+.practice-nav .practice-back {
+  flex: none;
+  padding: 0 14px;
+  border: 1px solid #ffffff2e;
+  background: transparent;
+  color: #d9ddd6;
+}
+.practice-nav .practice-back:hover { background: #ffffff14; }
+.practice-nav .practice-back[hidden] { display: none; }
+/* The hidden guide: one button in the bottom right corner brings it back. */
+.practice-restore {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px 0 10px;
+  border: 1px solid #e6bd7899;
+  border-radius: 999px;
+  background: #0f1715f2;
+  color: #f6eedb;
+  font-weight: 600;
+  box-shadow: 0 12px 34px #000a;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.practice-restore:hover,
+.practice-restore:focus-visible { border-color: #e6bd78; background: #1b2724; }
+.practice-restore[hidden] { display: none; }
+.practice-restore .practice-mark { width: 22px; height: 22px; }
+.practice-restore-step {
+  color: #b4c2c0;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: .72rem;
+  font-weight: 400;
 }
 .practice-nav [data-practice-next]::after { transition: transform .25s var(--ease); }
 .practice-nav [data-practice-next]:not(:disabled):hover::after { transform: translateX(4px); }

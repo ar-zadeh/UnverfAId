@@ -511,6 +511,51 @@ describe('App: recording and replays', () => {
     expect(game.finished).toBe(true);
   });
 
+  it('playing to the end always shows an end card: the winner for a finished game (playtest 2026-11-18)', async () => {
+    const store = new MemoryGameStore();
+    await finishedGameIn(store);
+    const h = mountHud({ deps: { savedGames: store } });
+    h.click('#menu-saved');
+    await settle();
+    h.click('.saved-row button[data-saved="replay"]');
+    await settle();
+    const engine = h.app.replayEngine();
+    if (engine === null) throw new Error('no replay');
+    engine.setSpeed(4);
+    for (let i = 0; i < 400 && !engine.ended; i += 1) await h.advance(100);
+    expect(engine.ended).toBe(true);
+    await h.advance(16);
+    expect(h.$('#gameover').hidden).toBe(false);
+    expect(h.$('#gameover-title').textContent).toMatch(/^The (humans|machines) win\.$/);
+    expect(h.$('#watch-again').textContent).toBe('Watch again');
+  });
+
+  it('a game that stopped before either side won ends its replay on an end card too, and Watch again clears it', async () => {
+    const store = new MemoryGameStore();
+    const unfinished = savedGameOf([recordedState('intro', T), recordedState('day_discussion', T + 5_000), recordedNarration(T + 9_000, 'The host ended the game.')]);
+    await store.put(unfinished);
+    const h = mountHud({ deps: { savedGames: store } });
+    h.click('#menu-saved');
+    await settle();
+    h.click('.saved-row button[data-saved="replay"]');
+    await settle();
+    const engine = h.app.replayEngine();
+    if (engine === null) throw new Error('no replay');
+    for (let i = 0; i < 400 && !engine.ended; i += 1) await h.advance(100);
+    await h.advance(16);
+    expect(h.$('#gameover').hidden).toBe(false);
+    expect(h.$('#gameover-title').textContent).toBe('End of the replay.');
+    expect(h.$('#gameover').textContent).toContain('This game stopped before either side won');
+    h.click('#watch-again');
+    await h.advance(16);
+    expect(engine.ended).toBe(false);
+    expect(h.$('#gameover').hidden).toBe(true);
+    // Reaching the end again shows the card again.
+    engine.seek(engine.duration);
+    await h.advance(16);
+    expect(h.$('#gameover').hidden).toBe(false);
+  });
+
   it('the bar fades while playing after the pointer rests, and comes back when it moves', async () => {
     const store = new MemoryGameStore();
     await finishedGameIn(store);

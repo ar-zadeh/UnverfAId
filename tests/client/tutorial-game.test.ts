@@ -27,11 +27,8 @@ function playTo(step: TutorialStep, game = new TutorialGame(START)): TutorialGam
       case 'environment':
         game.findSelf();
         break;
-      case 'thumbs_up':
+      case 'reactions':
         game.act({ t: 'gesture', kind: 'thumbs_up' });
-        break;
-      case 'thumbs_down':
-        game.act({ t: 'gesture', kind: 'thumbs_down' });
         break;
       case 'compose':
         game.act({ t: 'say', text: 'i think birch is too agreeable' });
@@ -55,13 +52,22 @@ function playTo(step: TutorialStep, game = new TutorialGame(START)): TutorialGam
   return game;
 }
 
+/** Plays to the card that announces a bot turn, then starts the turn. */
+function botTurn(card: 'speaker' | 'defence_intro'): TutorialGame {
+  const game = playTo(card);
+  expect(game.running).toBe(false);
+  expect(game.next()).toBe(true);
+  expect(game.step).toBe(card);
+  return game;
+}
+
 describe('the practice table', () => {
   it('starts on briefing with the minimal config and you as seat 2, a Hunter; DEFAULT_CONFIG is unchanged', () => {
     const before = structuredClone(DEFAULT_CONFIG);
     const game = new TutorialGame(START);
     const { pub, priv } = game.snapshot();
     expect(BASIC_LESSONS[0]).toBe('briefing');
-    expect(BASIC_LESSONS).toHaveLength(23);
+    expect(BASIC_LESSONS).toHaveLength(18);
     expect(BASIC_LESSONS.slice(0, 4)).toEqual(['briefing', 'environment', 'icebreaker', 'speaker']);
     expect(game.step).toBe('briefing');
     expect(pub.roomCode).toBe('PRACTICE');
@@ -122,7 +128,7 @@ describe('the practice table', () => {
     expect(pub.icebreaker).toEqual({ question: TUTORIAL_ICEBREAKER });
     expect(pub).toMatchObject({ phase: 'day_discussion', discussionRound: 0, currentSpeakerSeat: 0, upcomingSpeakers: [1, 2, 3, 4, 5] });
 
-    playTo('thumbs_up', game);
+    playTo('reactions', game);
     pub = game.snapshot().pub;
     expect(pub).toMatchObject({ currentSpeakerSeat: 1, upcomingSpeakers: [2, 3, 4, 5] });
     expect(pub.icebreaker?.question).toBe(TUTORIAL_ICEBREAKER);
@@ -148,16 +154,16 @@ describe('the practice table', () => {
   });
 
   it('a bot turn runs exactly 15 s and then pauses on the revealed message', () => {
-    const game = playTo('bot_message');
+    const game = botTurn('speaker');
     expect(game.running).toBe(true);
     expect(game.secondsRemaining).toBe(15);
     const start = game.now;
     expect(game.snapshot().pub.turnEndsAt).toBe(start + BOT_MS);
     expect(game.tick(BOT_MS - 1)).toBe(false);
-    expect(game.step).toBe('bot_message');
+    expect(game.step).toBe('speaker');
     expect(game.secondsRemaining).toBe(1);
     expect(game.tick(5_000)).toBe(true);
-    expect(game.step).toBe('thumbs_up');
+    expect(game.step).toBe('reactions');
     expect(game.running).toBe(false);
     const { pub } = game.snapshot();
     expect(pub.lastReveal).toMatchObject({
@@ -171,18 +177,18 @@ describe('the practice table', () => {
   });
 
   it("Continue skips the rest of Ash's turn and reveals the message at once", () => {
-    const game = playTo('bot_message');
+    const game = botTurn('speaker');
     game.tick(3_000);
     expect(game.running).toBe(true);
     expect(game.canContinue).toBe(true);
     expect(game.next()).toBe(true);
-    expect(game.step).toBe('thumbs_up');
+    expect(game.step).toBe('reactions');
     expect(game.running).toBe(false);
     expect(game.snapshot().pub.lastReveal?.seat).toBe(0);
   });
 
   it('pausing, and hiding the tab, keep the remaining bot time', () => {
-    const game = playTo('bot_message');
+    const game = botTurn('speaker');
     game.tick(5_000);
     game.togglePause();
     expect(game.paused).toBe(true);
@@ -197,23 +203,22 @@ describe('the practice table', () => {
     expect(game.secondsRemaining).toBe(10);
     game.togglePause();
     expect(game.tick(10_000)).toBe(true);
-    expect(game.step).toBe('thumbs_up');
+    expect(game.step).toBe('reactions');
     // Pause does nothing on a waiting card.
     game.pause();
     expect(game.paused).toBe(false);
   });
 
-  it('thumbs up, then thumbs down, are required in order; reactions never become votes', () => {
-    const game = playTo('thumbs_up');
+  it('either thumb completes the reactions card; reactions never become votes', () => {
+    const up = playTo('reactions');
+    expect(up.canContinue).toBe(false);
+    expect(up.act({ t: 'gesture', kind: 'thumbs_up' })).toBe(true);
+    expect(up.canContinue).toBe(true);
+    const game = playTo('reactions');
     expect(game.act({ t: 'gesture', kind: 'thumbs_down' })).toBe(true);
-    expect(game.canContinue).toBe(false);
-    expect(game.act({ t: 'gesture', kind: 'thumbs_up' })).toBe(true);
     expect(game.canContinue).toBe(true);
     game.next();
-    expect(game.step).toBe('thumbs_down');
-    expect(game.canContinue).toBe(false);
-    game.act({ t: 'gesture', kind: 'thumbs_down' });
-    expect(game.canContinue).toBe(true);
+    expect(game.step).toBe('compose');
     const { priv, pub } = game.snapshot();
     expect(priv.yourVote).toBeNull();
     expect(priv.yourAccusations).toEqual([]);
@@ -233,18 +238,26 @@ describe('the practice table', () => {
     expect(game.snapshot().priv.sentText).toBe('first draft');
     // Birch answered just before your turn, so Birch's answer is the one on show.
     expect(game.snapshot().pub.lastReveal).toMatchObject({ seat: 1, text: 'oh the usual things really. bad weather and traffic. mornings are hard for everyone.' });
-    game.next();
-    expect(game.step).toBe('compose_options');
-    expect(game.snapshot().pub.lastReveal?.seat).toBe(1);
     expect(game.act({ t: 'say', text: 'final version, really' })).toBe(true);
+    expect(game.snapshot().pub.lastReveal?.seat).toBe(1);
     game.next();
     expect(game.step).toBe('message_result');
     expect(game.snapshot().pub.lastReveal).toMatchObject({ seat: TUTORIAL_YOU, text: 'final version really' });
     expect(game.act({ t: 'say', text: 'too late' })).toBe(false);
   });
 
-  it('the latest auto-send draft is accepted, using the real message limit', () => {
+  it('the first answer needs Send: an auto-send draft does not count there', () => {
     const game = playTo('compose');
+    expect(game.act({ t: 'say', text: 'my alarm', auto: true })).toBe(false);
+    expect(game.snapshot().priv.sentText).toBeNull();
+    expect(game.canContinue).toBe(false);
+    expect(game.next()).toBe(false);
+    expect(game.act({ t: 'say', text: 'my alarm' })).toBe(true);
+    expect(game.canContinue).toBe(true);
+  });
+
+  it('a defence accepts the latest auto-send draft, using the real message limit', () => {
+    const game = playTo('defence');
     const long = `${'word '.repeat(80)}end`;
     expect(game.act({ t: 'say', text: long, auto: true })).toBe(true);
     const sent = game.snapshot().priv.sentText;
@@ -281,7 +294,7 @@ describe('the practice table', () => {
   });
 
   it('the bot defence pauses, and then your own defence is required', () => {
-    const game = playTo('bot_defence');
+    const game = botTurn('defence_intro');
     expect(game.running).toBe(true);
     expect(game.snapshot().pub).toMatchObject({ phase: 'day_trial', currentSpeakerSeat: 1, upcomingSpeakers: [TUTORIAL_YOU] });
     // Continue can skip the defence; here it plays out.
@@ -414,7 +427,7 @@ describe('the practice table', () => {
   });
 
   it("Continue skips Birch's defence and reveals it at once", () => {
-    const game = playTo('bot_defence');
+    const game = botTurn('defence_intro');
     expect(game.next()).toBe(true);
     expect(game.step).toBe('defence_read');
     expect(game.snapshot().pub.lastReveal).toMatchObject({ seat: 1, text: 'my mornings really are that boring. cedar accused me without asking a single question.' });
@@ -462,8 +475,9 @@ describe('the practice table', () => {
     const game = new TutorialGame(START);
     game.skipTo('message_result');
     expect(game.snapshot().pub.lastReveal).toMatchObject({ seat: TUTORIAL_YOU, text: 'my alarm. i snooze it five times and then panic' });
-    game.skipTo('defence_result');
-    expect(game.snapshot().pub.lastReveal).toMatchObject({ seat: TUTORIAL_YOU, text: 'birch gave the vaguest answer at the table. that is all i said' });
+    // Your defence goes straight on to the vote, which has nothing on display; the stand-in is what was sent.
+    game.skipTo('vote');
+    expect(game.snapshot().priv.sentText).toBe('birch gave the vaguest answer at the table. that is all i said');
   });
 
   it('skipTo("accuse") lands in day_accuse with no accusations of yours', () => {

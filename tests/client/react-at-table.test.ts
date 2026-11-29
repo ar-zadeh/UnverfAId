@@ -64,8 +64,8 @@ describe('thumbs under the message', () => {
     expect(h.view().lastReactions).toBe(false);
     h.state(aiTable('day_accuse'), humanAt(aiTable('day_accuse'), 4), NOW);
     expect(h.view().lastReactions).toBe(false);
-    // Accusations keep the Public reactions thumbs in the panel.
-    expect(h.$('#action').querySelectorAll('[data-g]')).toHaveLength(2);
+    // The accusation screen has no thumbs at all.
+    expect(h.$('#action').querySelectorAll('[data-g]')).toHaveLength(0);
     const gone = aiTable('day_discussion', { discussionRound: 1, turn: turnFor(1), upcomingSpeakers: [3] }, { eliminated: [{ seat: 4, by: 'blackout' }] });
     h.state(gone, humanAt(gone, 4), NOW);
     expect(h.view().lastReactions).toBe(false);
@@ -110,10 +110,10 @@ describe('thumbs under the message', () => {
     next(h);
     next(h);
     next(h);
-    expect(step(h)).toBe('bot_message');
+    expect(step(h)).toBe('speaker');
     frames.step(16);
     frames.step(15_000);
-    expect(step(h)).toBe('thumbs_up');
+    expect(step(h)).toBe('reactions');
     expect(h.view().lastReactions).toBe(true);
     expect(h.maybe('#action [data-g]')).toBeNull();
     // Practice has no challenges, so nothing to offer on the characters.
@@ -133,7 +133,7 @@ describe('thumbs under the message', () => {
     next(h);
     frames.step(16);
     frames.step(15_000);
-    expect(step(h)).toBe('thumbs_up');
+    expect(step(h)).toBe('reactions');
     expect(h.$('#action').querySelectorAll('[data-g]')).toHaveLength(2);
   });
 });
@@ -303,8 +303,8 @@ describe('the ice breaker card', () => {
     const h = mountTableHud();
     roomForCard(h);
     h.app.tutorial.open();
-    h.click('[data-jump="thumbs_up"]');
-    expect(step(h)).toBe('thumbs_up');
+    h.click('[data-jump="reactions"]');
+    expect(step(h)).toBe('reactions');
     expect(h.maybe('.icebreaker-stage')).toBeNull();
     expect(panelQuestion(h)?.textContent).toBe(`Ice breaker${TUTORIAL_ICEBREAKER}`);
   });

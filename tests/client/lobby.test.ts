@@ -151,6 +151,36 @@ describe('lobby', () => {
     expect(h.$('#ai-model-mix-note').textContent).toBe('(every AI on Model A)');
   });
 
+  it('Mixed in the AI model menu opens a picker per AI, and the picks go to the server (playtest 2026-11-18)', async () => {
+    const h = mountHud();
+    h.receive(lobbyMessage({ models: MODELS, config: { ...lobbyMessage().config, aiCount: 3, humanCount: 3, aiModels: ['grok:b', 'grok:b', 'grok:b'] } }));
+    const all = h.$('#ai-model-all') as HTMLSelectElement;
+    const mix = h.$('#ai-model-mix') as HTMLDetailsElement;
+    expect(all.value).toBe('grok:b');
+    expect([...all.options].map((o) => o.textContent)).toContain('Mixed: pick a model for each AI');
+    mix.open = false;
+    all.value = 'mixed';
+    all.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(mix.open).toBe(true);
+    // Mixed stays chosen while the picks still match, and nothing is sent until a pick changes.
+    expect(all.value).toBe('mixed');
+    await h.advance(CONFIG_DEBOUNCE_MS);
+    expect(h.net.of('config')).toHaveLength(0);
+    const second = h.$('#ai-model-list select[data-ai-index="1"]') as HTMLSelectElement;
+    second.value = 'openrouter:a';
+    second.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(all.value).toBe('mixed');
+    expect(h.$('#ai-model-mix-note').textContent).toBe('(2 × Model B, 1 × Model A)');
+    await h.advance(CONFIG_DEBOUNCE_MS);
+    expect(h.net.last('config')?.config.aiModels).toEqual(['grok:b', 'openrouter:a', 'grok:b']);
+    // One model for every AI still works from the same menu.
+    all.value = 'grok:b';
+    all.dispatchEvent(new Event('change', { bubbles: true }));
+    await h.advance(CONFIG_DEBOUNCE_MS);
+    expect(h.net.last('config')?.config.aiModels).toEqual(['grok:b', 'grok:b', 'grok:b']);
+    expect(all.value).toBe('grok:b');
+  });
+
   it('shows a Status reports checkbox that is off by default, and sends the host\'s choice after the debounce', async () => {
     const h = host();
     const box = field(h, 'statusReports') as HTMLInputElement;

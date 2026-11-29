@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BASIC_LESSONS } from '../../src/client/tutorialGame.js';
-import { FOUND_HTML, LESSONS, cueWord, spokenText, voiceLines } from '../../src/client/tutorialLessons.js';
+import { LESSONS, cueWord, spokenText, voiceLines } from '../../src/client/tutorialLessons.js';
 
 const DIR = path.resolve('src/client/assets/tutorial-voice');
 const manifest = JSON.parse(fs.readFileSync(path.join(DIR, 'manifest.json'), 'utf8')) as {
@@ -14,9 +14,9 @@ const manifest = JSON.parse(fs.readFileSync(path.join(DIR, 'manifest.json'), 'ut
 const OPTIONAL = ['guardian', 'guardian_run', 'guardian_result', 'infiltrator', 'infiltrator_run', 'infiltrator_result'];
 
 describe('tutorial voice', () => {
-  it('voiceLines covers every step plus environment_found and contains no markup', () => {
+  it('voiceLines covers every step and contains no markup', () => {
     const lines = voiceLines();
-    expect(Object.keys(lines).sort()).toEqual([...BASIC_LESSONS, ...OPTIONAL, 'environment_found'].sort());
+    expect(Object.keys(lines).sort()).toEqual([...BASIC_LESSONS, ...OPTIONAL].sort());
     expect(Object.keys(LESSONS).sort()).toEqual([...BASIC_LESSONS, ...OPTIONAL].sort());
     for (const [clip, text] of Object.entries(lines)) {
       expect(text, clip).not.toMatch(/[<>&]/);
@@ -24,7 +24,6 @@ describe('tutorial voice', () => {
       expect(text, clip).toBe(text.trim());
       expect(text, clip).not.toMatch(/\s{2}/);
     }
-    expect(lines.environment_found).toBe(spokenText(FOUND_HTML));
   });
 
   it('spokenText turns list items and paragraphs into sentences', () => {
@@ -54,11 +53,11 @@ describe('tutorial voice', () => {
 
   it('only cues a beacon or a glow on words the card actually says', () => {
     const cued = Object.entries(LESSONS).filter(([, lesson]) => lesson.cue !== undefined);
-    expect(cued.map(([step]) => step).sort()).toEqual(['accuse', 'compose', 'defence', 'environment', 'guardian', 'infiltrator', 'thumbs_down', 'thumbs_up']);
+    expect(cued.map(([step]) => step).sort()).toEqual(['accuse', 'compose', 'defence', 'environment', 'guardian', 'infiltrator', 'reactions']);
     for (const [step, lesson] of cued) expect(cueWord(spokenText(lesson.html), lesson.cue as string), step).toBeGreaterThanOrEqual(0);
 
     const glowing = Object.entries(LESSONS).filter(([, lesson]) => lesson.glow !== undefined);
-    expect(glowing.map(([step]) => step)).toEqual(['thumbs_up', 'message_result', 'defence_read', 'defence_result']);
+    expect(glowing.map(([step]) => step)).toEqual(['reactions', 'message_result', 'defence_read']);
     for (const [step, lesson] of glowing) {
       expect(cueWord(spokenText(lesson.html), lesson.glow as string), step).toBeGreaterThanOrEqual(0);
       expect(typeof lesson.seat, step).toBe('number');

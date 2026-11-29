@@ -15,6 +15,7 @@
  *
  * This is a FIXTURE. It holds no expectation about the code under test beyond the literals above.
  */
+import { FIXTURE_CONFIG } from './fixture-config.js';
 import {
   buildReveal,
   buildWelcome,
@@ -24,7 +25,6 @@ import {
 } from '../../src/server/projection.js';
 import type { RoutedClientMessage } from '../../src/server/validation.js';
 import {
-  DEFAULT_CONFIG,
   type GameConfig,
   type LobbySnapshot,
   type Phase,
@@ -140,7 +140,7 @@ function edit(snapshot: TableSnapshot, change: (draft: TableSnapshot) => void): 
 /** A lobby with the first `count` people, in join order. Host is A. IDs and tokens are the literals above. */
 function lobbyOf(
   count: 1 | 2 | 3,
-  config: GameConfig = { ...DEFAULT_CONFIG, aiModels: [] },
+  config: GameConfig = { ...FIXTURE_CONFIG, aiModels: [] },
   phase: Phase = 'lobby',
 ): LobbySnapshot {
   const people = ORDER.slice(0, count);
@@ -219,10 +219,10 @@ export function rebuildFromJson(snapshot: TableSnapshot): TableSnapshot {
 /** Lobby with one member (A), then with A and B, then with aiCount 3 in the config. */
 const lobbyOne = lobbyOf(1);
 const lobbyTwo = lobbyOf(2);
-const lobbyConfigured = lobbyOf(2, { ...DEFAULT_CONFIG, aiModels: [], aiCount: 3 });
+const lobbyConfigured = lobbyOf(2, { ...FIXTURE_CONFIG, aiModels: [], aiCount: 3 });
 
 /** Lobby of the reconnecting room, in phase day_discussion, with the table config. */
-const reconnectLobbyBase = lobbyOf(3, { ...DEFAULT_CONFIG, aiModels: [] }, 'day_discussion');
+const reconnectLobbyBase = lobbyOf(3, { ...FIXTURE_CONFIG, aiModels: [] }, 'day_discussion');
 
 const intro = tableAt('intro');
 

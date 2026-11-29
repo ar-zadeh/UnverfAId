@@ -34,6 +34,9 @@ export interface LobbyHandlers {
   onCopyCode(code: string): void;
 }
 
+/** The AI model menu's Mixed entry. Not a model id: ids carry a provider prefix and a colon. */
+const MIXED_VALUE = 'mixed';
+
 export class LobbyView {
   private isHost = false;
   private config: GameConfig | null = null;
@@ -42,6 +45,8 @@ export class LobbyView {
   private picks: string[] = [];
   private configTimer: unknown = null;
   private modelRowsKey = '';
+  /** The host chose Mixed in the AI model menu: it stays chosen, with the per-AI picker open, even while every pick matches. */
+  private mixedChosen = false;
   private readonly form: HTMLFormElement;
   private statusIsError = false;
   private lastStatus = '';
@@ -187,9 +192,13 @@ export class LobbyView {
     const shown = this.shownModelPicks();
     const common = shown.length > 0 && shown.every((id) => id === shown[0]) ? (shown[0] ?? '') : '';
     const options = this.models.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label)}</option>`).join('');
-    const allHtml = (common === '' ? '<option value="" hidden selected>Mixed: see Mix models</option>' : '') + options;
+    // Mixed is a real choice once two AI could differ: it opens the per-AI picker below (playtest 2026-11-18).
+    const canMix = this.models.length > 1 && shown.length > 1;
+    if (!canMix) this.mixedChosen = false;
+    const mixed = common === '' || this.mixedChosen;
+    const allHtml = options + (canMix || common === '' ? `<option value="${MIXED_VALUE}">Mixed: pick a model for each AI</option>` : '');
     if (all.innerHTML !== allHtml) all.innerHTML = allHtml;
-    all.value = common;
+    all.value = mixed ? MIXED_VALUE : common;
     all.disabled = !this.isHost;
 
     const rowsKey = `${this.models.map((m) => m.id).join(',')}|${shown.length}|${this.isHost}`;
@@ -218,7 +227,7 @@ export class LobbyView {
         ? `(every AI on ${label(common)})`
         : `(${[...counts].map(([id, n]) => `${n} × ${label(id)}`).join(', ')})`;
     setText(byId(this.doc, 'ai-model-mix-note'), note);
-    if (common === '' && shown.length > 0) mix.open = true;
+    if (mixed && shown.length > 0) mix.open = true;
   }
 
   private renderStatus(): void {
@@ -266,7 +275,15 @@ export class LobbyView {
     if (!this.isHost) return;
     const target = event.target as HTMLInputElement | HTMLSelectElement;
     if (target.id === 'ai-model-all') {
+      if (target.value === MIXED_VALUE) {
+        // Nothing changes yet: the per-AI picker opens with the current picks.
+        this.mixedChosen = true;
+        this.renderModels();
+        byId(this.doc, 'ai-model-list').querySelector<HTMLSelectElement>('select[data-ai-index]')?.focus();
+        return;
+      }
       if (target.value !== '') {
+        this.mixedChosen = false;
         this.picks = this.shownModelPicks().map(() => target.value);
         this.renderModels();
       }

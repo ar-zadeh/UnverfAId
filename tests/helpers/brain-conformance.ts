@@ -7,6 +7,7 @@
 // the inner signal, the returned result, and the fallback after a rejection.
 
 import { isDeepStrictEqual } from 'node:util';
+import { FIXTURE_CONFIG } from './fixture-config.js';
 import {
   BRAIN_FALLBACKS,
   BRAIN_METHODS,
@@ -16,7 +17,7 @@ import {
   type BrainMethod,
   type TableInfo,
 } from '../../src/server/agents/contract.js';
-import { DEFAULT_CONFIG, type GameConfig } from '../../src/shared/protocol.js';
+import { type GameConfig } from '../../src/shared/protocol.js';
 import {
   distinctiveContext,
   scriptedBrainFactory,
@@ -116,7 +117,7 @@ function conformanceArgs(): {
       },
     },
     config: {
-      ...DEFAULT_CONFIG,
+      ...FIXTURE_CONFIG,
       humanCount: 4,
       aiCount: 2,
       turnSeconds: 31,

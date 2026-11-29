@@ -17,7 +17,7 @@ import {
   type TutorialStep,
 } from './tutorialGame.js';
 import { placeTutorialCallout, type TutorialObstacle, type TutorialRect } from './tutorialLayout.js';
-import { FOUND_HTML, LESSONS, spokenText, type Lesson } from './tutorialLessons.js';
+import { LESSONS, spokenText, type Lesson } from './tutorialLessons.js';
 import './tutorial.css';
 
 export const TUTORIAL_VERSION = 12;
@@ -94,6 +94,8 @@ export interface TutorialOptions {
   launch?: { available(): boolean; open(kind: 'create' | 'join'): void };
   /** Deals the role card, as a real game does, when the first lesson asks for it. */
   deal?(): void;
+  /** Back is about to show an earlier step: drop what the table view drew since, so the next state redraws it. */
+  onRewind?(): void;
 }
 
 // ---------------------------------------------------------------------------
@@ -150,7 +152,7 @@ const CHAPTERS: readonly Chapter[] = (() => {
 export const JUMPS: readonly { label: string; step: TutorialStep }[] = Object.freeze([
   { label: 'The room', step: 'briefing' },
   { label: 'The ice breaker', step: 'icebreaker' },
-  { label: 'React and speak', step: 'thumbs_up' },
+  { label: 'React and speak', step: 'reactions' },
   { label: 'The trial', step: 'accuse' },
   { label: 'The verdict', step: 'vote' },
   { label: 'Blackout roles', step: 'lessons' },
@@ -179,6 +181,7 @@ const PREVIEW: readonly [string, string, string][] = [
 
 const WELCOME_HTML =
   '<dialog class="practice-welcome" aria-labelledby="practice-welcome-title" aria-describedby="practice-welcome-description">' +
+  '<button type="button" class="practice-welcome-x" data-practice-decline aria-label="Close" title="Close"><span aria-hidden="true">✕</span></button>' +
   '<div class="practice-welcome-art" aria-hidden="true"></div>' +
   '<div class="practice-welcome-inner">' +
   `<p class="practice-kicker">${MARK}<span>Before you join a table</span></p>` +
@@ -187,7 +190,7 @@ const WELCOME_HTML =
   `<ol class="practice-preview">${PREVIEW.map(([icon, title, text]) => `<li><span class="practice-preview-icon">${icon}</span><b>${title}</b><span class="practice-preview-text">${text}</span></li>`).join('')}</ol>` +
   `<div class="practice-expectation"><span class="practice-expectation-icon">${PACE}</span><p><b>About 9 minutes.</b> Leave whenever you like; next time you can pick up where you left off.</p></div>` +
   '<p class="practice-welcome-live" hidden>Your live table will keep running while you practise. You can close practice to return.</p>' +
-  '<div class="practice-welcome-actions"><button type="button" class="primary" data-practice-start>Start guided practice</button>' +
+  '<div class="practice-welcome-actions"><button type="button" class="primary" data-practice-start autofocus>Start guided practice</button>' +
   '<button type="button" data-practice-restart hidden>Start from the beginning</button>' +
   '<button type="button" data-practice-decline>Skip for now</button></div>' +
   '<div class="practice-jump" hidden><span class="practice-jump-label">Or jump to a chapter</span><div class="practice-jump-chips">' +
@@ -204,6 +207,7 @@ const CARD_HTML =
   `<header class="practice-head">${MARK}<span class="practice-label">Guided practice</span>` +
   '<button type="button" class="practice-rate" data-practice-rate aria-label="Reading speed" title="Reading speed">1×</button>' +
   `<button type="button" class="practice-voice" data-practice-voice aria-label="Read cards aloud" title="Read cards aloud" aria-pressed="true">${SPEAKER}</button>` +
+  '<button type="button" class="practice-min" data-practice-min aria-label="Hide the guide to see the table" title="Hide the guide to see the table"><span aria-hidden="true">–</span></button>' +
   '<button type="button" class="practice-x" data-practice-close aria-label="Exit guided practice"><span aria-hidden="true">✕</span> Exit</button></header>' +
   '<div class="practice-meter">' +
   `<div class="practice-progress" style="grid-template-columns:${CHAPTERS.map((c) => `${c.steps.length}fr`).join(' ')}">` +
@@ -213,9 +217,12 @@ const CARD_HTML =
   `<div class="practice-task" role="status"><span class="practice-task-icon">${CURSOR}${CHECK}</span><span><span class="practice-task-label"></span><span class="practice-task-text"></span></span></div>` +
   '<div class="practice-choices" hidden></div>' +
   '<p class="practice-clock" role="status"></p>' +
-  '<div class="practice-nav"><button type="button" class="primary" data-practice-next></button></div>' +
+  '<div class="practice-nav"><button type="button" class="practice-back" data-practice-back aria-label="Back to the previous step" hidden><span aria-hidden="true">←</span> Back</button>' +
+  '<button type="button" class="primary" data-practice-next></button></div>' +
   '<p class="practice-live" hidden>Your live table keeps running. Exit practice to return.</p>' +
-  '</div></section>';
+  '</div></section>' +
+  // The guide while it is hidden: one button that brings it back, out of the way of the table.
+  `<button type="button" class="practice-restore" data-practice-restore hidden>${MARK}<span>Show guide</span><span class="practice-restore-step"></span></button>`;
 
 const PANELS = '#action, #role-card, #compose';
 /** Room the spotlight leaves on the left, top and right of a speech bubble it joins, so the glow has space. */
@@ -234,6 +241,10 @@ const BRANCHES: readonly { branch: TutorialBranch; name: string; note: string; i
   { branch: 'guardian', name: 'Guardian', note: 'Choose a player and prevent an erase', icon: SHIELD },
   { branch: 'infiltrator', name: 'Infiltrator Mastermind', note: 'Signal a target and confirm an erase', icon: TARGET },
 ];
+
+function setTextOf(element: HTMLElement, text: string): void {
+  if (element.textContent !== text) element.textContent = text;
+}
 
 function isElement(value: unknown): value is Element {
   return typeof value === 'object' && value !== null && (value as Node).nodeType === 1;
@@ -294,6 +305,9 @@ export class Tutorial {
   private readonly spotlight: HTMLElement;
   private readonly hotspot: HTMLElement;
   private readonly glow: HTMLElement;
+  private readonly restore: HTMLButtonElement;
+  /** The guide is hidden so the table can be seen; the practice table keeps going. */
+  private minimized = false;
 
   constructor(
     private readonly root: HTMLElement,
@@ -310,6 +324,7 @@ export class Tutorial {
     this.spotlight = root.querySelector('.practice-spotlight') as HTMLElement;
     this.hotspot = root.querySelector('.practice-hotspot') as HTMLElement;
     this.glow = root.querySelector('.practice-glow') as HTMLElement;
+    this.restore = root.querySelector('.practice-restore') as HTMLButtonElement;
     const voice = options.voice;
     const voiceButton = this.$('[data-practice-voice]');
     voiceButton.hidden = voice === undefined;
@@ -403,6 +418,9 @@ export class Tutorial {
     this.narrated = null;
     this.placementKey = null;
     this.glowing = null;
+    this.minimized = false;
+    this.restore.hidden = true;
+    this.root.classList.remove('practice-minimized');
     this.root.hidden = true;
     this.card.hidden = true;
     this.spotlight.hidden = true;
@@ -486,6 +504,20 @@ export class Tutorial {
     if (target.closest('[data-practice-decline], [data-practice-close]') !== null) return this.close();
     const model = this.model;
     if (model === null) return;
+    if (target.closest('[data-practice-back]') !== null) {
+      if (model.back()) {
+        this.options.onRewind?.();
+        // The same step again (a running turn restarts): its card, voice and glow start over.
+        this.lastStep = null;
+        this.lastClip = null;
+        this.narrated = null;
+        this.glowing = null;
+        this.publish();
+      }
+      return;
+    }
+    if (target.closest('[data-practice-min]') !== null) return this.setMinimized(true);
+    if (target.closest('[data-practice-restore]') !== null) return this.setMinimized(false);
     if (target.closest('[data-practice-next]') !== null) {
       const auto = this.doc.getElementById('auto-send') as HTMLInputElement | null;
       if (auto?.checked === true) {
@@ -583,14 +615,13 @@ export class Tutorial {
       chapter.dataset.kind = tag === 'Optional' ? 'optional' : 'chapter';
       chapter.innerHTML = `<span>${tag}</span>${lesson.chapter.slice(split + 3)}`;
     }
-    const found = step === 'environment' && model.found;
-    const html = found ? FOUND_HTML : lesson.html;
+    const html = lesson.html;
     this.$('#practice-title').textContent = lesson.title;
     const body = this.$('.practice-body');
     if (body.innerHTML !== html) body.innerHTML = html;
 
     // Voice.
-    const clip = found ? 'environment_found' : step;
+    const clip = step;
     if (clip !== this.lastClip) {
       this.lastClip = clip;
       this.options.voice?.say(clip, spokenText(html));
@@ -604,7 +635,9 @@ export class Tutorial {
     const next = this.$('[data-practice-next]') as HTMLButtonElement;
     next.hidden = (model.running && !can) || step === 'lessons';
     next.disabled = !can;
-    next.textContent = lesson.cta ?? 'Continue';
+    // A bot turn plays under the card that started it; its button then skips the rest of the turn.
+    next.textContent = model.running ? 'Continue' : (lesson.cta ?? 'Continue');
+    this.$('[data-practice-back]').hidden = !model.canGoBack;
     this.card.classList.toggle('can-continue', can);
     this.card.classList.toggle('is-running', model.running);
     this.$('.practice-live').hidden = !this.live;
@@ -652,7 +685,12 @@ export class Tutorial {
 
     this.renderClock();
 
+    const counter = this.$('.practice-counter').textContent ?? '';
+    setTextOf(this.$('.practice-restore-step'), counter === '' ? '' : `· ${counter}`);
+
     if (changed) {
+      // A new card always shows, even when the guide was hidden for a running turn.
+      if (this.minimized) this.setMinimized(false, false);
       this.lastStep = step;
       this.saveProgress(model);
       this.placementKey = null;
@@ -717,6 +755,29 @@ export class Tutorial {
     const end = model.pub.phaseEndsAt ?? model.pub.turnEndsAt;
     const left = !model.running || end === null ? 1 : Math.min(1, Math.max(0, (end - model.now) / (TUTORIAL_BOT_SECONDS * 1000)));
     clock.style.setProperty('--left', String(left));
+  }
+
+  /**
+   * Hides the guide so the table shows in full, or brings it back (playtest 2026-11-18). Only the Show guide button
+   * stays on screen; the table keeps every click, so a task can still be done with the guide hidden.
+   */
+  private setMinimized(on: boolean, focus = true): void {
+    if (this.model === null || on === this.minimized) return;
+    this.minimized = on;
+    this.root.classList.toggle('practice-minimized', on);
+    this.card.hidden = on;
+    this.restore.hidden = !on;
+    if (on) {
+      this.spotlight.hidden = true;
+      this.glow.hidden = true;
+      this.hotspot.hidden = true;
+      this.root.classList.remove('practice-dim');
+      if (focus) this.restore.focus({ preventScroll: true });
+    } else {
+      this.placementKey = null;
+      this.layout();
+      if (focus) (this.$('#practice-title') as HTMLElement).focus({ preventScroll: true });
+    }
   }
 
   // ---------------------------------------------------------------------------
