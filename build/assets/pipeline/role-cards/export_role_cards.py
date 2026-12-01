@@ -5,7 +5,8 @@ Usage (from the repository root, Pillow installed):
 
 Writes <key>.webp (640x960, quality 84) and <key>-sign.webp (160x160 crop of the emblem, quality 88)
 for key in hunter, guardian, infiltrator, mastermind. The ready files are already in
-build/assets/runtime/public/cards/; run this only if the source art changes.
+build/assets/runtime/public/cards/; run this only if the source art changes. The source PNGs are made from
+build/assets/reference/role-cards/original/ by patch_card_title.py (the game name line); run that first.
 """
 import os
 import sys

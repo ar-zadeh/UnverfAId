@@ -26,10 +26,11 @@ Done means:
 
 | Path | What |
 | --- | --- |
-| `build/assets/reference/role-cards/01-hunters.png`, `02-guardian.png`, `03-infiltrator.png`, `04-mastermind.png` | The source art, 1024×1536. Each card already prints the title, the team's goal and the role's power. |
+| `build/assets/reference/role-cards/01-hunters.png`, `02-guardian.png`, `03-infiltrator.png`, `04-mastermind.png` | The source art, 1024×1536. Each card already prints the game name "unverifAId" at the top, the title, the team's goal and the role's power. |
+| `build/assets/reference/role-cards/original/` | The same four paintings as first made, which printed the old name "AI AGAINST HUMANITY". `pipeline/role-cards/patch_card_title.py` turns them into the files above. |
 | `build/assets/runtime/public/cards/<key>.webp` | Web copies, 640×960, for `key` in `hunter`, `guardian`, `infiltrator`, `mastermind`. |
 | `build/assets/runtime/public/cards/<key>-sign.webp` | The emblem cropped from each card, 160×160, for the chip. |
-| `build/assets/pipeline/role-cards/export_role_cards.py` | Rebuilds the webp files from the PNGs. Only needed if the art changes; the webp files are already the exact output. |
+| `build/assets/pipeline/role-cards/patch_card_title.py`, `export_role_cards.py` | Rebuild the source PNGs from `original/` (the name line only) and then the webp files from the PNGs. Only needed if the art changes; the PNG and webp files are already the exact output. |
 
 Copy the eight webp files into `src/client/public/cards/`:
 
