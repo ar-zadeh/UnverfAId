@@ -328,7 +328,7 @@ begins with its stable ID in bold. Later tasks cite these IDs.
 5. **FND-STEER-05** THE Steering_Files SHALL reference brief documents as plain paths without file-inclusion reference syntax that embeds a document's content into the session. THE Steering_Files SHALL contain no run of more than 3 consecutive lines copied from any `build/` document other than the templates in `build/00-kiro-implementation.md` section 4, and no embedded or file-included content from `build/assets/`, which covers images, audio, models, and encoded binary data.
 6. **FND-STEER-06** THE Steering_Files `product.md`, `tech.md`, `structure.md`, and `protocol.md` SHALL each contain at most 40 lines, not counting front matter.
 7. **FND-STEER-07** THE Steering_Files SHALL reference brief documents only with the `build/` prefix, following the path mapping in FND-REPO-03, and every `build/` path the Steering_Files reference SHALL resolve to an existing file in the Product_Brief.
-8. **FND-STEER-08** THE Project SHALL contain no Steering_File with `inclusion: always` in `.kiro/steering/` other than `product.md`, `tech.md`, and `structure.md`.
+8. **FND-STEER-08** THE Project SHALL contain no Steering_File with `inclusion: always` in `.kiro/steering/` other than `no-checks.md`, `product.md`, `tech.md`, and `structure.md`. `no-checks.md` is the owner's standing rule that agents run no tests, type checks, builds, or game sessions; it applies to every change, so it is always included.
 
 ### Requirement 18: Optional asset restore (FND-ASSET)
 

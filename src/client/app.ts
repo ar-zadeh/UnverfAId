@@ -1052,7 +1052,9 @@ export class App {
 
   private confirmEndGame(): void {
     if (this.endGameSent) return;
-    if (this.net.getStatus() !== 'open' || !this.send({ t: 'end_game' })) {
+    // During a planned refresh the request is held and sent once the seat is reclaimed (net.ts).
+    const status = this.net.getStatus();
+    if ((status !== 'open' && status !== 'refreshing') || !this.send({ t: 'end_game' })) {
       this.resetEndGame();
       this.hud?.toast('Wait for the connection to return before ending the game.', 'warn');
       return;

@@ -12,6 +12,9 @@
 //   reopened the socket within SILENT_REFRESH_GRACE_MS does the status become `retrying`. Other losses
 //   retry with capped exponential backoff and jitter, and every retry fetches a new ticket (so approval
 //   is checked again).
+// - During a planned refresh of a seated socket, player actions are held (at most MAX_HELD_ACTIONS) and
+//   sent in order right after the welcome that confirms the reclaimed seat. A fallback to `retrying`, a
+//   refused reclaim, a create or join, or no welcome within the grace drops them, as any outage does.
 // - Before `welcome` only create, join, and ping go out. One unsent create or join is kept while
 //   disconnected. Gameplay actions are dropped and never replayed.
 // - Credentials (room, player id, reconnect token, owning account) persist together and are
@@ -59,6 +62,8 @@ export const MAX_CONSECUTIVE_FAILURES = 8;
 export const STABLE_AFTER_MS = 10_000;
 /** A planned refresh that has not reopened the socket within this time shows the normal reconnecting state. */
 export const SILENT_REFRESH_GRACE_MS = 5_000;
+/** Player actions held during a planned refresh; more than this are dropped as if disconnected. */
+export const MAX_HELD_ACTIONS = 32;
 
 const OPEN = 1;
 const MEMBERSHIP_TYPES: ReadonlySet<string> = new Set(['create', 'join', 'ping']);
@@ -176,6 +181,12 @@ export class NetClient {
   private queued: PendingMembership | null = null;
   /** Membership of this tab, in memory. Cleared on 4001 without touching the stored credentials. */
   private seated = false;
+  /**
+   * True from a planned refresh of a seated socket until the new welcome confirms the seat: player actions
+   * sent meanwhile wait in held instead of being dropped.
+   */
+  private holding = false;
+  private held: ClientMessage[] = [];
   private lastName = 'Player';
 
   constructor(
@@ -202,12 +213,22 @@ export class NetClient {
   /** Sends a message under the lifecycle rules. Returns whether it went out or was queued. */
   send(message: ClientMessage): boolean {
     if (message.t === 'create' || message.t === 'join') {
+      // A move to another table makes held actions out of context.
+      this.dropHeld();
       this.lastName = message.name;
       if (!this.isOpen()) {
         this.queued = message;
         return true;
       }
       this.sendMembership(message);
+      return true;
+    }
+    if (this.holding && !MEMBERSHIP_TYPES.has(message.t)) {
+      // A planned refresh: keep the action, in order, for the reclaimed seat.
+      if (this.held.length >= MAX_HELD_ACTIONS) {
+        return false;
+      }
+      this.held.push(message);
       return true;
     }
     if (!this.isOpen()) {
@@ -268,6 +289,11 @@ export class NetClient {
   }
 
   private setStatus(status: NetStatus): void {
+    // Held actions survive only the quiet refresh and the reopened socket waiting for its welcome. Any
+    // other state (retrying, closed, replaced, ...) drops them, as a disconnected client always has.
+    if (status !== 'refreshing' && status !== 'open') {
+      this.dropHeld();
+    }
     if (this.status !== status) {
       this.status = status;
       this.handlers.onStatus(status);
@@ -427,7 +453,8 @@ export class NetClient {
   }
 
   private onOpen(attempt: number): void {
-    if (this.refreshTimer !== null) {
+    // A refresh with held actions keeps its grace running until the welcome; otherwise it is over.
+    if (this.refreshTimer !== null && !this.holding) {
       this.deps.clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
     }
@@ -461,6 +488,10 @@ export class NetClient {
         playerId: current.playerId,
         reconnectToken: current.reconnectToken,
       });
+    }
+    if (this.membershipPending === null) {
+      // No seat to reclaim, so no welcome will come for the held actions.
+      this.dropHeld();
     }
   }
 
@@ -498,6 +529,8 @@ export class NetClient {
       this.membershipPending = null;
       this.seated = true;
     } else if (message.t === 'error' && this.membershipPending !== null) {
+      // The reclaim failed: the held actions have no seat to go to.
+      this.dropHeld();
       const pending = this.membershipPending;
       this.membershipPending = null;
       const stored = this.deps.store.load();
@@ -513,9 +546,32 @@ export class NetClient {
       // Otherwise a rejected create or join keeps any old seat, so `seated` stays as it was.
     }
     this.handlers.onMessage(message);
+    if (message.t === 'welcome') {
+      this.flushHeld();
+    }
+  }
+
+  /** The seat is confirmed again after a planned refresh: send the held actions, oldest first. */
+  private flushHeld(): void {
+    if (this.refreshTimer !== null) {
+      this.deps.clearTimeout(this.refreshTimer);
+      this.refreshTimer = null;
+    }
+    const held = this.held;
+    this.holding = false;
+    this.held = [];
+    for (const message of held) {
+      this.send(message);
+    }
+  }
+
+  private dropHeld(): void {
+    this.holding = false;
+    this.held = [];
   }
 
   private onClose(attempt: number, code: number, reason = ''): void {
+    const wasSeated = this.seated;
     this.detachSocket(false);
     this.stopTimers();
     this.membershipPending = null;
@@ -536,7 +592,7 @@ export class NetClient {
       return;
     }
     if (code === CLOSE_CODES.restart && reason === PLANNED_REFRESH_REASON) {
-      this.refreshNow();
+      this.refreshNow(wasSeated || this.holding);
       return;
     }
     // 1006, 1012, 1013, 1008, 1009, and anything else: back off, then reauthorize with a new ticket.
@@ -550,13 +606,21 @@ export class NetClient {
    * failure falls back to the normal backoff (`retrying`), and so does a socket that has not opened when
    * the grace runs out.
    */
-  private refreshNow(): void {
+  private refreshNow(seated: boolean): void {
     this.begin(true);
+    // Only a seated socket has somewhere to send held actions; the welcome of the reclaim releases them.
+    this.holding = seated;
     const attempt = this.attempt;
     this.refreshTimer = this.deps.setTimeout(() => {
       this.refreshTimer = null;
-      if (attempt === this.attempt && this.status === 'refreshing') {
+      if (attempt !== this.attempt) {
+        return;
+      }
+      if (this.status === 'refreshing') {
         this.setStatus('retrying');
+      } else {
+        // The socket reopened but the seat was not confirmed in time: the held actions are stale.
+        this.dropHeld();
       }
     }, SILENT_REFRESH_GRACE_MS);
   }

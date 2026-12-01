@@ -395,7 +395,8 @@ describe('worker lease', () => {
     const lost = vi.fn();
     const lease = new WorkerLease({ store, epoch: 'epoch-a', onLost: lost });
     await lease.acquire();
-    store.setLease('epoch-b');
+    // The other worker's lease must outlive the 40 s this test advances, or the fake store expires it.
+    store.setLease('epoch-b', 600_000);
     await vi.advanceTimersByTimeAsync(RELAY_LIMITS.leaseRenewMs);
     expect(lost).toHaveBeenCalledTimes(1);
     expect(lease.isHeld).toBe(false);

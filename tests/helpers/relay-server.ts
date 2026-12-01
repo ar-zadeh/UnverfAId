@@ -71,6 +71,8 @@ export async function startRelayServer(options: RelayServerOptions = {}): Promis
       origins: new OriginPolicy({ publicUrl: null, allowHostOrigin: true }),
     },
     gateway,
+    // Wired exactly as src/server/vercel-gateway.ts does: /ready follows the worker lease.
+    readiness: () => gateway.readiness(),
     ...(options.reauthMs === undefined ? {} : { reauthMs: options.reauthMs }),
   });
   return {

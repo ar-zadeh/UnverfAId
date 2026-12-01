@@ -276,7 +276,8 @@ exists, and return to the menu. Account approvals live in Clerk and are unaffect
 Old Function instances keep their open sockets until the 270 s refresh; new connections reach the new
 Function. Between deploys, every player's socket is refreshed every 270 s. The browser treats that close (1012
 "Refreshing game connection.") as a planned refresh: it reconnects at once with a new ticket and reclaims its
-seat, reconnect token, host role, and game view without a notice, a sound, or a "Connection lost" status. Only
+seat, reconnect token, host role, and game view without a notice, a sound, or a "Connection lost" status.
+Anything the player sends during the refresh is held and sent once the seat is back. Only
 when the new socket has not opened within 5 s does it show the normal reconnecting notice.
 
 Roll back with `vercel rollback` (or promote an earlier deployment); running games end the same way.

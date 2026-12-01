@@ -402,7 +402,9 @@ detached as after any transport loss. The browser matches the close reason
 the refresh is silent there too: the client reconnects at once with a new
 ticket, without backoff, a toast, a sound, or the message box's "Connection
 lost" status, and falls back to the normal reconnecting state only when the new
-socket has not opened within 5 seconds or the ticket request fails.
+socket has not opened within 5 seconds or the ticket request fails. Player
+actions sent during the refresh are held and sent in order after the welcome of
+the reclaim; a fallback, a refused reclaim, or a missing welcome drops them.
 
 Close reasons the relay sends: 1008 "Too many pending actions." (over 64 unsent
 frames), 1013 "The game server is temporarily unavailable. Reconnecting." (no

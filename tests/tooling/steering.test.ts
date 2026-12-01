@@ -15,7 +15,8 @@ const SECTION_4_FILE = '00-kiro-implementation.md';
 const MAX_BODY_LINES = 40;
 // Four consecutive matching lines are a violation; three are allowed.
 const COPY_WINDOW = 4;
-const ALWAYS_FILES = ['product.md', 'structure.md', 'tech.md'];
+// no-checks.md is the owner's rule that agents run no checks; it applies to every change, so it is always included too.
+const ALWAYS_FILES = ['no-checks.md', 'product.md', 'structure.md', 'tech.md'];
 const PROTOCOL_FILE = 'protocol.md';
 const PROTOCOL_PATTERNS = ['src/shared/**/*.ts', 'src/server/validation.ts', 'src/client/net.ts'];
 const TECH_SCRIPTS = ['dev', 'dev:server', 'dev:client', 'build', 'start', 'typecheck', 'test', 'assets:restore'];
@@ -540,8 +541,8 @@ describe('FND-STEER-07: build/ references resolve', () => {
   });
 });
 
-describe('FND-STEER-08: only product, tech, and structure are always included', () => {
-  it('FND-STEER-08: exactly product.md, structure.md, and tech.md declare inclusion always', () => {
+describe('FND-STEER-08: only no-checks, product, tech, and structure are always included', () => {
+  it('FND-STEER-08: exactly no-checks.md, product.md, structure.md, and tech.md declare inclusion always', () => {
     expect(alwaysIncluded(steering)).toEqual(ALWAYS_FILES);
   });
 

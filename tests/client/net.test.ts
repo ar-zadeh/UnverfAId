@@ -540,6 +540,103 @@ describe('planned refresh (1012 "Refreshing game connection.")', () => {
     await s.clock.advance(SILENT_REFRESH_GRACE_MS * 2);
     expect(s.net.getStatus()).toBe('closed');
   });
+
+  it('holds what the player sends during the refresh and sends it, in order, once the welcome confirms the seat', async () => {
+    const s = setup({ stored: STORED });
+    const first = await connectOpen(s);
+    first.receive(WELCOME);
+    first.loseWith(1012, PLANNED_REFRESH_REASON);
+    // While the ticket is fetched, and while the new socket waits for its welcome, actions are held, not dropped.
+    expect(s.net.send({ t: 'say', text: 'i was home' })).toBe(true);
+    expect(s.net.send({ t: 'gesture', kind: 'thumbs_up' })).toBe(true);
+    await settle();
+    const second = s.sockets[1];
+    if (second === undefined) throw new Error('no second socket');
+    second.open();
+    expect(s.net.send({ t: 'vote', targetSeat: 2 })).toBe(true);
+    // Only the reclaim has gone out so far; pings are never held.
+    expect(second.sentTypes()).toEqual(['join']);
+    expect(first.sentTypes()).not.toContain('say');
+    second.receive(WELCOME);
+    expect(second.sentMessages()).toEqual([
+      expect.objectContaining({ t: 'join', playerId: PLAYER_ID }),
+      { t: 'say', text: 'i was home' },
+      { t: 'gesture', kind: 'thumbs_up' },
+      { t: 'vote', targetSeat: 2 },
+    ]);
+    // Nothing is held twice: later actions go straight out.
+    expect(s.net.send({ t: 'say', text: 'again' })).toBe(true);
+    expect(second.sentTypes()).toEqual(['join', 'say', 'gesture', 'vote', 'say']);
+  });
+
+  it('drops the held actions when the refresh falls back to retrying, so nothing is sent late or twice', async () => {
+    const s = setup({ stored: STORED });
+    const first = await connectOpen(s);
+    first.receive(WELCOME);
+    s.controls.holdTickets = true;
+    first.loseWith(1012, PLANNED_REFRESH_REASON);
+    expect(s.net.send({ t: 'say', text: 'too late' })).toBe(true);
+    await s.clock.advance(SILENT_REFRESH_GRACE_MS);
+    expect(s.net.getStatus()).toBe('retrying');
+    // Retrying behaves as any outage: new actions are dropped at once.
+    expect(s.net.send({ t: 'say', text: 'offline' })).toBe(false);
+    s.controls.pendingTicket?.release();
+    await settle();
+    const second = s.sockets.at(-1);
+    second?.open();
+    second?.receive(WELCOME);
+    expect(second?.sentTypes()).toEqual(['join']);
+  });
+
+  it('drops the held actions when the reclaim is refused', async () => {
+    const s = setup({ stored: STORED });
+    const first = await connectOpen(s);
+    first.receive(WELCOME);
+    first.loseWith(1012, PLANNED_REFRESH_REASON);
+    s.net.send({ t: 'say', text: 'lost' });
+    await settle();
+    const second = s.sockets[1];
+    second?.open();
+    second?.receive({ t: 'error', message: 'Room ABCD not found.' });
+    second?.receive(WELCOME);
+    expect(second?.sentTypes()).toEqual(['join']);
+  });
+
+  it('drops the held actions when the reopened socket gets no welcome within the grace', async () => {
+    const s = setup({ stored: STORED });
+    const first = await connectOpen(s);
+    first.receive(WELCOME);
+    first.loseWith(1012, PLANNED_REFRESH_REASON);
+    s.net.send({ t: 'say', text: 'stale' });
+    await settle();
+    const second = s.sockets[1];
+    second?.open();
+    await s.clock.advance(SILENT_REFRESH_GRACE_MS);
+    second?.receive(WELCOME);
+    expect(second?.sentTypes()).toEqual(['join']);
+    expect(s.net.getStatus()).toBe('open');
+  });
+
+  it('holds nothing for a socket that had no seat when it was refreshed', async () => {
+    const s = setup();
+    const first = await connectOpen(s);
+    first.loseWith(1012, PLANNED_REFRESH_REASON);
+    expect(s.net.send({ t: 'say', text: 'nobody hears this' })).toBe(false);
+  });
+
+  it('drops the held actions when the player creates or joins another table during the refresh', async () => {
+    const s = setup({ stored: STORED });
+    const first = await connectOpen(s);
+    first.receive(WELCOME);
+    first.loseWith(1012, PLANNED_REFRESH_REASON);
+    s.net.send({ t: 'say', text: 'for the old table' });
+    s.net.send({ t: 'create', name: 'Pat' });
+    await settle();
+    const second = s.sockets[1];
+    second?.open();
+    second?.receive({ t: 'welcome', playerId: PLAYER_ID, roomCode: 'WXYZ', reconnectToken: 'other-token' });
+    expect(second?.sentTypes()).toEqual(['create']);
+  });
 });
 
 describe('close codes, continued', () => {

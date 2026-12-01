@@ -109,10 +109,13 @@ describe('thumbs under the message', () => {
     h.click('#identity-find');
     next(h);
     next(h);
-    next(h);
     expect(step(h)).toBe('speaker');
+    // "See Ash's answer" reveals the answer and opens the reactions card at once: no bot turn plays under
+    // the speaker card (build/12 section 20).
+    next(h);
     frames.step(16);
     frames.step(15_000);
+    // The reactions card waits for its task, so time passing does not move it on.
     expect(step(h)).toBe('reactions');
     expect(h.view().lastReactions).toBe(true);
     expect(h.maybe('#action [data-g]')).toBeNull();

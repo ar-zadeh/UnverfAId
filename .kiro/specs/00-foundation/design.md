@@ -717,7 +717,7 @@ only `VITE_` name (FND-ENV-07). Secret_Variables are the seven names other than
 | `protocol.md` | `inclusion: fileMatch`, `fileMatchPattern: ["src/shared/**/*.ts", "src/server/validation.ts", "src/client/net.ts"]` | The section 4 template with `build/04-protocol-and-state.md`; the four rules from FND-STEER-04. |
 
 Paths are plain text, never `#[[file:…]]` inclusions (FND-STEER-05). No other
-steering file uses `inclusion: always` (FND-STEER-08).
+steering file uses `inclusion: always` except `no-checks.md`, the owner's always-on rule that agents run no checks (FND-STEER-08).
 
 ## Data Models
 

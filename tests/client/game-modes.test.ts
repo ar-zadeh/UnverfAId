@@ -30,7 +30,12 @@ function newTable(config: Partial<ReturnType<typeof lobbyMessage>['config']> = {
 /** A MainMenu on a fresh shell with a recording create handler. */
 function bareMenu(storage: MemoryStorage = new MemoryStorage()) {
   document.body.innerHTML = '<div id="app"></div>';
-  mountShell(document);
+  const app = mountShell(document);
+  // The shell starts hidden and inert until the account gate approves (build/07 section 2.2); happy-dom
+  // refuses focus inside an inert tree, so unlock it the way AccessGate does for an approved player.
+  app.hidden = false;
+  app.inert = false;
+  app.removeAttribute('inert');
   const safe = new SafeStorage(storage);
   const prefs = new PreferenceStore(safe, false);
   const audio = new SilentAudio(() => prefs.get());
@@ -91,6 +96,7 @@ describe('the mode screen (build/18 section 3)', () => {
     m.menu.openEntry('create');
     const dialog = m.$('#mode-dialog') as HTMLDialogElement;
     expect(dialog.open).toBe(true);
+    expect(document.activeElement?.getAttribute('data-mode')).toBe('ai');
     m.$('.mode-card[data-mode="humans"]').click();
     expect(m.created).toEqual(['humans']);
     expect(m.click).toHaveBeenCalledTimes(1);
