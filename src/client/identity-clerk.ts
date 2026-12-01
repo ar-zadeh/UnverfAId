@@ -12,7 +12,6 @@ interface ClerkLike {
   readonly user: { id: string } | null | undefined;
   readonly session: { id: string; getToken(): Promise<string | null> } | null | undefined;
   openSignIn(options?: Record<string, unknown>): void;
-  openSignUp(options?: Record<string, unknown>): void;
   openUserProfile(options?: Record<string, unknown>): void;
   signOut(): Promise<void>;
   mountUserButton(element: HTMLDivElement, options?: Record<string, unknown>): void;
@@ -106,6 +105,8 @@ export class ClerkIdentity implements IdentityProvider {
       await clerk.load({
         ui: { ClerkUI: win.__internal_ClerkUICtor },
         signInFallbackRedirectUrl: '/',
+        // There is no Sign up button, but Clerk's sign-in window still creates the account on a first
+        // sign-in (for example with Google), so that path returns to the game as well.
         signUpFallbackRedirectUrl: '/',
         appearance: {
           variables: {
@@ -150,10 +151,6 @@ export class ClerkIdentity implements IdentityProvider {
 
   openSignIn(): void {
     this.clerk?.openSignIn();
-  }
-
-  openSignUp(): void {
-    this.clerk?.openSignUp();
   }
 
   openProfile(): void {

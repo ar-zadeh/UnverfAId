@@ -1,14 +1,19 @@
 // Relay envelopes and limits (build/09 "Optional distributed gateway and worker").
 // Gateways own browser sockets and send commands to the one worker through a Redis list; the worker
 // owns rooms and answers each gateway on its own Redis channel. Every key lives under a versioned
-// prefix (`aah:v1:`, an internal id that keeps the old letters, decision D-20). Both directions are
+// prefix (`aah:v2:`, an internal id that keeps the old letters, decision D-20). Both directions are
 // validated with strict schemas: unknown keys fail, and a command for another worker epoch, or one
 // that is too old or from too far in the future, is dropped by the worker.
+//
+// Why v2: the production Redis database still holds an older, incompatible relay deployment under
+// `aah:v1:` (its own worker lease and a different command format). Bump the version whenever the
+// envelopes change incompatibly, so two deployments never share a lease, a command list, or tickets,
+// even while both run during a switchover.
 
 import { z } from 'zod';
-import { MAX_FRAME_BYTES } from '../shared/access.js';
+import { CLOSE_CODES, MAX_FRAME_BYTES, PLANNED_REFRESH_REASON } from '../shared/access.js';
 
-export const RELAY_PREFIX = 'aah:v1:';
+export const RELAY_PREFIX = 'aah:v2:';
 
 export interface RelayKeys {
   /** The ordered command list the worker reads. */
@@ -104,8 +109,11 @@ export interface RelayClose {
 export const RELAY_CLOSE = Object.freeze({
   /** The worker epoch changed or the worker stopped: rooms are gone, so the client returns to the menu. */
   restarted: Object.freeze({ code: 1012, reason: 'The game server restarted. Reconnecting.' }),
-  /** Planned refresh before the function's maximum duration. Seats are kept for the reclaim. */
-  refresh: Object.freeze({ code: 1012, reason: 'Refreshing game connection.' }),
+  /**
+   * Planned refresh before the function's maximum duration. Seats are kept for the reclaim, and the
+   * browser recognises the reason (shared with the client) and reconnects without an outage notice.
+   */
+  refresh: Object.freeze({ code: CLOSE_CODES.restart, reason: PLANNED_REFRESH_REASON }),
   unavailable: Object.freeze({ code: 1013, reason: 'The game server is temporarily unavailable. Reconnecting.' }),
   busy: Object.freeze({ code: 1013, reason: 'The game server is busy. Reconnecting.' }),
   slow: Object.freeze({ code: 1013, reason: 'Connection is too slow.' }),

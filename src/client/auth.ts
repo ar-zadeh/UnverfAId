@@ -25,7 +25,6 @@ export interface IdentityProvider {
   sessionId(): string | null;
   getToken(): Promise<string | null>;
   openSignIn(): void;
-  openSignUp(): void;
   openProfile(): void;
   signOut(): Promise<void>;
   /** Mounts the provider's user menu. Returns false when it has none (a Sign out button is shown). */
@@ -57,7 +56,7 @@ export interface AccessGateOptions {
 type Lock = { title: string; message: string; buttons?: ('request' | 'refresh' | 'profile')[] };
 
 export const LOCKS = Object.freeze({
-  signedOut: { title: 'Your seat starts here.', message: 'Sign up or sign in, then wait for the game owner to approve your access.' },
+  signedOut: { title: 'Your seat starts here.', message: 'Sign in, then wait for the game owner to approve your access.' },
   checking: { title: 'Checking your access…', message: 'Confirming your account and owner approval.' },
   reconnecting: { title: 'Checking your access…', message: 'Confirming your account before reconnecting.' },
   unavailableSignIn: { title: 'Sign-in is unavailable', message: 'The sign-in service did not load. Check your connection and retry.' },
@@ -99,7 +98,6 @@ export class AccessGate {
     this.doc = options.doc;
     const doc = this.doc;
     byId(doc, 'account-sign-in').addEventListener('click', () => options.identity.openSignIn());
-    byId(doc, 'account-sign-up').addEventListener('click', () => options.identity.openSignUp());
     byId(doc, 'account-sign-out').addEventListener('click', () => void options.identity.signOut());
     byId(doc, 'account-retry').addEventListener('click', () => void this.start());
     byId(doc, 'access-refresh').addEventListener('click', () => void this.refresh());
@@ -158,7 +156,6 @@ export class AccessGate {
     const signedIn = userId !== null;
     byId(doc, 'account-signed-out').hidden = signedIn;
     byId<HTMLButtonElement>(doc, 'account-sign-in').disabled = signedIn || !this.loaded;
-    byId<HTMLButtonElement>(doc, 'account-sign-up').disabled = signedIn || !this.loaded;
     const user = byId(doc, 'account-user');
     if (signedIn && user.hidden) {
       const mounted = this.options.identity.mountUserButton(user);

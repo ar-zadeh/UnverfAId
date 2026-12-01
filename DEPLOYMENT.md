@@ -26,7 +26,7 @@ marked *build* are read when the client is built.
 | `VITE_CLERK_PUBLISHABLE_KEY` | yes, *build* | Public Clerk key embedded in the browser bundle. Changing it needs a rebuild. |
 | `CLERK_SECRET_KEY` | yes | Clerk secret key for live user and session checks. |
 | `GAME_OWNER_EMAIL` | yes | Verified primary email of the owner who approves players. |
-| `APP_PUBLIC_URL` | yes | Public `https://` URL with no credentials or path, for example `https://game.example.com`. It is the only browser origin the server accepts. |
+| `APP_PUBLIC_URL` | yes | Public `https://` URL with no credentials or path, for example `https://game.example.com` for a self-hosted server (the hosted game on Vercel uses `https://unverifaid.vercel.app`). It is the only browser origin the server accepts. |
 | `PORT` | no | Listening port. Default 3000. |
 | `BIND_HOST` | no | Address to bind in production: an IP such as `0.0.0.0` (default) or `::`. Development always binds `127.0.0.1` and ignores this. |
 | `TRUSTED_PROXIES` | no | Comma-separated IPs or CIDR subnets of your reverse proxy. Only these peers may supply `X-Forwarded-For`. Blank trusts none. |
@@ -159,6 +159,10 @@ The Vercel arrangement is the "optional distributed hosting" row of build/09: a 
 and one persistent worker. `vercel.json` describes it. `npm run dev`, `npm start`, and the Docker image above
 do not use any of it.
 
+The hosted game's public address is `https://unverifaid.vercel.app`, and `APP_PUBLIC_URL` must be exactly
+that origin. The older address `bori-no-workethic.vercel.app` redirects there, so players who open it land
+on the right origin; the gateway accepts no other origin.
+
 | Part | What it is | What it does |
 | --- | --- | --- |
 | Client | `dist/client`, built by `npm run build` on Vercel and served from its CDN | `/`, `/access-review` (rewritten to `index.html`), and the hashed assets |
@@ -174,13 +178,13 @@ keeps everything about a browser socket and an account; the worker keeps everyth
 | Concern | Runs on | How |
 | --- | --- | --- |
 | Clerk session and approval checks for `/api/auth/*` | Gateway | Same router and access service as the single process |
-| Socket tickets | Gateway, stored in Redis | `aah:v1:ticket:<ticket>` written with `SET EX 20 NX`, consumed with `GETDEL` and checked against the origin, so the ticket request and the upgrade may reach different Function instances |
+| Socket tickets | Gateway, stored in Redis | `aah:v2:ticket:<ticket>` written with `SET EX 20 NX`, consumed with `GETDEL` and checked against the origin, so the ticket request and the upgrade may reach different Function instances |
 | Upgrade admission (path, ticket, origin, live approval, 8 s deadline) | Gateway | Unchanged; then the socket is relayed |
 | Client address for per-IP limits | Gateway | First entry of `x-vercel-forwarded-for`, sent with the `connect` command |
 | Protocol heartbeat (30 s ping, terminate on a missed pong) | Gateway | On the real browser socket |
 | 30-second reauthorization | Gateway | Each Function instance rechecks the sessions of its own sockets |
 | Closing an account's sockets when the owner denies it | Gateway, then worker | The deciding instance closes its own sockets and queues a `revoke` command; the worker closes that account's sockets on every gateway with 4003 |
-| Access-request serialization | Gateway, lock in Redis | `aah:v1:lock:access:<userId>`, so two instances cannot send the first owner email twice |
+| Access-request serialization | Gateway, lock in Redis | `aah:v2:lock:access:<userId>`, so two instances cannot send the first owner email twice |
 | Rooms, seats, host role, lobby grace, takeover (4001), empty-room sweep | Worker | Unchanged Runtime; each relayed connection looks like a WebSocket to it |
 | Room capacity, running games, model calls, per-connection and per-IP create and start limits | Worker | Unchanged; one worker means one set of counters |
 | Bounds per browser socket | Gateway | 64 unsent frames (1008), 1 MiB of unread output (1013 "Connection is too slow.") |
@@ -190,10 +194,16 @@ keeps everything about a browser socket and an account; the worker keeps everyth
 | `/ready` | Gateway | 200 when accounts are configured and a worker holds the lease; otherwise 503 with `accounts_not_configured`, `worker_unavailable`, or `relay_unavailable` |
 | Shutdown | Worker | On SIGTERM: stop reading commands, close every relayed socket with 1012, abort rooms, finish publishing, release the lease, close Redis |
 
-The relay keys live under `aah:v1:` (the internal prefix keeps the old letters, decision D-20): the
+The relay keys live under `aah:v2:` (the internal prefix keeps the old letters, decision D-20): the
 `commands` list (at most 2,000 entries, expires 120 s after the last push), the `worker` lease (30 s,
 renewed every 10 s), one `gateway:<id>` channel per Function instance, `ticket:<ticket>`, and
 `lock:<name>`. Use a Redis database of its own for each environment.
+
+The prefix is `aah:v2:` because the production Redis database still holds an older, incompatible relay
+deployment under `aah:v1:`, with its own worker lease and a different command format. This deployment
+never reads or writes those keys, so the two cannot take each other's lease or commands, even while both
+run during the switchover. Once the old deployment is gone, its `aah:v1:` keys expire on their own (the
+command list 120 s after its last push, the lease 30 s after its last renewal).
 
 ### Settings
 
@@ -206,7 +216,7 @@ environment variables too. Nothing is read from `.env` or `game-access.config.js
 | `VITE_CLERK_PUBLISHABLE_KEY` | Client build (read when Vercel runs `npm run build`) | yes |
 | `CLERK_SECRET_KEY` | Gateway | yes |
 | `GAME_OWNER_EMAIL` | Gateway | yes |
-| `APP_PUBLIC_URL` | Gateway | yes: the exact `https://` origin players open, such as the production domain. It is the only origin the gateway accepts, so a preview URL or a second domain is refused with 403 |
+| `APP_PUBLIC_URL` | Gateway | yes: the exact `https://` origin players open, `https://unverifaid.vercel.app` for the hosted game. It is the only origin the gateway accepts, so a preview URL or a second domain is refused with 403 |
 | `OPENROUTER_API_KEY` (or `XAI_API_KEY`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`) | Worker | for live AI players; without any key the worker plays the scripted AI |
 | `RESEND_API_KEY`, `APPROVAL_EMAIL_FROM` | Gateway | no: owner notification email |
 | `CLERK_JWT_KEY`, `CLERK_API_URL` | Gateway | no |
@@ -245,7 +255,7 @@ vercel link            # once, to the project that holds the settings above
 vercel deploy --prod
 ```
 
-Then check `https://<domain>/health` (200) and `https://<domain>/ready`: it answers 503 with
+Then check `https://unverifaid.vercel.app/health` (200) and `https://unverifaid.vercel.app/ready`: it answers 503 with
 `worker_unavailable` until the worker holds the lease, which takes a few seconds after the daemon starts,
 and up to 30 s when the previous worker crashed without releasing it. The worker logs
 `[worker] Holding the worker lease; serving rooms`.
@@ -264,8 +274,10 @@ any socket of the old epoch with 1012. Browsers reconnect with a new ticket, fin
 exists, and return to the menu. Account approvals live in Clerk and are unaffected.
 
 Old Function instances keep their open sockets until the 270 s refresh; new connections reach the new
-Function. Between deploys, every player's socket is refreshed every 270 s: the browser shows the usual short
-"reconnecting" notice and reclaims its seat, reconnect token, host role, and game view.
+Function. Between deploys, every player's socket is refreshed every 270 s. The browser treats that close (1012
+"Refreshing game connection.") as a planned refresh: it reconnects at once with a new ticket and reclaims its
+seat, reconnect token, host role, and game view without a notice, a sound, or a "Connection lost" status. Only
+when the new socket has not opened within 5 s does it show the normal reconnecting notice.
 
 Roll back with `vercel rollback` (or promote an earlier deployment); running games end the same way.
 

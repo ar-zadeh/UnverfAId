@@ -3,6 +3,7 @@ import {
   BACKOFF_CAP_MS,
   MAX_CONSECUTIVE_FAILURES,
   NetClient,
+  SILENT_REFRESH_GRACE_MS,
   STABLE_AFTER_MS,
   backoffDelay,
   createMembershipStore,
@@ -13,7 +14,7 @@ import {
   type StoredMembership,
 } from '../../src/client/net.js';
 import type { ClientMessage, ServerMessage } from '../../src/shared/protocol.js';
-import { ROOM_LEAVE_REASON, type AccessStatus } from '../../src/shared/access.js';
+import { PLANNED_REFRESH_REASON, ROOM_LEAVE_REASON, type AccessStatus } from '../../src/shared/access.js';
 import { createFakeClock, settle } from '../helpers/fake-clock.js';
 import type { Timer } from '../../src/server/services.js';
 
@@ -26,7 +27,7 @@ class FakeSocket implements SocketLike {
   closedWith: { code?: number; reason?: string } | null = null;
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: unknown }) => void) | null = null;
-  onclose: ((event: { code: number }) => void) | null = null;
+  onclose: ((event: { code: number; reason?: string }) => void) | null = null;
   onerror: (() => void) | null = null;
 
   constructor(
@@ -48,9 +49,9 @@ class FakeSocket implements SocketLike {
   receive(message: ServerMessage | string): void {
     this.onmessage?.({ data: typeof message === 'string' ? message : JSON.stringify(message) });
   }
-  loseWith(code: number): void {
+  loseWith(code: number, reason = ''): void {
     this.readyState = 3;
-    this.onclose?.({ code });
+    this.onclose?.({ code, reason });
   }
   sentTypes(): string[] {
     return this.sent.map((frame) => (JSON.parse(frame) as { t: string }).t);
@@ -452,6 +453,96 @@ describe('close codes', () => {
     expect(s.tickets.count).toBe(2);
     expect(s.sockets).toHaveLength(2);
   });
+
+  it('a 1012 restart (any reason but the planned refresh) still backs off and reports retrying', async () => {
+    const s = setup();
+    const socket = await connectOpen(s);
+    socket.loseWith(1012, 'The game server restarted. Reconnecting.');
+    expect(s.net.getStatus()).toBe('retrying');
+    await settle();
+    expect(s.tickets.count).toBe(1);
+  });
+});
+
+describe('planned refresh (1012 "Refreshing game connection.")', () => {
+  const STORED: StoredMembership = {
+    accountId: 'user_pat',
+    roomCode: 'ABCD',
+    playerId: PLAYER_ID,
+    reconnectToken: 'secret-token',
+    name: 'Pat',
+  };
+
+  it('reconnects at once with a new ticket, stays quiet as refreshing, and reclaims the seat', async () => {
+    const s = setup({ stored: STORED });
+    const first = await connectOpen(s);
+    first.receive(WELCOME);
+    s.statuses.length = 0;
+
+    first.loseWith(1012, PLANNED_REFRESH_REASON);
+    expect(s.net.getStatus()).toBe('refreshing');
+    // No backoff: the ticket is fetched without moving the clock.
+    await settle();
+    expect(s.tickets.count).toBe(2);
+    const second = s.sockets[1];
+    if (second === undefined) throw new Error('no second socket');
+    expect(second.protocols[1]).not.toBe(first.protocols[1]);
+    second.open();
+    expect(s.net.getStatus()).toBe('open');
+    expect(second.sentMessages()[0]).toEqual(expect.objectContaining({
+      t: 'join',
+      roomCode: 'ABCD',
+      playerId: PLAYER_ID,
+      reconnectToken: 'secret-token',
+    }));
+    // The whole refresh was refreshing, then open: never retrying.
+    expect(s.statuses).toEqual(['refreshing', 'open']);
+    // The grace timer is gone: nothing turns the open socket into an outage later.
+    await s.clock.advance(SILENT_REFRESH_GRACE_MS * 2);
+    expect(s.net.getStatus()).toBe('open');
+  });
+
+  it('falls back to retrying when the new socket has not opened within the grace', async () => {
+    const s = setup({ stored: STORED });
+    const first = await connectOpen(s);
+    first.receive(WELCOME);
+    s.controls.holdTickets = true;
+    first.loseWith(1012, PLANNED_REFRESH_REASON);
+    await settle();
+    expect(s.net.getStatus()).toBe('refreshing');
+    await s.clock.advance(SILENT_REFRESH_GRACE_MS - 1);
+    expect(s.net.getStatus()).toBe('refreshing');
+    await s.clock.advance(1);
+    expect(s.net.getStatus()).toBe('retrying');
+    // The same attempt still completes and reopens the game.
+    s.controls.pendingTicket?.release();
+    await settle();
+    s.sockets.at(-1)?.open();
+    expect(s.net.getStatus()).toBe('open');
+  });
+
+  it('a ticket failure during a refresh uses the normal backoff', async () => {
+    const s = setup({ stored: STORED });
+    const first = await connectOpen(s);
+    s.controls.ticketStatus = 503;
+    first.loseWith(1012, PLANNED_REFRESH_REASON);
+    await settle();
+    expect(s.net.getStatus()).toBe('retrying');
+    expect(s.sockets).toHaveLength(1);
+  });
+
+  it('an explicit close during a refresh cancels it', async () => {
+    const s = setup({ stored: STORED });
+    const first = await connectOpen(s);
+    s.controls.holdTickets = true;
+    first.loseWith(1012, PLANNED_REFRESH_REASON);
+    s.net.close();
+    await s.clock.advance(SILENT_REFRESH_GRACE_MS * 2);
+    expect(s.net.getStatus()).toBe('closed');
+  });
+});
+
+describe('close codes, continued', () => {
 
   it('an explicit close cancels pending timers and attempts', async () => {
     const s = setup();

@@ -322,6 +322,14 @@ export class App {
       if (status === 'open') this.outageNoticed = false;
       return;
     }
+    if (status === 'refreshing') {
+      // A planned connection refresh (build/09): the socket is reopened at once and the seat reclaimed.
+      // The view, running effects, sounds and the message box stay as they are, with no notice. The seat
+      // counts again only after the next welcome, so a failed reclaim still returns to the menu. If the
+      // refresh takes too long the client reports `retrying`, and the normal outage handling below runs.
+      this.seated = false;
+      return;
+    }
     // Any loss: the next snapshot is fresh and never replays elimination effects.
     const wasInRoom = this.seated || this.screen !== 'landing';
     this.seated = false;

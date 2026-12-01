@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { RELAY_LIMITS } from '../../src/server/relay-protocol.js';
+import { RELAY_LIMITS, RELAY_PREFIX, relayKeys } from '../../src/server/relay-protocol.js';
 import { CLIENT_ROUTES } from '../../src/server/app.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -44,6 +44,17 @@ describe('vercel.json', () => {
   it('refreshes relayed sockets well before the Function limit', () => {
     const maxMs = (vercel.functions['api/server.ts']?.maxDuration ?? 0) * 1000;
     expect(RELAY_LIMITS.refreshMs).toBeLessThanOrEqual(maxMs - 20_000);
+  });
+
+  it('keeps every relay key under aah:v2:, apart from the older aah:v1: deployment in the same Redis', () => {
+    expect(RELAY_PREFIX).toBe('aah:v2:');
+    const keys = relayKeys();
+    for (const key of [keys.commands, keys.worker, keys.gateway('gw'), keys.ticket('t'), keys.lock('access:user_x')]) {
+      expect(key.startsWith('aah:v2:'), key).toBe(true);
+      expect(key.startsWith('aah:v1:'), key).toBe(false);
+    }
+    expect(keys.worker).toBe('aah:v2:worker');
+    expect(keys.commands).toBe('aah:v2:commands');
   });
 
   it('runs exactly one worker daemon from Dockerfile.worker with the verified field names, probed on 8081', () => {

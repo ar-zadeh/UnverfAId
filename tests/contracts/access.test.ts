@@ -376,6 +376,7 @@ describe('CON-ACC-06 Principal and export surface', () => {
     const access = await import('../../src/shared/access.js');
     const names = Object.keys(access).sort();
     expect(access.ROOM_LEAVE_REASON).toBe('Leaving room');
+    expect(access.PLANNED_REFRESH_REASON).toBe('Refreshing game connection.');
     expect(names).toStrictEqual(
       [
         'ACCESS_DECISIONS',
@@ -394,6 +395,7 @@ describe('CON-ACC-06 Principal and export surface', () => {
         'HEARTBEAT_INTERVAL_MS',
         'MAX_FRAME_BYTES',
         'OkResponseSchema',
+        'PLANNED_REFRESH_REASON',
         'ROOM_LEAVE_REASON',
         'RequestsPageSchema',
         'ReviewOffsetSchema',

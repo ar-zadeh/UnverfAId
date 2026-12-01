@@ -12,7 +12,7 @@ function sdk() {
     session: { id: 'sess_one', getToken: vi.fn(() => Promise.resolve('dummy-token')) },
     load: vi.fn(() => Promise.resolve()),
     addListener: vi.fn(() => () => undefined),
-    openSignIn: vi.fn(), openSignUp: vi.fn(), openUserProfile: vi.fn(),
+    openSignIn: vi.fn(), openUserProfile: vi.fn(),
     signOut: vi.fn(() => Promise.resolve()),
     mountUserButton: vi.fn(), unmountUserButton: vi.fn(),
   };

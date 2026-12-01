@@ -68,7 +68,7 @@ return 0
 export interface RedisRelayStoreOptions {
   /** REDIS_URL. Never logged. */
   url: string;
-  /** Key prefix. Default `aah:v1:`. Tests use a disposable prefix. */
+  /** Key prefix. Default `aah:v2:`. Tests use a disposable prefix. */
   prefix?: string;
   log?: (line: string) => void;
   limits?: Pick<typeof RELAY_LIMITS, 'maxQueuedCommands' | 'commandsExpirySeconds'>;

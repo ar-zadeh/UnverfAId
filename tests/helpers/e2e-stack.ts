@@ -299,7 +299,7 @@ export async function startStack(extraEnv: Record<string, string> = {}, options:
     load: () => Promise.resolve(),
     get user() { return signedIn ? { id: ids.userId } : null; },
     get session() { return signedIn ? { id: ids.sessionId, getToken: () => Promise.resolve(token) } : null; },
-    openSignIn() {}, openSignUp() {}, openUserProfile() {},
+    openSignIn() {}, openUserProfile() {},
     signOut() { signedIn = false; listeners.forEach((l) => l({})); return Promise.resolve(); },
     mountUserButton(el) { el.textContent = 'account'; }, unmountUserButton(el) { el.textContent = ''; },
     addListener(l) { listeners.add(l); return () => listeners.delete(l); },

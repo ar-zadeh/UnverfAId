@@ -14,7 +14,7 @@
 // instead of closing it: the seat stays bound for up to 10 seconds, so the room never sees the
 // player leave, and the browser's reclaim from its new socket replaces it.
 //
-// WorkerLease holds `aah:v1:worker`: SET NX PX 30000 retried every second, renewed every 10
+// WorkerLease holds `aah:v2:worker`: SET NX PX 30000 retried every second, renewed every 10
 // seconds by compare-and-PEXPIRE, released by compare-and-DEL. A failed or lost renewal calls
 // `onLost`, and the worker stops so two revisions never own rooms together.
 

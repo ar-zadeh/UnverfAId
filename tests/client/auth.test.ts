@@ -31,7 +31,6 @@ class FakeIdentity implements IdentityProvider {
     return Promise.resolve(this.user === null ? null : `token-${this.user}`);
   }
   openSignIn(): void {}
-  openSignUp(): void {}
   openProfile(): void {}
   signOut(): Promise<void> {
     this.user = null;
@@ -152,7 +151,11 @@ describe('the access gate', () => {
     const t = setup();
     await t.gate.start();
     expect(t.title()).toBe(LOCKS.signedOut.title);
+    expect(document.getElementById('access-message')?.textContent).toBe('Sign in, then wait for the game owner to approve your access.');
     expect((document.getElementById('account-sign-in') as HTMLButtonElement).disabled).toBe(false);
+    // Signing in is the only step: there is no separate Sign up button.
+    expect(document.getElementById('account-sign-up')).toBeNull();
+    expect([...document.querySelectorAll('#account-signed-out button')].map((button) => button.textContent)).toEqual(['Sign in']);
     t.identity.user = 'user_alice';
     let next: Response = json(200, unverifiedAccount('alice'));
     t.session(() => next);

@@ -45,7 +45,8 @@ not a prerequisite for the first playable game.
 
 The distributed row is implemented for Vercel (decision D-22): the CDN serves `dist/client`, one Vercel
 Function (`api/server.ts`) is the gateway, one Vercel daemon (`Dockerfile.worker`) is the worker, and
-`REDIS_URL` connects them. DEPLOYMENT.md "Vercel" is the operator guide. The single process stays the
+`REDIS_URL` connects them. DEPLOYMENT.md "Vercel" is the operator guide. The hosted game's public address,
+and so its `APP_PUBLIC_URL`, is `https://unverifaid.vercel.app`. The single process stays the
 local and self-hosted arrangement and uses none of it.
 
 Proposed server modules are `auth.ts`, `access.ts`, `socket-tickets.ts`,
@@ -191,7 +192,7 @@ game pings run every 20 seconds and `pong.now` synchronizes countdowns.
 | 4003 | Sign-in/approval required | Stop game retries; refresh account status first |
 | 1008 | Excessive or invalid queued relay actions | Surface the failure; do not replay rejected actions |
 | 1009 | Frame too large | Never resend the invalid frame |
-| 1012 | Planned refresh or server restart | Reauthorize and reclaim if the room still exists |
+| 1012 | Planned refresh or server restart | Reauthorize and reclaim if the room still exists; for the relay's planned refresh (reason `PLANNED_REFRESH_REASON`, "Refreshing game connection.") reconnect at once and quietly, and show the normal reconnecting state only after 5 s without a socket |
 | 1013 | Temporary pressure or service unavailable | Back off before retrying |
 | 1006 | Unexpected transport loss | Back off and reauthorize |
 
@@ -271,8 +272,11 @@ prefetch work through its own concurrency/backoff policy.
 
 Keep the app hidden and inert until approved. Distinguish signed out, checking,
 unverified, pending, denied, temporarily unavailable, and approved states.
-Provide sign-in/up, verify email, request/retry notification, check approval,
-and sign-out actions as appropriate. Only owners get the review interface;
+Provide sign-in, verify email, request/retry notification, check approval,
+and sign-out actions as appropriate. There is no separate sign-up step: a
+player signs in (the identity provider's sign-in window creates the account on
+a first sign-in) and then waits for the owner's approval. Only owners get the
+review interface;
 server checks still authorize every operation.
 
 Load identity controls with a deadline and retry action through supported SDK
@@ -345,16 +349,20 @@ lock release), `relay-gateway.ts`, `relay-worker.ts` (relayed sockets, the worke
 Function), and `worker.ts` (the daemon). `api/server.ts` re-exports the Function's Node HTTP server.
 
 Keep one room authority. Gateways authenticate and forward trusted principals;
-browsers cannot access Redis. Version the private relay namespace, for example
-`aah:v1:`, separately per environment.
+browsers cannot access Redis. Version the private relay namespace separately
+per environment. The Vercel deployment uses `aah:v2:`: the production Redis
+database still holds an older, incompatible relay deployment under `aah:v1:`,
+and a new prefix keeps the two from sharing a lease, a command list, or tickets
+during a switchover. Bump the version whenever the envelopes change
+incompatibly.
 
 | Storage | Purpose | Baseline bound |
 | --- | --- | --- |
-| `aah:v1:commands` list | Ordered commands to worker | 2,000 entries; 120 s expiry after last push |
-| `aah:v1:worker` lease | Sole worker's UUID epoch | 30 s TTL, renewed each 10 s |
-| `aah:v1:gateway:<id>` channel | Events for one gateway | Confirm subscription before admitting sockets |
-| `aah:v1:ticket:<ticket>` | Cross-gateway ticket | 20 s expiry, atomic consume |
-| `aah:v1:lock:access:<userId>` | Per-user access-request lock across gateways | 15 s expiry; wait at most 8 s, then 503 |
+| `aah:v2:commands` list | Ordered commands to worker | 2,000 entries; 120 s expiry after last push |
+| `aah:v2:worker` lease | Sole worker's UUID epoch | 30 s TTL, renewed each 10 s |
+| `aah:v2:gateway:<id>` channel | Events for one gateway | Confirm subscription before admitting sockets |
+| `aah:v2:ticket:<ticket>` | Cross-gateway ticket | 20 s expiry, atomic consume |
+| `aah:v2:lock:access:<userId>` | Per-user access-request lock across gateways | 15 s expiry; wait at most 8 s, then 503 |
 
 Commands carry `gateway`, `connection`, `epoch`, `at`, and `connect` (principal,
 IP), `message` (wire data; `binary: true` for a binary frame), `disconnect`
@@ -389,7 +397,12 @@ is dropped) until the browser reclaims it from its new socket; the reclaim
 replaces the old socket without a 4001 and sends a fresh snapshot. Other players
 never see the seat drop, and the game does not count the player as away (for
 the Audience check or the Mastermind handover). A seat not reclaimed in time is
-detached as after any transport loss.
+detached as after any transport loss. The browser matches the close reason
+(`PLANNED_REFRESH_REASON` in `src/shared/access.ts`, shared by both sides), so
+the refresh is silent there too: the client reconnects at once with a new
+ticket, without backoff, a toast, a sound, or the message box's "Connection
+lost" status, and falls back to the normal reconnecting state only when the new
+socket has not opened within 5 seconds or the ticket request fails.
 
 Close reasons the relay sends: 1008 "Too many pending actions." (over 64 unsent
 frames), 1013 "The game server is temporarily unavailable. Reconnecting." (no

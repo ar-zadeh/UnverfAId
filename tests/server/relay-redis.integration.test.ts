@@ -1,7 +1,7 @@
 // The real Redis relay store (src/server/relay-store.ts) against a disposable Redis database.
 // Skipped unless RUN_REDIS_INTEGRATION=1 and REDIS_URL are both set (build/09 "Environment
 // contract"). Every key uses a fresh `aah:test:<uuid>:` prefix and is deleted afterwards, so the
-// test never touches the `aah:v1:` keys of a running deployment, but use a database of its own.
+// test never touches the `aah:v2:` keys of a running deployment, but use a database of its own.
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { RELAY_LIMITS } from '../../src/server/relay-protocol.js';

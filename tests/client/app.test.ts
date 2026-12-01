@@ -175,6 +175,51 @@ describe('screens and lobby messages', () => {
 });
 
 describe('connection and session handling', () => {
+  it('a planned refresh reconnects silently: no toast, no sound stop, the message box stays connected, and the view is kept', () => {
+    const spy = audioSpy();
+    const h = mountHud({ deps: { createAudio: () => spy.audio } });
+    const table = aiTable('day_discussion', { discussionRound: 1, turn: turnFor(1, 30_000), upcomingSpeakers: [2, 3] });
+    inGame(h, table);
+    const status = (): string => h.$('#compose-status').textContent ?? '';
+    const before = status();
+    const stops = spy.calls.filter((c) => c === 'stop').length;
+    const html = h.$('#game').innerHTML;
+
+    h.net.setStatus('refreshing');
+    expect(h.$('#toasts').children).toHaveLength(0);
+    expect(spy.calls.filter((c) => c === 'stop')).toHaveLength(stops);
+    expect(status()).toBe(before);
+    expect(status()).not.toContain('Connection lost');
+    expect(h.$('#game').innerHTML).toBe(html);
+    expect(h.app.currentScreen()).toBe('game');
+
+    // The reclaim brings the same snapshot back: a restore, still without a notice.
+    h.net.setStatus('open');
+    h.receive({ t: 'welcome', playerId: humanAt(table, 1), roomCode: 'QMTR', reconnectToken: 'tok' });
+    h.state(table, humanAt(table, 1), HUD_START_MS);
+    expect(h.$('#toasts').children).toHaveLength(0);
+    expect(status()).not.toContain('Connection lost');
+    expect(h.app.snapshot().pub).not.toBeNull();
+  });
+
+  it('a planned refresh that turns into an outage shows the normal reconnecting toast once', () => {
+    const h = mountHud();
+    inGame(h, aiTable('day_discussion'));
+    h.net.setStatus('refreshing');
+    expect(h.$('#toasts').children).toHaveLength(0);
+    h.net.setStatus('retrying');
+    expect([...h.$('#toasts').children].map((t) => t.textContent)).toEqual(['Connection lost. Reconnecting…']);
+    expect(h.$('#compose-status').textContent).toContain('Connection lost');
+  });
+
+  it('a failed reclaim after a planned refresh still returns to the landing', () => {
+    const h = mountHud();
+    inGame(h, aiTable('day_discussion'));
+    h.net.setStatus('refreshing');
+    h.net.setStatus('open');
+    h.receive({ t: 'error', message: 'Room QMTR not found.' });
+    expect(h.app.currentScreen()).toBe('landing');
+  });
   it('a replaced tab returns to the landing with the takeover message and keeps the stored session', () => {
     const h = mountHud();
     inGame(h, aiTable('day_discussion'));

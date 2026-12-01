@@ -211,6 +211,13 @@ export const GAME_PING_INTERVAL_MS = 20_000;
 /** Normal WebSocket close reason used only for a deliberate room leave, not transport recovery. */
 export const ROOM_LEAVE_REASON = 'Leaving room';
 
+/**
+ * Close reason of a relay gateway's planned connection refresh, sent with code 1012 before the hosting
+ * platform's connection limit (build/09 "Optional distributed gateway and worker"). The browser reconnects
+ * at once and quietly; the worker keeps the seat bound until the reclaim. Any other 1012 is a restart.
+ */
+export const PLANNED_REFRESH_REASON = 'Refreshing game connection.';
+
 /** Close codes from the 09 "Liveness and close codes" table. */
 export const CLOSE_CODES = Object.freeze({
   sessionReplaced: SESSION_REPLACED_CLOSE_CODE,

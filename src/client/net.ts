@@ -7,8 +7,11 @@
 // - One current attempt. A stale ticket promise or socket event from an older attempt is ignored.
 // - A fresh ticket before every connection attempt. The ticket travels only in the subprotocol list.
 // - Close 4001 stops retries and clears only the in-memory membership. 4003 stops game retries and
-//   asks for reauthorization. Other losses retry with capped exponential backoff and jitter, and
-//   every retry fetches a new ticket (so approval is checked again).
+//   asks for reauthorization. A relay gateway's planned refresh (1012 with PLANNED_REFRESH_REASON)
+//   reconnects at once with a new ticket under the quiet `refreshing` status; only when that has not
+//   reopened the socket within SILENT_REFRESH_GRACE_MS does the status become `retrying`. Other losses
+//   retry with capped exponential backoff and jitter, and every retry fetches a new ticket (so approval
+//   is checked again).
 // - Before `welcome` only create, join, and ping go out. One unsent create or join is kept while
 //   disconnected. Gameplay actions are dropped and never replayed.
 // - Credentials (room, player id, reconnect token, owning account) persist together and are
@@ -21,6 +24,7 @@ import {
   AccountAccessSchema,
   CLOSE_CODES,
   GAME_PING_INTERVAL_MS,
+  PLANNED_REFRESH_REASON,
   ROOM_LEAVE_REASON,
   TicketResponseSchema,
   ticketSubprotocols,
@@ -33,6 +37,11 @@ export type NetStatus =
   | 'connecting'
   | 'open'
   | 'retrying'
+  /**
+   * A planned connection refresh: reconnecting at once with a new ticket. The interface stays as it is,
+   * with no outage notice, until the grace below runs out (then `retrying`).
+   */
+  | 'refreshing'
   /** The session needs a new sign-in or approval check before the game can connect again. */
   | 'auth-required'
   /** The account is signed in but not approved to play. */
@@ -48,6 +57,8 @@ export const BACKOFF_CAP_MS = 30_000;
 export const MAX_CONSECUTIVE_FAILURES = 8;
 /** A connection that stays open this long resets the failure count. */
 export const STABLE_AFTER_MS = 10_000;
+/** A planned refresh that has not reopened the socket within this time shows the normal reconnecting state. */
+export const SILENT_REFRESH_GRACE_MS = 5_000;
 
 const OPEN = 1;
 const MEMBERSHIP_TYPES: ReadonlySet<string> = new Set(['create', 'join', 'ping']);
@@ -58,7 +69,7 @@ export interface SocketLike {
   close(code?: number, reason?: string): void;
   onopen: (() => void) | null;
   onmessage: ((event: { data: unknown }) => void) | null;
-  onclose: ((event: { code: number }) => void) | null;
+  onclose: ((event: { code: number; reason?: string }) => void) | null;
   onerror: (() => void) | null;
 }
 
@@ -155,6 +166,8 @@ export class NetClient {
   private retryTimer: unknown = null;
   private pingTimer: unknown = null;
   private stableTimer: unknown = null;
+  /** Ends the quiet window of a planned refresh. */
+  private refreshTimer: unknown = null;
   private failures = 0;
   private wanted = false;
   /** The create or join sent and not yet answered by `welcome` or `error`. */
@@ -262,7 +275,7 @@ export class NetClient {
   }
 
   private stopTimers(): void {
-    for (const handle of [this.retryTimer, this.stableTimer]) {
+    for (const handle of [this.retryTimer, this.stableTimer, this.refreshTimer]) {
       if (handle !== null) {
         this.deps.clearTimeout(handle);
       }
@@ -272,6 +285,7 @@ export class NetClient {
     }
     this.retryTimer = null;
     this.stableTimer = null;
+    this.refreshTimer = null;
     this.pingTimer = null;
   }
 
@@ -295,13 +309,13 @@ export class NetClient {
   }
 
   /** One connection attempt: ticket first, then the socket. A newer attempt invalidates this one. */
-  private begin(): void {
+  private begin(quiet = false): void {
     this.stopTimers();
     this.detachSocket(true);
     this.seated = false;
     this.membershipPending = null;
     const attempt = ++this.attempt;
-    this.setStatus(this.failures === 0 ? 'connecting' : 'retrying');
+    this.setStatus(quiet ? 'refreshing' : this.failures === 0 ? 'connecting' : 'retrying');
     void this.openWithTicket(attempt);
   }
 
@@ -404,7 +418,7 @@ export class NetClient {
     };
     socket.onclose = (event) => {
       if (attempt === this.attempt) {
-        this.onClose(attempt, event.code);
+        this.onClose(attempt, event.code, event.reason ?? '');
       }
     };
     socket.onerror = () => {
@@ -413,6 +427,10 @@ export class NetClient {
   }
 
   private onOpen(attempt: number): void {
+    if (this.refreshTimer !== null) {
+      this.deps.clearTimeout(this.refreshTimer);
+      this.refreshTimer = null;
+    }
     this.setStatus('open');
     this.stableTimer = this.deps.setTimeout(() => {
       if (attempt === this.attempt) {
@@ -497,7 +515,7 @@ export class NetClient {
     this.handlers.onMessage(message);
   }
 
-  private onClose(attempt: number, code: number): void {
+  private onClose(attempt: number, code: number, reason = ''): void {
     this.detachSocket(false);
     this.stopTimers();
     this.membershipPending = null;
@@ -517,8 +535,30 @@ export class NetClient {
       this.setStatus('closed');
       return;
     }
+    if (code === CLOSE_CODES.restart && reason === PLANNED_REFRESH_REASON) {
+      this.refreshNow();
+      return;
+    }
     // 1006, 1012, 1013, 1008, 1009, and anything else: back off, then reauthorize with a new ticket.
     this.scheduleRetry(attempt);
+  }
+
+  /**
+   * A planned refresh (build/09): the gateway closed a healthy connection before the platform's
+   * connection limit, and the seat is kept for the reclaim. Reconnect now, without backoff and without
+   * counting a failure, and stay `refreshing` so the interface shows no outage. A ticket or network
+   * failure falls back to the normal backoff (`retrying`), and so does a socket that has not opened when
+   * the grace runs out.
+   */
+  private refreshNow(): void {
+    this.begin(true);
+    const attempt = this.attempt;
+    this.refreshTimer = this.deps.setTimeout(() => {
+      this.refreshTimer = null;
+      if (attempt === this.attempt && this.status === 'refreshing') {
+        this.setStatus('retrying');
+      }
+    }, SILENT_REFRESH_GRACE_MS);
   }
 
   private scheduleRetry(attempt: number): void {

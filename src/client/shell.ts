@@ -82,8 +82,7 @@ function option(id: string, number: string, title: string, subtitle: string): st
 // F-only: #account-sign-out (a fallback when the identity provider has no user menu).
 const ACCOUNT_HTML =
   '<div id="account-signed-out" class="account-actions">' +
-  '<button type="button" id="account-sign-in" class="small" disabled>Sign in</button>' +
-  '<button type="button" id="account-sign-up" class="small primary" disabled>Sign up</button></div>' +
+  '<button type="button" id="account-sign-in" class="small primary" disabled>Sign in</button></div>' +
   '<a id="account-review" class="small" href="/access-review" hidden>Review access requests</a>' +
   '<div id="account-user" hidden></div>' +
   '<button type="button" id="account-sign-out" class="small" hidden>Sign out</button>' +
