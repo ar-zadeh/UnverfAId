@@ -27,7 +27,7 @@ The game clock is frozen whenever a card is waiting. It runs only for the script
 | `src/client/tutorial.ts` (rewrite) | `Tutorial` UI: welcome, card, spotlight, beacon, frame loop (§5). Replaces the 16-page tutorial. |
 | `src/client/tutorial.css` (new) | All `.practice-*` styles (§7), imported by tutorial.ts. |
 | `scripts/tutorial-voice.ts` (new) | Clip recorder, `npm run voice:tutorial` (§8.2). Typecheck must cover `scripts/`. |
-| `src/client/assets/tutorial-voice/` (**already present, do not modify**) | 30 mp3 clips plus `manifest.json`. |
+| `src/client/assets/tutorial-voice/` (**already present, do not modify**) | 26 mp3 clips plus `manifest.json` (§20). |
 | `app.ts`, `hud.ts` / `hud-model.ts` / `compose.ts`, `audio.ts`, `shell.ts` | Integration (§9). |
 
 `tutorial.ts` must not import any module that touches `window` or `document` when it loads. Tests build `Tutorial` with stubbed globals. Pass the voice player in as an option.
@@ -146,7 +146,7 @@ After the table above, `bot_message`, `bot_defence`, `guardian_run` and `infiltr
 
 **Copy every string exactly**, including the curly apostrophes (’), curly quotes (“ ”) and the middle dots (·).
 
-The 30 recordings in `src/client/assets/tutorial-voice/manifest.json` store the spoken text of every card. A card stays silent if its words drift. `manifest.clips[<step>].text` must equal `spokenText(LESSONS[<step>].html)` for every step, and `manifest.clips.environment_found.text` must equal `spokenText(FOUND_HTML)`. **Use this as your check.**
+The recordings in `src/client/assets/tutorial-voice/manifest.json` store the spoken text of every card. A card stays silent if its words drift. **Section 20 replaces this check and the card list below:** today there are 26 clips, `manifest.clips[clipKey(step, look)].text` must equal `spokenText(lessonHtml(step, look))` for every step in every interface look, and `FOUND_HTML` no longer exists. **Use that as your check.**
 
 ```ts
 export interface Lesson {
@@ -651,16 +651,16 @@ The last term makes the card **sticky**. It keeps its spot unless a new spot is 
 - **`enabled`**: true when not muted.
 - **`say(clip, text)`**:
   - Remember the clip as the wanted one and pause any current clip.
-  - Play only when all of these hold: the manifest has the clip, its `text === text`, sound is on in the preferences, and the volume is > 0.
+  - Play only when both of these hold: the voice is not muted with its own button, and the manifest has the clip with `text === text`. The game's sound setting and the volume slider never stop it (§20.1).
   - Otherwise stay silent. **A missing or stale clip is silence, never an error.**
-  - Set the source only if it changed, rewind to 0, set the volume to the preference volume, and call `play()`, ignoring a rejected promise.
+  - Set the source only if it changed, rewind to 0, set the volume to `voiceVolume(preference volume)` (never below `VOICE_MIN_VOLUME`, §20.1), and call `play()`, ignoring a rejected promise.
 - **`stop()`**: forget the wanted clip and pause.
 - **`toggle()`**: flip the mute and store it. Muting pauses; unmuting replays the wanted clip. Return `enabled`.
-- **Preference changes**: pause if sound became inaudible, and update the volume.
+- **Preference changes**: update the volume of the clip that is playing. Never pause for a preference change (§20.1).
 
 ### 8.2 Recorder (`scripts/tutorial-voice.ts`, `npm run voice:tutorial`)
 
-> **Do not run it now.** The 30 clips in the repo already match §4, and this repo's `.env` has no ElevenLabs key. Run it only after a copy change.
+> **Run it only after a copy change.** The clips in the repo match the cards (§20). Run `npm run voice:tutorial -- --dry-run` first: it lists every clip a real run would record, and the characters it would use, without calling ElevenLabs. The account has a small monthly character allowance, so never use `--force` to re-record unchanged clips.
 
 - **Setup**: import `dotenv/config`. The key is `process.env.eleven_labs_api_key ?? process.env.ELEVENLABS_API_KEY`. Without a key, exit with "Set eleven_labs_api_key in .env first." **Never print the key.**
 - **Voice settings**:
@@ -1179,3 +1179,136 @@ Extend the voice test that checks the beacon cues. Name it "only cues a beacon o
 - **Other cards:** 10/23, 15/23 and 17/23 glow the same way. On 10/23 only Cedar's message glows, not the typing dots next to it. No other card glows.
 - **Looks:** gold in Lamplight, white in Crimson, green in Phosphor.
 - **Headless runs:** with no game server, the client's reconnect loop can reset its state and clear the bubble on display once the accusations are out. If 15/23 shows no bubble there, stub `WebSocket` in the test page before suspecting the glow.
+
+## 20. Round 6: one card per number, a voice of its own, colours that follow the look
+
+This round fixes four problems found in the playtest of December 1, 2026. It also records the shortened card list ("shortening the tutorial"), which the earlier sections still describe as 23 cards. Where this section differs from any earlier one, this section wins.
+
+- The main menu's **Sound off** silenced the tutorial's voice.
+- Nine cards had no voice, because their words had changed since they were recorded.
+- Card 4 named the Lamplight colours in every interface look.
+- Cards 4 and 10 each showed twice: once as the card, and again with a running bot turn under the same number.
+
+### 20.1 The voice follows only its own controls
+
+The read-aloud voice (`tutorialVoice.ts`) has its own controls on the card, and nothing else turns it off.
+
+- **On and off:** only the card's voice button, stored under `aah.tutorialVoice`. The speed pill sets the reading speed (`aah.tutorialVoiceRate`).
+- **The game's sound setting** (the main menu's **Sound on/off** and the Settings checkbox, `preferences.sound`) mutes the music and the effects only. `TutorialVoice` no longer reads it: `VoicePrefs.get()` returns only `volume`.
+- **The volume slider** still sets how loud the voice reads, through `voiceVolume(volume)`: the slider's value, but never below `VOICE_MIN_VOLUME` (0.2). A slider at 0 makes the voice quiet, never silent, so a muted game can't mean a silent tutorial.
+- **A preference change** updates the volume of the clip that is playing. It never pauses the voice.
+- The music still ducks while the voice reads (§9.3).
+
+### 20.2 The cards
+
+The basic lessons are 18 cards, and the counter shows `<n> / 18`. Each number belongs to exactly one card. The table lists the card, its step and its recorded clip.
+
+| # | Step | Title | Clip |
+|---|---|---|---|
+| 1 | `briefing` | Before we begin | `briefing` |
+| 2 | `environment` | First, find yourself | `environment` |
+| 3 | `icebreaker` | Day 1 opens with an ice breaker | `icebreaker` |
+| 4 | `speaker` | Who is talking? | `speaker@lamplight`, `speaker@crimson`, `speaker@phosphor` |
+| 5 | `reactions` | React to Ash’s answer | `reactions` |
+| 6 | `compose` | Your turn to answer | `compose` |
+| 7 | `message_result` | That is what the table sees | `message_result` |
+| 8 | `accuse` | Choose who should stand trial | `accuse` |
+| 9 | `accusation_result` | Read the trial result | `accusation_result` |
+| 10 | `defence_intro` | A final chance to defend yourself | `defence_intro` |
+| 11 | `defence_read` | Read Birch’s defence | `defence_read` |
+| 12 | `defence` | Make your final defence | `defence` |
+| 13 | `vote` | One final vote per player | `vote` |
+| 14 | `hands` | The hands go up together | `hands` |
+| 15 | `vote_self` | The table votes on you | `vote_self` |
+| 16 | `verdict` | Find the final result | `verdict` |
+| 17 | `outcomes` | How a game ends | `outcomes` |
+| 18 | `lessons` | What would you like to practise? | `lessons` |
+
+The six optional cards keep their clips: `guardian`, `guardian_run`, `guardian_result`, `infiltrator`, `infiltrator_run` and `infiltrator_result`. That makes 26 clips.
+
+- **Chapters:** `01 / The room` (1–2), `02 / The ice breaker` (3–4), `03 / React and speak` (5–7), `04 / The trial` (8–12) and `05 / The verdict` (13–17). The progress bar's columns are `2fr 2fr 3fr 5fr 5fr`.
+- **Jump chips:** `briefing`, `icebreaker`, `reactions`, `accuse`, `vote` and `lessons`.
+- **Gone:** the cards `bot_message`, `thumbs_up`, `thumbs_down`, `compose_options`, `bot_defence` and `defence_result`, `FOUND_HTML`, and their clips, including `environment_found`.
+
+### 20.3 No turn plays under a card
+
+Cards 4 and 10 used to start a 15-second bot turn when continued. The turn ran under the same card, with the same number, a **Continue** button and a running clock, so the player saw the number twice. Now no turn runs under a basic card.
+
+- **Card 4 (`speaker`):** Ash is the current speaker, and the game is paused. **See Ash’s answer** reveals Ash's ice breaker answer and opens card 5 (`reactions`) at once.
+- **Card 10 (`defence_intro`):** Birch is on trial and about to speak. **Read Birch’s defence** reveals Birch's defence and opens card 11 (`defence_read`) at once.
+- **`TutorialGame`:** `BOT_TURNS` and `startBotTurn()` are gone. `BOT_REVEALS` names the answer that `next()` reveals before it enters the following basic lesson: `speaker` reveals seat 0 saying `ASH_ANSWER`, and `defence_intro` reveals seat 1 saying `BIRCH_DEFENCE`.
+- **Running steps:** only the two practice blackouts (`guardian_run` and `infiltrator_run`) run, for 15 seconds, and **Continue** still ends them at once (§18).
+- **Back:** `canGoBack` is `history.length > 1`. Back from card 5 shows card 4 as it opened, before Ash's answer, and Back from card 11 shows card 10 before Birch's defence.
+- **Card 4's last line** is now "Continue to see Ash’s answer." instead of "Resume to watch Ash’s 15-second turn."
+
+### 20.4 Cards that name the look's colours
+
+A card that names a colour must match the interface look on screen: Lamplight, Crimson or Phosphor (build/13). A card whose colours change with the look has a text per look.
+
+- **`Lesson.byTheme`:** an optional `Record<UiTheme, string>` with the card's HTML in each look. `html` is then the Lamplight text.
+- **`lessonHtml(step, look)`** returns the card's text in that look, and **`clipKey(step, look)`** returns its clip: the step, or `<step>@<look>` for a card with `byTheme`. `voiceLines()` returns one line per clip key.
+- **`TutorialOptions.theme()`** returns the look on screen. The app passes `() => currentUiTheme(doc)`; without it the tutorial uses Lamplight. The card and its clip follow a change of look on the next frame.
+
+Only card 4 needs a text per look. The table lists every colour word on the cards and what it describes.
+
+| Card | Words | What is on screen | Per look? |
+|---|---|---|---|
+| 4 `speaker` | "gold name tag" | The speaker's name tag, `.tag.typing`: `--accent` gold in Lamplight, `--cr-red` red in Crimson, `--ph` green in Phosphor | Yes: "gold", "red" and "green" |
+| 4 `speaker` | "gold ring" | The 3D floor ring, `RING_COLORS.speaker` `#ffd166`, and the 2D table's `.ring-speaker` `#ffd166` | No |
+| 2 `environment` | "golden arrow and glowing ring" | The 3D find-me marker, `#ffd166` | No (see the note below) |
+| 10 `defence_intro` | "white rings" | The accused's ring, `RING_COLORS.suspect` `#ffffff` | No |
+| `guardian` | "Orange means lined up; green means protected." | The aimed ring `#ffa62b` and `.blackout-targets button.aim` `#ffa62b`; the shield ring `#4dff88` and `.blackout-targets.shield button.chosen` `#4dff88` | No |
+| `infiltrator` | "Ember, marked pink"; "Orange means lined up; red means confirmed." | The partner ring `RING_COLORS.ally` `#ff5aa5`; the aimed ring and button `#ffa62b`; the target ring `#ff4d4d` and `.blackout-targets button.chosen` `#ff4d4d` | No |
+| `infiltrator_run` | "Your confirmed target is red." | The target ring and button, `#ff4d4d` | No |
+| `infiltrator_result` | "Your partner’s pink marker is gone" | The partner ring, `#ff5aa5` | No |
+
+The rings belong to the 3D room, which no look changes. The theme stylesheets set button colours inside `:where()`, which has no specificity, so the target buttons keep their colours in every look.
+
+<!-- prettier-ignore -->
+> [!NOTE]
+> On the 2D table, which shows only when the browser has no WebGL, the find-me arrow (`.seat-arrow`) takes the look's `--accent` colour, so it's red in Crimson and green in Phosphor. Card 2 still says "golden arrow" there.
+
+### 20.5 Saved progress from older versions
+
+Progress saved on a card that an earlier version had now resumes from the card that teaches the same thing. `readTutorialProgress` maps the old step through `RETIRED_STEPS`:
+
+| Saved step | Read as |
+|---|---|
+| `bot_message` | `speaker` |
+| `thumbs_up`, `thumbs_down` | `reactions` |
+| `compose_options` | `compose` |
+| `bot_defence` | `defence_intro` |
+| `defence_result` | `defence` |
+
+Resume still starts at the first card of that chapter (§13.5). Any other unknown step still reads as no progress.
+
+### 20.6 Recording
+
+The recorder (`scripts/tutorial-voice.ts`) reads `voiceLines()`, so it records a clip per look for card 4.
+
+- **File names:** the clip key, with `@` written as `.`, then the hash: `speaker.crimson-<hash>.mp3`.
+- **`--dry-run`:** lists every clip a real run would record (new, words changed, or a missing file or timings), the clips it would drop, and the total characters. It calls nothing and needs no key.
+- **This round recorded 12 clips, 2,673 characters:** `environment`, `icebreaker`, `speaker@lamplight`, `speaker@crimson`, `speaker@phosphor`, `reactions`, `compose`, `message_result`, `accuse`, `defence_intro`, `defence_read` and `vote`. The other 14 clips were unchanged.
+- **After recording,** copy `src/client/assets/tutorial-voice/` to `build/assets/runtime/client-assets/tutorial-voice/`, delete the replaced mp3s there, and update their lines in `build/assets/SHA256SUMS.txt`.
+
+### 20.7 Tests
+
+These tests cover the changes.
+
+- `tests/client/tutorial-voice.test.ts`:
+  - `voiceLines()` has the 26 clip keys, and every card in every look has a recorded clip with its exact words.
+  - The speaker card names "gold", "red" and "green" name tags, and the CSS still gives `.tag.typing` those colours.
+  - Only the speaker card has `byTheme`, and the theme stylesheets don't restyle the rings or the target buttons.
+  - The voice plays with the game's sound off, stops only for its own button, and follows the volume slider, but never below `VOICE_MIN_VOLUME`.
+- `tests/client/tutorial-game.test.ts`: cards 4 and 10 reveal their answer on **Continue** and nothing runs under them, Back from card 5 shows card 4 before Ash's answer, and the pause test uses a blackout.
+- `tests/client/guide.test.ts`: `playBasics` has no bot turns, the counters read 4, 5, 10 and 11, the speaker card follows the look and reads `speaker@<look>`, and retired saved steps resume.
+
+### 20.8 Check by eye
+
+Check these on the running game.
+
+- **Main menu Sound off, then How to play:** the cards are read aloud. The voice button and the speed pill still work.
+- **Volume slider at 0:** the voice reads quietly.
+- **Card 4 in each look:** the words name the name tag's colour on screen, and the voice says the same words. Switching the look in Settings while card 4 is open changes the text and the clip.
+- **Cards 4 and 10:** each shows once. **See Ash’s answer** opens card 5 with Ash's answer, and **Read Birch’s defence** opens card 11 with Birch's defence.
+- **Every card** is read aloud, including cards 2, 3, 5 to 8, 10, 11 and 13.

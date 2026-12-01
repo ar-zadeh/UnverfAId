@@ -1,7 +1,10 @@
-// Lesson cards for the guided practice tutorial (build/12 section 4). The copy is trusted HTML and
-// must match the recorded voice clips word for word: `spokenText(LESSONS[step].html)` is compared
-// with `manifest.clips[step].text`, and a card whose words drift stays silent. No DOM; types only.
+// Lesson cards for the guided practice tutorial (build/12 sections 4 and 20). The copy is trusted HTML
+// and must match the recorded voice clips word for word: `spokenText(lessonHtml(step, theme))` is
+// compared with `manifest.clips[clipKey(step, theme)].text`, and a card whose words drift stays silent.
+// A card that names interface colours has one text per interface look (`byTheme`), each with its own
+// clip (`speaker@crimson`). No DOM.
 
+import { UI_THEME_IDS, type UiTheme } from './preferences.js';
 import type { TutorialStep } from './tutorialGame.js';
 
 export interface Lesson {
@@ -21,7 +24,25 @@ export interface Lesson {
   glow?: string;
   /** What to ask instead once the control the task names is gone (the dealt card can be put away with Got it). */
   altTask?: { gone: string; task: string };
+  /**
+   * The card's text in each interface look, for a card that names colours the look changes. `html` is then the
+   * Lamplight text. Each look has its own recorded clip, `<step>@<look>`.
+   */
+  byTheme?: Readonly<Record<UiTheme, string>>;
 }
+
+/**
+ * The speaker card names what marks the current speaker. The name tag over their head takes the look's accent
+ * (`.tag.typing`: gold in Lamplight, red in Crimson, green in Phosphor); the ring on the floor is the 3D room's,
+ * gold in every look (`RING_COLORS.speaker`).
+ */
+const speakerHtml = (tag: string): string =>
+  `<p>The banner names whose turn it is. Right now it is <b>Ash</b>: ${tag} name tag, gold ring, typing dots.</p><p>When the turn ends, the message appears in a speech bubble. Only the latest one is shown, so <b>remember who said what</b>.</p><p>Continue to see Ash’s answer.</p>`;
+const SPEAKER_BY_THEME: Readonly<Record<UiTheme, string>> = Object.freeze({
+  lamplight: speakerHtml('gold'),
+  crimson: speakerHtml('red'),
+  phosphor: speakerHtml('green'),
+});
 
 /** A thumb under the message on display: only the shown bubble's strip has them, and never the typing bubble. */
 const BUBBLE_THUMB = (kind: 'thumbs_up' | 'thumbs_down'): string =>
@@ -48,9 +69,10 @@ export const LESSONS: Record<TutorialStep, Lesson> = {
     cta: 'Who answers first?',
   },
   speaker: {
+    // Continue reveals Ash's answer and opens the next card; no turn plays under this one (build/12 section 20).
     chapter: '02 / The ice breaker', title: 'Who is talking?', target: '#turn-banner',
-    html: '<p>The banner names whose turn it is. Right now it is <b>Ash</b>: gold name tag, gold ring, typing dots.</p><p>When the turn ends, the message appears in a speech bubble. Only the latest one is shown, so <b>remember who said what</b>.</p><p>Resume to watch Ash’s <b>15-second</b> turn.</p>',
-    cta: 'Resume · watch Ash’s turn',
+    html: SPEAKER_BY_THEME.lamplight, byTheme: SPEAKER_BY_THEME,
+    cta: 'See Ash’s answer',
   },
   // The thumbs sit under the message on display ("React at the table"), never on your own; the panel buttons are the
   // fallback for a table that cannot show controls on the characters. Either thumb completes the task.
@@ -83,7 +105,7 @@ export const LESSONS: Record<TutorialStep, Lesson> = {
   defence_intro: {
     chapter: '04 / The trial', title: 'A final chance to defend yourself', target: '#action',
     html: '<p>The accused have <b>white rings</b>. Each gets one final defence before the table decides whom to eliminate.</p>',
-    cta: 'Resume · hear Birch’s defence',
+    cta: 'Read Birch’s defence',
   },
   defence_read: {
     chapter: '04 / The trial', title: 'Read Birch’s defence', seat: 1, glow: 'Birch’s defence',
@@ -164,10 +186,24 @@ export function spokenText(html: string): string {
     .trim();
 }
 
-/** Every recorded line: one per step. */
+/** The card's text in the given interface look. */
+export function lessonHtml(step: TutorialStep, theme: UiTheme): string {
+  const lesson = LESSONS[step];
+  return lesson.byTheme?.[theme] ?? lesson.html;
+}
+
+/** The recorded clip for the card in the given look: the step, or `<step>@<look>` for a card with a text per look. */
+export function clipKey(step: TutorialStep, theme: UiTheme): string {
+  return LESSONS[step].byTheme === undefined ? step : `${step}@${theme}`;
+}
+
+/** Every recorded line: one per step, and one per look for a card with a text per look. */
 export function voiceLines(): Record<string, string> {
   const lines: Record<string, string> = {};
-  for (const [step, lesson] of Object.entries(LESSONS)) lines[step] = spokenText(lesson.html);
+  for (const step of Object.keys(LESSONS) as TutorialStep[]) {
+    const looks: readonly UiTheme[] = LESSONS[step].byTheme === undefined ? ['lamplight'] : UI_THEME_IDS;
+    for (const theme of looks) lines[clipKey(step, theme)] = spokenText(lessonHtml(step, theme));
+  }
   return lines;
 }
 

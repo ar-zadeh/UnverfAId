@@ -8,6 +8,7 @@
 
 import type { ClientMessage, PrivateState, PublicState } from '../shared/protocol.js';
 import type { SafeStorage } from './platform.js';
+import type { UiTheme } from './preferences.js';
 import {
   BASIC_LESSONS,
   TUTORIAL_BOT_SECONDS,
@@ -17,7 +18,7 @@ import {
   type TutorialStep,
 } from './tutorialGame.js';
 import { placeTutorialCallout, type TutorialObstacle, type TutorialRect } from './tutorialLayout.js';
-import { LESSONS, spokenText, type Lesson } from './tutorialLessons.js';
+import { LESSONS, clipKey, lessonHtml, spokenText, type Lesson } from './tutorialLessons.js';
 import './tutorial.css';
 
 export const TUTORIAL_VERSION = 12;
@@ -42,6 +43,19 @@ function basicIndex(step: string): number {
   return (BASIC_LESSONS as readonly string[]).indexOf(step);
 }
 
+/**
+ * Cards that earlier versions of the tutorial had, and the card that teaches the same thing now. Progress saved on one
+ * of them resumes from there instead of being forgotten.
+ */
+const RETIRED_STEPS: Readonly<Record<string, BasicLesson>> = Object.freeze({
+  bot_message: 'speaker',
+  thumbs_up: 'reactions',
+  thumbs_down: 'reactions',
+  compose_options: 'compose',
+  bot_defence: 'defence_intro',
+  defence_result: 'defence',
+});
+
 /** The saved progress, or null when there is none or it cannot be read. */
 export function readTutorialProgress(storage: SafeStorage): TutorialProgress | null {
   const raw = storage.get(TUTORIAL_PROGRESS_KEY);
@@ -54,11 +68,13 @@ export function readTutorialProgress(storage: SafeStorage): TutorialProgress | n
   }
   if (typeof value !== 'object' || value === null) return null;
   const record = value as { step?: unknown; completed?: unknown };
-  if (typeof record.step !== 'string' || basicIndex(record.step) < 0) return null;
+  if (typeof record.step !== 'string') return null;
+  const step = basicIndex(record.step) >= 0 ? (record.step as BasicLesson) : Object.hasOwn(RETIRED_STEPS, record.step) ? RETIRED_STEPS[record.step] : undefined;
+  if (step === undefined) return null;
   const completed = Array.isArray(record.completed)
     ? BRANCH_NAMES.filter((branch) => (record.completed as unknown[]).includes(branch))
     : [];
-  return { step: record.step as BasicLesson, completed };
+  return { step, completed };
 }
 
 export interface TutorialVoicePlayer {
@@ -96,6 +112,8 @@ export interface TutorialOptions {
   deal?(): void;
   /** Back is about to show an earlier step: drop what the table view drew since, so the next state redraws it. */
   onRewind?(): void;
+  /** The interface look on screen, for the cards that name its colours. Lamplight when absent. */
+  theme?(): UiTheme;
 }
 
 // ---------------------------------------------------------------------------
@@ -294,6 +312,8 @@ export class Tutorial {
   private lastFrame: number | null = null;
   private lastStep: TutorialStep | null = null;
   private lastClip: string | null = null;
+  /** The interface look the card on screen was written for. A change of look re-renders the card and its clip. */
+  private shownTheme: UiTheme | null = null;
   private narrated: TutorialStep | null = null;
   private placementKey: string | null = null;
   /** The card whose message glow has lit. It stays lit until the card changes, so a late clip cannot make it flicker. */
@@ -415,6 +435,7 @@ export class Tutorial {
     this.inviting = false;
     this.lastStep = null;
     this.lastClip = null;
+    this.shownTheme = null;
     this.narrated = null;
     this.placementKey = null;
     this.glowing = null;
@@ -563,6 +584,7 @@ export class Tutorial {
       const elapsed = this.lastFrame === null ? 0 : time - this.lastFrame;
       this.lastFrame = time;
       if (this.model.tick(this.doc.hidden ? 0 : elapsed)) this.publish();
+      else if (this.theme() !== this.shownTheme) this.render();
       this.renderClock();
       this.layout();
       this.frameId = raf(frame);
@@ -596,6 +618,10 @@ export class Tutorial {
     return this.model === null ? null : LESSONS[this.model.step];
   }
 
+  private theme(): UiTheme {
+    return this.options.theme?.() ?? 'lamplight';
+  }
+
   private render(): void {
     const model = this.model;
     const lesson = this.lesson();
@@ -615,13 +641,16 @@ export class Tutorial {
       chapter.dataset.kind = tag === 'Optional' ? 'optional' : 'chapter';
       chapter.innerHTML = `<span>${tag}</span>${lesson.chapter.slice(split + 3)}`;
     }
-    const html = lesson.html;
+    // The text and the clip of the look on screen: a card that names colours has one per look.
+    const theme = this.theme();
+    this.shownTheme = theme;
+    const html = lessonHtml(step, theme);
     this.$('#practice-title').textContent = lesson.title;
     const body = this.$('.practice-body');
     if (body.innerHTML !== html) body.innerHTML = html;
 
     // Voice.
-    const clip = step;
+    const clip = clipKey(step, theme);
     if (clip !== this.lastClip) {
       this.lastClip = clip;
       this.options.voice?.say(clip, spokenText(html));
@@ -635,7 +664,7 @@ export class Tutorial {
     const next = this.$('[data-practice-next]') as HTMLButtonElement;
     next.hidden = (model.running && !can) || step === 'lessons';
     next.disabled = !can;
-    // A bot turn plays under the card that started it; its button then skips the rest of the turn.
+    // A running blackout keeps its card; the button then ends the blackout at once.
     next.textContent = model.running ? 'Continue' : (lesson.cta ?? 'Continue');
     this.$('[data-practice-back]').hidden = !model.canGoBack;
     this.card.classList.toggle('can-continue', can);

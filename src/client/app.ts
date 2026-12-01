@@ -41,7 +41,7 @@ import type { SceneView } from './scene/types.js';
 import { TourGuide } from './tours.js';
 import { Tutorial, tutorialSeen } from './tutorial.js';
 import { TutorialVoice } from './tutorialVoice.js';
-import { ThemePicker, bindUiTheme } from './uiTheme.js';
+import { ThemePicker, bindUiTheme, currentUiTheme } from './uiTheme.js';
 
 export const INTRO_FOCUS_MS = 9_000;
 export const RESULT_BADGE_MS = 9_000;
@@ -209,6 +209,8 @@ export class App {
       rectOf: (seat) => this.scene?.screenRectOf(seat) ?? null,
       deal: () => this.hud?.dealPracticeCard(),
       onRewind: () => this.rewindPractice(),
+      // The speaker card names the look's colours, so it follows the look on screen (build/12 section 20).
+      theme: () => currentUiTheme(doc),
       // Only practice started from the main menu ends with a way into a real game.
       launch: {
         available: () => this.practiceFrom === 'landing',

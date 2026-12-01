@@ -52,14 +52,8 @@ function playTo(step: TutorialStep, game = new TutorialGame(START)): TutorialGam
   return game;
 }
 
-/** Plays to the card that announces a bot turn, then starts the turn. */
-function botTurn(card: 'speaker' | 'defence_intro'): TutorialGame {
-  const game = playTo(card);
-  expect(game.running).toBe(false);
-  expect(game.next()).toBe(true);
-  expect(game.step).toBe(card);
-  return game;
-}
+const ASH_ANSWER = 'pouring my cereal and then finding the empty milk carton someone put back in the fridge. every time';
+const BIRCH_DEFENCE = 'my mornings really are that boring. cedar accused me without asking a single question.';
 
 describe('the practice table', () => {
   it('starts on briefing with the minimal config and you as seat 2, a Hunter; DEFAULT_CONFIG is unchanged', () => {
@@ -132,10 +126,7 @@ describe('the practice table', () => {
     pub = game.snapshot().pub;
     expect(pub).toMatchObject({ currentSpeakerSeat: 1, upcomingSpeakers: [2, 3, 4, 5] });
     expect(pub.icebreaker?.question).toBe(TUTORIAL_ICEBREAKER);
-    expect(pub.lastReveal).toMatchObject({
-      seat: 0,
-      text: 'pouring my cereal and then finding the empty milk carton someone put back in the fridge. every time',
-    });
+    expect(pub.lastReveal).toMatchObject({ seat: 0, text: ASH_ANSWER });
 
     playTo('compose', game);
     pub = game.snapshot().pub;
@@ -153,42 +144,44 @@ describe('the practice table', () => {
     expect(pub).toMatchObject({ phase: 'day_accuse', icebreaker: null, discussionRound: 1, currentSpeakerSeat: null, turnEndsAt: null, upcomingSpeakers: [] });
   });
 
-  it('a bot turn runs exactly 15 s and then pauses on the revealed message', () => {
-    const game = botTurn('speaker');
-    expect(game.running).toBe(true);
-    expect(game.secondsRemaining).toBe(15);
-    const start = game.now;
-    expect(game.snapshot().pub.turnEndsAt).toBe(start + BOT_MS);
-    expect(game.tick(BOT_MS - 1)).toBe(false);
+  it("the speaker card plays no turn: Continue reveals Ash's answer and opens the next card (playtest 2026-12-01)", () => {
+    const game = playTo('speaker');
+    expect(game.running).toBe(false);
+    expect(game.canContinue).toBe(true);
+    expect(game.snapshot().pub).toMatchObject({ currentSpeakerSeat: 0, lastReveal: null });
+    // Waiting on the card changes nothing: there is no turn running under it.
+    expect(game.tick(60_000)).toBe(false);
     expect(game.step).toBe('speaker');
-    expect(game.secondsRemaining).toBe(1);
-    expect(game.tick(5_000)).toBe(true);
+    expect(game.next()).toBe(true);
     expect(game.step).toBe('reactions');
+    expect(BASIC_LESSONS.indexOf('reactions')).toBe(BASIC_LESSONS.indexOf('speaker') + 1);
     expect(game.running).toBe(false);
     const { pub } = game.snapshot();
-    expect(pub.lastReveal).toMatchObject({
-      seat: 0,
-      text: 'pouring my cereal and then finding the empty milk carton someone put back in the fridge. every time',
-    });
+    expect(pub.lastReveal).toMatchObject({ seat: 0, text: ASH_ANSWER });
     expect(pub.currentSpeakerSeat).toBe(1);
     const frozen = game.now;
     game.tick(60_000);
     expect(game.now).toBe(frozen);
   });
 
-  it("Continue skips the rest of Ash's turn and reveals the message at once", () => {
-    const game = botTurn('speaker');
-    game.tick(3_000);
-    expect(game.running).toBe(true);
-    expect(game.canContinue).toBe(true);
+  it("Back from the reactions card shows the speaker card as it opened, before Ash's answer", () => {
+    const game = playTo('reactions');
+    expect(game.canGoBack).toBe(true);
+    expect(game.back()).toBe(true);
+    expect(game.step).toBe('speaker');
+    expect(game.running).toBe(false);
+    expect(game.snapshot().pub).toMatchObject({ currentSpeakerSeat: 0, lastReveal: null });
     expect(game.next()).toBe(true);
     expect(game.step).toBe('reactions');
-    expect(game.running).toBe(false);
-    expect(game.snapshot().pub.lastReveal?.seat).toBe(0);
+    expect(game.snapshot().pub.lastReveal).toMatchObject({ seat: 0, text: ASH_ANSWER });
   });
 
-  it('pausing, and hiding the tab, keep the remaining bot time', () => {
-    const game = botTurn('speaker');
+  it('pausing, and hiding the tab, keep the remaining blackout time', () => {
+    const game = playTo('lessons');
+    game.choose('guardian');
+    game.act({ t: 'blackout', targetSeat: 3 });
+    game.next();
+    expect(game.step).toBe('guardian_run');
     game.tick(5_000);
     game.togglePause();
     expect(game.paused).toBe(true);
@@ -203,7 +196,7 @@ describe('the practice table', () => {
     expect(game.secondsRemaining).toBe(10);
     game.togglePause();
     expect(game.tick(10_000)).toBe(true);
-    expect(game.step).toBe('reactions');
+    expect(game.step).toBe('guardian_result');
     // Pause does nothing on a waiting card.
     game.pause();
     expect(game.paused).toBe(false);
@@ -293,15 +286,17 @@ describe('the practice table', () => {
     expect(Math.floor((6 - 1) / 2) + 1).toBe(3);
   });
 
-  it('the bot defence pauses, and then your own defence is required', () => {
-    const game = botTurn('defence_intro');
-    expect(game.running).toBe(true);
+  it("the defence card plays no turn: Continue reveals Birch's defence, and then your own defence is required", () => {
+    const game = playTo('defence_intro');
+    expect(game.running).toBe(false);
     expect(game.snapshot().pub).toMatchObject({ phase: 'day_trial', currentSpeakerSeat: 1, upcomingSpeakers: [TUTORIAL_YOU] });
-    // Continue can skip the defence; here it plays out.
     expect(game.canContinue).toBe(true);
-    game.tick(BOT_MS);
+    expect(game.tick(60_000)).toBe(false);
+    expect(game.next()).toBe(true);
     expect(game.step).toBe('defence_read');
-    expect(game.snapshot().pub.lastReveal?.text).toBe('my mornings really are that boring. cedar accused me without asking a single question.');
+    expect(BASIC_LESSONS.indexOf('defence_read')).toBe(BASIC_LESSONS.indexOf('defence_intro') + 1);
+    expect(game.running).toBe(false);
+    expect(game.snapshot().pub.lastReveal).toMatchObject({ seat: 1, text: BIRCH_DEFENCE });
     game.next();
     expect(game.step).toBe('defence');
     expect(game.canContinue).toBe(false);
@@ -426,11 +421,12 @@ describe('the practice table', () => {
     expect(intro.act({ t: 'say', text: 'hello' })).toBe(false);
   });
 
-  it("Continue skips Birch's defence and reveals it at once", () => {
-    const game = botTurn('defence_intro');
-    expect(game.next()).toBe(true);
-    expect(game.step).toBe('defence_read');
-    expect(game.snapshot().pub.lastReveal).toMatchObject({ seat: 1, text: 'my mornings really are that boring. cedar accused me without asking a single question.' });
+  it('only the two practice blackouts ever run', () => {
+    const game = new TutorialGame(START);
+    for (const step of BASIC_LESSONS.slice(1)) {
+      playTo(step, game);
+      expect(game.running, step).toBe(false);
+    }
   });
 
   it("Continue ends the Mastermind's blackout at once and erases the confirmed target", () => {

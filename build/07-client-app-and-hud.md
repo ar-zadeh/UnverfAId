@@ -1082,29 +1082,34 @@ harmless.
 
 **Start guided practice** creates a browser-only `TutorialGame` (tutorialGame.ts):
 six scripted seats (Ash, Birch, Cedar, Dune, Ember, Fern), the player as Cedar in
-seat 2, a Hunter, and 15-second bot turns. It switches the normal game screen to
+seat 2, a Hunter, and 15-second practice blackouts. It switches the normal game screen to
 that table (`#game.practice-mode`). Nothing is sent to the server: every game
 action goes to `tutorial.act()`, live socket traffic is held and rendered again
 when practice closes, and a live game keeps running in the background.
 
-One floating card (`.practice-card`) walks through 21 basic lessons in four
+One floating card (`.practice-card`) walks through 18 basic lessons in five
 chapters, then offers two optional blackout lessons (Guardian, and Infiltrator
-Mastermind). Each card has a chapter tag, title, body, a gold "Try it" task that
-turns into a green "Done" check, its own Continue label, Pause, Exit and a voice
-on/off button. A spotlight dims the room around what to look at; a beacon marks
+Mastermind). Each card has its own number, a chapter tag, title, body, a gold "Try it" task that
+turns into a green "Done" check, its own Continue label, Back, Hide, Exit, a voice
+on/off button and a reading speed. A spotlight dims the room around what to look at; a beacon marks
 the exact control to click until the task is done, never a text box. The game
-clock is frozen while a card waits and runs only for the scripted bot turns and
-the practice blackouts. The blackouts play out their full 15 seconds, with no
-pause and no Continue. Only Ash's turn and Birch's defence can be skipped with
-Continue, which ends the turn at once and reveals the message.
+clock is frozen while a card waits and runs only for the two practice blackouts,
+which Continue can end at once. The bots' answers (Ash's ice breaker answer and
+Birch's defence) appear on the card after the one that announces them, with no
+turn running in between ([build/12](12-guided-practice-tutorial.md) section 20).
+A card that names interface colours (the speaker card) has a text and a clip per
+interface look.
 
 ### 9.3 Voice
 
 Each card is read aloud from the pre-recorded clips in
 `src/client/assets/tutorial-voice/` (tutorialVoice.ts). A clip plays only when its
 recorded words still match the card; a stale or missing clip is silence. The music
-dips while a clip plays (`audio.duck()`), and the on/off choice is stored under
-`aah.tutorialVoice`. `npm run voice:tutorial` re-records changed cards.
+dips while a clip plays (`audio.duck()`). Only the card's own voice button turns
+the voice on and off (stored under `aah.tutorialVoice`); the game's Sound on/off
+mutes the music and effects, never the voice, and the volume slider sets its
+loudness but never below 20%. `npm run voice:tutorial` re-records changed cards;
+`-- --dry-run` lists them and their characters first.
 
 ### 9.4 Tutorial entry and progress
 

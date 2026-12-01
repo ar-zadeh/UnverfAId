@@ -486,10 +486,12 @@ layout/focus. Drive valid snapshots rather than exact generated HTML strings.
   while a character sways, steps along the message box on a short screen, and is
   centred only when there is no target.
 - **Voice** (`tests/client/tutorial-voice.test.ts`): `voiceLines()` covers every
-  step plus `environment_found` with no `<`, `>` or `&`; `spokenText` turns list
-  items into sentences; the manifest names every clip and every file exists; no
-  card's words differ from its recording, and the failure message says to run
-  `npm run voice:tutorial`. The client build bundles each clip once
+  step, with one clip per interface look for the speaker card (`speaker@<look>`),
+  with no `<`, `>` or `&`; `spokenText` turns list items into sentences; the
+  manifest names every clip and every file exists; no card's words, in any look,
+  differ from its recording, and the failure message says to run
+  `npm run voice:tutorial`. The voice plays with the game's sound off and stops
+  only for its own button ([build/12](12-guided-practice-tutorial.md) section 20). The client build bundles each clip once
   (`tests/build/client-build.test.ts`).
 
 ## Scene, assets, animation, and audio

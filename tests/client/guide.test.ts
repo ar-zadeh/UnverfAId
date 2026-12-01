@@ -15,7 +15,10 @@ import {
   resumePoint,
   tutorialSeen,
   type TutorialOptions,
+  type TutorialVoicePlayer,
 } from '../../src/client/tutorial.js';
+import type { UiTheme } from '../../src/client/preferences.js';
+import { lessonHtml, spokenText } from '../../src/client/tutorialLessons.js';
 import { projectPrivateState, projectPublicState } from '../../src/server/projection.js';
 import type { TableSnapshot } from '../../src/shared/protocol.js';
 import { stubFrames, type FrameStub } from '../helpers/frames.js';
@@ -206,7 +209,7 @@ const stepOf = (h: HudHarness): string => h.$('#tutorial').dataset.step ?? '';
 /** The App's HUD, for the one call the app makes on the tutorial's behalf. */
 const hudOf = (h: HudHarness): Hud => (h.app as unknown as { hud: Hud }).hud;
 
-/** Lets a scripted 15-second turn run to its end. */
+/** Lets a 15-second practice blackout run to its end. */
 function runTurn(frames: FrameStub): void {
   frames.step(16);
   frames.step(15_000);
@@ -219,8 +222,8 @@ function passBriefing(h: HudHarness): void {
   expect(stepOf(h)).toBe('environment');
 }
 
-/** Plays the basic lessons through the real controls, up to the lessons card. */
-function playBasics(h: HudHarness, frames: FrameStub): void {
+/** Plays the basic lessons through the real controls, up to the lessons card. No turn runs under any basic card. */
+function playBasics(h: HudHarness): void {
   passBriefing(h);
   // The first lesson deals the role card, as a real game does.
   expect(h.$('#identity').hidden).toBe(false);
@@ -230,11 +233,10 @@ function playBasics(h: HudHarness, frames: FrameStub): void {
   expect(stepOf(h)).toBe('icebreaker');
   next(h);
   expect(stepOf(h)).toBe('speaker');
-  // Ash's turn plays under the speaker card.
+  // No turn plays under the speaker card: Continue shows Ash's answer on the next card.
   next(h);
-  expect(stepOf(h)).toBe('speaker');
-  runTurn(frames);
   expect(stepOf(h)).toBe('reactions');
+  expect(h.$('.practice-counter').textContent).toBe('5 / 18');
   h.click('#action [data-g="thumbs_up"]');
   next(h);
   expect(stepOf(h)).toBe('compose');
@@ -247,11 +249,11 @@ function playBasics(h: HudHarness, frames: FrameStub): void {
   next(h);
   next(h);
   expect(stepOf(h)).toBe('defence_intro');
-  // Birch's defence plays under the card that announced it.
+  expect(h.$('.practice-counter').textContent).toBe('10 / 18');
+  // Birch's defence is on the next card, which has the next number.
   next(h);
-  expect(stepOf(h)).toBe('defence_intro');
-  runTurn(frames);
   expect(stepOf(h)).toBe('defence_read');
+  expect(h.$('.practice-counter').textContent).toBe('11 / 18');
   next(h);
   h.type('i only asked what birch thinks');
   h.click('#send');
@@ -409,7 +411,7 @@ describe('practice tutorial interface', () => {
     expect(h.$('#room').textContent).toBe('PRACTICE');
     expect(h.$('#identity').hidden).toBe(true);
     expect(h.$('#role-card').textContent).toContain('Cedar');
-    playBasics(h, frames);
+    playBasics(h);
     expect(h.storage.getItem(TUTORIAL_SEEN_KEY)).toBe('12');
     expect(h.$('[data-practice-next]').hidden).toBe(true);
     expect([...h.doc.querySelectorAll('[data-lesson]')].map((b) => b.textContent)).toEqual([
@@ -469,7 +471,7 @@ describe('practice tutorial interface', () => {
   });
 
   it('step 8 needs Send even with auto-send ticked, and Back returns to it ready to send again (playtest 2026-11-18)', () => {
-    const frames = stubFrames();
+    stubFrames();
     const h = mountHud();
     startPractice(h);
     expect(h.$('[data-practice-back]').hidden).toBe(true);
@@ -479,7 +481,7 @@ describe('practice tutorial interface', () => {
     next(h);
     next(h);
     next(h);
-    runTurn(frames);
+    expect(stepOf(h)).toBe('reactions');
     h.click('#action [data-g="thumbs_up"]');
     next(h);
     expect(stepOf(h)).toBe('compose');
@@ -509,10 +511,10 @@ describe('practice tutorial interface', () => {
   });
 
   it('Back after the verdict stands the voted-out player up again', () => {
-    const frames = stubFrames();
+    stubFrames();
     const h = mountHud();
     startPractice(h);
-    playBasics(h, frames);
+    playBasics(h);
     // From the lessons card back to the verdict, then before it.
     h.click('[data-practice-back]');
     h.click('[data-practice-back]');
@@ -541,17 +543,85 @@ describe('practice tutorial interface', () => {
     expect(h.$('.practice-card').hidden).toBe(false);
     expect(h.$('.practice-restore').hidden).toBe(true);
     expect((h.$('[data-practice-next]') as HTMLButtonElement).disabled).toBe(false);
-    // A new card always shows: hidden during a running turn, the guide comes back when the turn ends.
-    next(h);
+    // A new card always shows: hidden during a running blackout, the guide comes back when the lights come on.
     next(h);
     next(h);
     expect(stepOf(h)).toBe('speaker');
+    expect(h.$('.practice-clock').textContent).toContain('Game paused');
+    h.app.tutorial.close(false);
+    // Progress is saved, so the welcome dialog offers the chapter chips.
+    h.app.tutorial.open();
+    h.click('[data-jump="lessons"]');
+    expect(stepOf(h)).toBe('lessons');
+    h.click('[data-lesson="guardian"]');
+    h.click('#action button[data-aim="3"]');
+    h.click('#action button[data-order]');
+    next(h);
+    expect(stepOf(h)).toBe('guardian_run');
     expect(h.$('.practice-clock').textContent).toContain('Game running');
     h.click('[data-practice-min]');
+    expect(h.$('.practice-card').hidden).toBe(true);
     runTurn(frames);
-    expect(stepOf(h)).toBe('reactions');
+    expect(stepOf(h)).toBe('guardian_result');
     expect(h.$('.practice-card').hidden).toBe(false);
     expect(h.$('.practice-restore').hidden).toBe(true);
+  });
+
+  it('the speaker card names the colours of the look on screen and reads that look’s clip (playtest 2026-12-01)', () => {
+    const frames = stubFrames();
+    const storage = new MemoryStorage();
+    storage.setItem(TUTORIAL_PROGRESS_KEY, JSON.stringify({ step: 'speaker', completed: [] }));
+    document.body.innerHTML = '<div id="tutorial" hidden></div>';
+    let theme: UiTheme = 'crimson';
+    const said: string[] = [];
+    const voice: TutorialVoicePlayer = {
+      enabled: true,
+      rate: 1,
+      say: (clip, text) => said.push(`${clip}|${text}`),
+      stop: () => undefined,
+      toggle: () => true,
+      cycleRate: () => 1,
+      position: () => null,
+      cueAt: () => null,
+    };
+    const tutorial = new Tutorial(document.getElementById('tutorial') as HTMLElement, new SafeStorage(storage), {
+      onStart: () => undefined,
+      onState: () => undefined,
+      onClose: () => undefined,
+      onGesture: () => undefined,
+      onNarration: () => undefined,
+      liveTable: () => false,
+      rectOf: () => null,
+      voice,
+      theme: () => theme,
+    });
+    const $ = (selector: string): HTMLElement => document.querySelector(selector) as HTMLElement;
+    tutorial.open();
+    $('[data-practice-start]').click();
+    expect(tutorial.step).toBe('icebreaker');
+    expect(said.at(-1)?.startsWith('icebreaker|')).toBe(true);
+    $('[data-practice-next]').click();
+    expect(tutorial.step).toBe('speaker');
+    expect($('.practice-body').textContent).toContain('Ash: red name tag, gold ring, typing dots.');
+    expect(said.at(-1)).toBe(`speaker@crimson|${spokenText(lessonHtml('speaker', 'crimson'))}`);
+    // Another look while the card is open: the next frame rewrites the card and reads that look's clip.
+    theme = 'phosphor';
+    frames.step(16);
+    expect($('.practice-body').textContent).toContain('Ash: green name tag, gold ring, typing dots.');
+    expect(said.at(-1)).toBe(`speaker@phosphor|${spokenText(lessonHtml('speaker', 'phosphor'))}`);
+    const count = said.length;
+    frames.step(16);
+    expect(said).toHaveLength(count);
+    theme = 'lamplight';
+    frames.step(16);
+    expect($('.practice-body').textContent).toContain('Ash: gold name tag, gold ring, typing dots.');
+    expect(said.at(-1)?.startsWith('speaker@lamplight|')).toBe(true);
+    // Cards without colour words keep one clip for every look.
+    theme = 'crimson';
+    $('[data-practice-next]').click();
+    expect(tutorial.step).toBe('reactions');
+    expect(said.at(-1)?.startsWith('reactions|')).toBe(true);
+    tutorial.close(false);
   });
 
   it('keeps a live table running behind practice and returns to its latest state', () => {
@@ -596,6 +666,32 @@ describe('practice progress, resume and chapter jumps', () => {
     save(storage, { step: 'vote' });
     expect(readTutorialProgress(safe)).toEqual({ step: 'vote', completed: [] });
     expect(readTutorialProgress(new SafeStorage(new MemoryStorage(true)))).toBeNull();
+  });
+
+  it('progress saved on a card earlier versions had resumes at the card that teaches it now', () => {
+    const storage = new MemoryStorage();
+    const safe = new SafeStorage(storage);
+    const retired: [string, string][] = [
+      ['bot_message', 'speaker'],
+      ['thumbs_up', 'reactions'],
+      ['thumbs_down', 'reactions'],
+      ['compose_options', 'compose'],
+      ['bot_defence', 'defence_intro'],
+      ['defence_result', 'defence'],
+    ];
+    for (const [old, now] of retired) {
+      save(storage, { step: old, completed: ['guardian'] });
+      expect(readTutorialProgress(safe), old).toEqual({ step: now, completed: ['guardian'] });
+    }
+    save(storage, { step: 'bot_message', completed: [] });
+    expect(resumePoint(readTutorialProgress(safe))).toEqual({ step: 'icebreaker', chapter: 'The ice breaker' });
+    save(storage, { step: 'bot_defence', completed: [] });
+    expect(resumePoint(readTutorialProgress(safe))).toEqual({ step: 'accuse', chapter: 'The trial' });
+    // A clip name was never a step, and inherited keys are not steps either.
+    for (const step of ['environment_found', 'toString', '__proto__']) {
+      save(storage, { step, completed: [] });
+      expect(readTutorialProgress(safe), step).toBeNull();
+    }
   });
 
   it('resumes at the start of the saved chapter, never before the ice breaker or at the lessons card', () => {
@@ -708,7 +804,7 @@ describe('HUD in practice mode', () => {
     expect(roleCardHtml(pub, priv, true)).not.toContain('Status report');
   });
 
-  it('reads "Paused" on the clock, then "15s" once a bot turn runs', () => {
+  it('reads "Paused" on the clock while Ash is on the speaker card, and Continue goes straight to Ash’s answer', () => {
     const frames = stubFrames();
     const h = mountHud();
     startPractice(h);
@@ -717,24 +813,30 @@ describe('HUD in practice mode', () => {
     next(h);
     next(h);
     expect(stepOf(h)).toBe('speaker');
+    expect(h.$('.practice-counter').textContent).toBe('4 / 18');
+    expect(h.$('#practice-title').textContent).toBe('Who is talking?');
+    expect(h.$('[data-practice-next]').textContent).toBe('See Ash’s answer');
     expect(h.$('#timer').textContent).toBe('Paused');
     expect(h.$('#turn-clock').textContent).toBe('Paused');
     expect(h.$('#timer').classList.contains('urgent')).toBe(false);
-    next(h);
-    expect(h.$('#timer').textContent).toBe('15s');
+    // Nothing runs under the card: time passing changes nothing.
     frames.step(16);
-    frames.step(5_000);
+    frames.step(20_000);
     h.app.frame();
-    expect(h.$('#timer').textContent).toBe('10s');
-    expect(h.$('.practice-clock').textContent).toBe('Game running · 10s left');
-    // There is no pause button; Continue skips the rest of Ash's turn instead.
-    expect(h.maybe('[data-practice-pause]')).toBeNull();
-    expect(h.maybe('.practice-paused')).toBeNull();
-    expect(h.$('[data-practice-next]').hidden).toBe(false);
-    next(h);
-    expect(stepOf(h)).toBe('reactions');
+    expect(stepOf(h)).toBe('speaker');
     expect(h.$('#timer').textContent).toBe('Paused');
     expect(h.$('.practice-clock').textContent).toBe('Game paused · continue when you’re ready');
+    expect(h.maybe('[data-practice-pause]')).toBeNull();
+    expect(h.maybe('.practice-paused')).toBeNull();
+    next(h);
+    expect(stepOf(h)).toBe('reactions');
+    expect(h.$('.practice-counter').textContent).toBe('5 / 18');
+    expect(h.app.snapshot().pub?.lastReveal?.seat).toBe(0);
+    expect(h.$('#timer').textContent).toBe('Paused');
+    // Back shows the speaker card again, before Ash's answer.
+    h.click('[data-practice-back]');
+    expect(stepOf(h)).toBe('speaker');
+    expect(h.app.snapshot().pub?.lastReveal).toBeNull();
   });
 
   it('practice narration has no timer, while live narration hides after 8000 ms', async () => {
@@ -749,7 +851,7 @@ describe('HUD in practice mode', () => {
     const frames = stubFrames();
     const h = mountHud();
     startPractice(h);
-    playBasics(h, frames);
+    playBasics(h);
     h.click('[data-lesson="guardian"]');
     h.click('#action button[data-aim="3"]');
     h.click('#action button[data-order]');

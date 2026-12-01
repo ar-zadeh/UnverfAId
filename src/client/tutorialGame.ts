@@ -2,7 +2,8 @@
 // the tutorial drives one lesson at a time. It speaks the real protocol types, so the HUD and the
 // table view render it exactly like a live snapshot, but nothing here ever reaches the server.
 // The virtual clock stands still whenever a lesson card is waiting; it advances only through
-// `tick()` during the scripted 15-second bot turns and the practice blackout. No DOM.
+// `tick()` during the 15-second practice blackouts. The bots' answers appear when the card that
+// announces them is continued (build/12 section 20). No DOM.
 
 import {
   DEFAULT_CONFIG,
@@ -77,12 +78,13 @@ const BIRCH_DEFENCE = 'my mornings really are that boring. cedar accused me with
 
 const RUN_STEPS: ReadonlySet<TutorialStep> = new Set(['guardian_run', 'infiltrator_run']);
 /**
- * The bot turns that play under the card that announced them: Continue starts the turn and the card stays up while it
- * runs; when it ends, the message is revealed and the next card opens.
+ * The bot answers revealed when the card that announces them is continued: Ash's ice breaker answer after the speaker
+ * card, Birch's defence after the defence card. No turn plays under those cards, so each keeps its own number
+ * (playtest 2026-12-01: a running turn looked like a second card with the same number).
  */
-const BOT_TURNS: Partial<Record<TutorialStep, { seat: number; text: string; then: TutorialStep }>> = {
-  speaker: { seat: 0, text: ASH_ANSWER, then: 'reactions' },
-  defence_intro: { seat: 1, text: BIRCH_DEFENCE, then: 'defence_read' },
+const BOT_REVEALS: Partial<Record<TutorialStep, { seat: number; text: string }>> = {
+  speaker: { seat: 0, text: ASH_ANSWER },
+  defence_intro: { seat: 1, text: BIRCH_DEFENCE },
 };
 const DAY_PHASES: ReadonlySet<Phase> = new Set(['day_discussion', 'day_trial', 'day_accuse', 'day_vote']);
 
@@ -140,24 +142,16 @@ export class TutorialGame {
 
   /** True when there is an earlier step to go back to. */
   get canGoBack(): boolean {
-    return this.history.length > 1 || this.inBotTurn;
-  }
-
-  /** True while a bot turn plays under the card that started it. */
-  private get inBotTurn(): boolean {
-    return this.running && BOT_TURNS[this.step] !== undefined;
+    return this.history.length > 1;
   }
 
   /**
    * Back to the previous step, exactly as it was when it opened: its table, its clock, and its task still to do, so an
-   * interactive step asks for its action again (step 8 asks for Send). Finished blackout lessons stay finished.
+   * interactive step asks for its action again (step 6 asks for Send). Finished blackout lessons stay finished.
    */
   back(): boolean {
-    // During a bot turn, Back stops the turn and shows its card again as it opened: that card is still the last entry.
-    if (!this.inBotTurn) {
-      if (this.history.length < 2) return false;
-      this.history.pop();
-    }
+    if (this.history.length < 2) return false;
+    this.history.pop();
     const entry = structuredClone(this.history.at(-1) as StepEntry);
     this.step = entry.step;
     this.now = entry.now;
@@ -194,7 +188,7 @@ export class TutorialGame {
   }
 
   get canContinue(): boolean {
-    // Every wait can be cut short with Continue: a bot's speaking turn, and a blackout once your choice is confirmed.
+    // A running blackout (your choice is already confirmed) can be cut short with Continue.
     if (this.running) return true;
     switch (this.step) {
       case 'environment':
@@ -284,11 +278,10 @@ export class TutorialGame {
 
   next(): boolean {
     if (!this.canContinue) return false;
-    // A running step ends at once: the message is revealed, or the lights come on, and the next card opens.
+    // A running blackout ends at once: the lights come on and the next card opens.
     if (this.running) return this.tick(this.deadline - this.now);
     const step = this.step;
-    if (BOT_TURNS[step] !== undefined) this.startBotTurn();
-    else if (step === 'guardian') this.enter('guardian_run');
+    if (step === 'guardian') this.enter('guardian_run');
     else if (step === 'infiltrator') this.enter('infiltrator_run');
     else if (step === 'guardian_result' || step === 'infiltrator_result') {
       this.completed.add(step === 'guardian_result' ? 'guardian' : 'infiltrator');
@@ -297,6 +290,8 @@ export class TutorialGame {
       const index = (BASIC_LESSONS as readonly string[]).indexOf(step);
       const following = BASIC_LESSONS[index + 1];
       if (index < 0 || following === undefined) return false;
+      const answer = BOT_REVEALS[step];
+      if (answer !== undefined) this.reveal(answer.seat, answer.text);
       this.enter(following);
     }
     return true;
@@ -367,18 +362,12 @@ export class TutorialGame {
     if (this.running) this.paused = true;
   }
 
-  /** Advances the virtual clock during a bot turn or the blackout. True when the step changed. */
+  /** Advances the virtual clock during a practice blackout. True when the step changed. */
   tick(elapsedMs: number): boolean {
     if (!this.running || this.paused || !Number.isFinite(elapsedMs) || elapsedMs <= 0) return false;
     this.now = Math.min(this.deadline, this.now + elapsedMs);
     if (this.now < this.deadline) return false;
     this.running = false;
-    const turn = BOT_TURNS[this.step];
-    if (turn !== undefined) {
-      this.reveal(turn.seat, turn.text);
-      this.enter(turn.then);
-      return true;
-    }
     switch (this.step) {
       case 'guardian_run':
         this.enter('guardian_result');
@@ -397,15 +386,6 @@ export class TutorialGame {
         break;
     }
     return true;
-  }
-
-  /** Runs the bot turn the current card announced. Back returns to the card as it was before the turn started. */
-  private startBotTurn(): void {
-    this.now += 1;
-    this.running = true;
-    this.paused = false;
-    this.deadline = this.now + BOT_MS;
-    this.pub.turnEndsAt = this.deadline;
   }
 
   private isTarget(seat: unknown): seat is number {

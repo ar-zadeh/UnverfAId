@@ -2,10 +2,11 @@
 // Read-aloud for the practice lesson cards (build/12 sections 8.1, 13.2 and 13.3). Each card has a
 // pre-recorded clip in assets/tutorial-voice; the manifest stores the exact words of every clip and
 // when each word starts, and a clip plays only when those words still match the card. A missing or
-// stale clip is silence, never an error. The player's on/off choice is stored under
-// `aah.tutorialVoice` and the reading speed under `aah.tutorialVoiceRate`; the game's sound setting
-// and volume still apply. The audio element is created on the first clip, so loading this module
-// touches no DOM.
+// stale clip is silence, never an error. Only the tutorial's own voice button turns the voice on and
+// off (stored under `aah.tutorialVoice`), and its speed pill sets the reading speed
+// (`aah.tutorialVoiceRate`). The main menu's Sound on/off mutes the music and effects, never the
+// voice; the volume slider sets how loud the voice reads but cannot silence it (build/12 section 20).
+// The audio element is created on the first clip, so loading this module touches no DOM.
 
 import { PREFERENCES_KEY, parsePreferences, type Preferences } from './preferences.js';
 import { SafeStorage, type StorageLike } from './platform.js';
@@ -14,6 +15,13 @@ import { cueWord } from './tutorialLessons.js';
 export const TUTORIAL_VOICE_KEY = 'aah.tutorialVoice';
 export const TUTORIAL_VOICE_RATE_KEY = 'aah.tutorialVoiceRate';
 export const VOICE_RATES = Object.freeze([1, 1.25, 1.5] as const);
+/** The quietest the volume slider makes the voice: a slider at 0 must not silence a voice that is switched on. */
+export const VOICE_MIN_VOLUME = 0.2;
+
+/** The voice's loudness for the game's volume setting (0 to 1): the setting itself, never below VOICE_MIN_VOLUME. */
+export function voiceVolume(volume: number): number {
+  return Number.isFinite(volume) ? Math.min(1, Math.max(VOICE_MIN_VOLUME, volume)) : 1;
+}
 
 /** A clip that was asked for but has not started yet counts as starting for this long. */
 const START_GRACE_MS = 2000;
@@ -35,15 +43,16 @@ function clipUrl(file: string): string | undefined {
   return CLIP_URLS[`./assets/tutorial-voice/${file}`];
 }
 
+/** The game's preferences the voice reads: only the volume level. The sound on/off setting is not the voice's. */
 export interface VoicePrefs {
-  get(): Readonly<Pick<Preferences, 'sound' | 'volume'>>;
+  get(): Readonly<Pick<Preferences, 'volume'>>;
   onChange(listener: () => void): () => void;
 }
 
 export interface TutorialVoiceOptions {
   /** Where the on/off choice and the speed are kept. Defaults to the browser's local storage. */
   storage?: SafeStorage;
-  /** The game's sound preferences. Defaults to the stored preferences, read on each clip. */
+  /** The game's volume setting. Defaults to the stored preferences, read on each clip. */
   prefs?: VoicePrefs;
   /** Creates the audio element. Defaults to `new Audio()`. */
   createAudio?: () => HTMLAudioElement;
@@ -155,14 +164,9 @@ export class TutorialVoice {
     return entry.words[index] ?? null;
   }
 
-  private audible(): boolean {
-    const prefs = this.prefs.get();
-    return !this.muted && prefs.sound && prefs.volume > 0;
-  }
-
   private play(): void {
     const wanted = this.wanted;
-    if (wanted === null || !this.audible()) return;
+    if (wanted === null || this.muted) return;
     const entry = VOICE_MANIFEST.clips[wanted.clip];
     if (entry === undefined || entry.text !== wanted.text) return;
     const url = clipUrl(entry.file);
@@ -174,7 +178,7 @@ export class TutorialVoice {
     try {
       if (audio.getAttribute('src') !== url) audio.src = url;
       audio.currentTime = 0;
-      audio.volume = Math.min(1, Math.max(0, this.prefs.get().volume));
+      audio.volume = voiceVolume(this.prefs.get().volume);
       audio.playbackRate = this.speed;
       void Promise.resolve(audio.play()).catch(() => {
         // Swapping clips rejects the previous request; only this call's own reading ends here.
@@ -214,14 +218,8 @@ export class TutorialVoice {
     return this.audio;
   }
 
+  /** A new volume applies to the clip that is playing. Turning the game's sound off does not stop the voice. */
   private preferencesChanged(): void {
-    const audio = this.audio;
-    if (audio === null) return;
-    const prefs = this.prefs.get();
-    if (!prefs.sound || prefs.volume <= 0) {
-      this.reading = null;
-      audio.pause();
-    }
-    audio.volume = Math.min(1, Math.max(0, prefs.volume));
+    if (this.audio !== null) this.audio.volume = voiceVolume(this.prefs.get().volume);
   }
 }
