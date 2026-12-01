@@ -129,7 +129,7 @@ async function main(): Promise<void> {
     });
     const bound = await handle.listen(config.port, hosting.host);
     process.stdout.write(
-      `AI Against Humanity server listening on port ${bound.port} (${cli.mode})\n`,
+      `unverifAId server listening on port ${bound.port} (${cli.mode})\n`,
     );
     if (cli.mode === 'production') {
       // On stderr with the other diagnostics, so stdout keeps its single startup line.

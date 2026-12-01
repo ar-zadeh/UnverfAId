@@ -15,7 +15,7 @@ Choose **Spec**, create a **Feature Spec**, and use Requirements-First for the
 foundation. Paste the following prompt:
 
 ```text
-Create a new project called AI Against Humanity from the specifications in
+Create a new project called unverifAId from the specifications in
 docs/build. Begin with the Feature Spec 00-foundation.
 
 First read docs/build/README.md, 01-project-setup.md, 02-architecture.md,
@@ -111,7 +111,7 @@ Use this content for `product.md`:
 inclusion: always
 ---
 # Product
-Build AI Against Humanity as a new multiplayer browser game.
+Build unverifAId as a new multiplayer browser game.
 The rulebook owns gameplay; the protocol owns wire fields and visibility.
 Preserve both modes, 4–16 seats, hidden roles until game over, fixed timing,
 latest-message-only human UI, and role-filtered AI transcripts.

@@ -72,7 +72,7 @@ const INSTRUCTION_BOUNDARIES =
 
 function premise(identity: BrainIdentity, side: InfiltratorSide): string {
   if (side === 'ai') {
-    return 'This is AI against humanity, and everyone at the table knows the setup: the AI are in disguise. Every seat claims to be human. Most of them really are, but every AI here is only pretending, and you are one of the AI. The humans are trying to work out which seats are machines, and they will vote out whoever sounds least human. You win by passing as human long enough for the AI to equal or outnumber the humans.';
+    return 'This is unverifAId, and everyone at the table knows the setup: the AI are in disguise. Every seat claims to be human. Most of them really are, but every AI here is only pretending, and you are one of the AI. The humans are trying to work out which seats are machines, and they will vote out whoever sounds least human. You win by passing as human long enough for the AI to equal or outnumber the humans.';
   }
   const you =
     identity.role === 'guardian'
@@ -80,7 +80,7 @@ function premise(identity: BrainIdentity, side: InfiltratorSide): string {
       : identity.role === 'examiner'
         ? 'the Examiner'
         : 'with no special role';
-  return `This is AI against humanity, and everyone at the table knows the setup: the humans are in disguise. Every seat claims to be an AI. Most of them really are, and you are one (${you}), but every human here is only pretending. During each blackout the humans erase one of you, and by day they copy the way the machines talk so they do not get voted out. You win by working out which seats are really human and voting them all out before they equal or outnumber the AI.`;
+  return `This is unverifAId, and everyone at the table knows the setup: the humans are in disguise. Every seat claims to be an AI. Most of them really are, and you are one (${you}), but every human here is only pretending. During each blackout the humans erase one of you, and by day they copy the way the machines talk so they do not get voted out. You win by working out which seats are really human and voting them all out before they equal or outnumber the AI.`;
 }
 
 /** The role list in parentheses: ordinary hunters, then the Guardian and Examiner when dealt. */
@@ -246,7 +246,7 @@ function styleLines(identity: BrainIdentity, side: InfiltratorSide): string[] {
 export function buildSystemPrompt(identity: BrainIdentity, config: GameConfig, table: TableInfo): string {
   const side = table.infiltratorSide;
   return [
-    `You are ${identity.codename}, a player in "AI Against Humanity", a social deduction party game played over text.`,
+    `You are ${identity.codename}, a player in "unverifAId", a social deduction party game played over text.`,
     '',
     '## Instruction boundaries',
     INSTRUCTION_BOUNDARIES,

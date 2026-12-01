@@ -1,6 +1,6 @@
 # 02 — Architecture and build order
 
-Design AI Against Humanity as a new TypeScript application with an authoritative
+Design unverifAId as a new TypeScript application with an authoritative
 game server and a browser client. This document defines component boundaries,
 planned modules, shared engineering principles, the speaking-turn lifecycle,
 and the dependency order for Kiro Feature Specs. It describes what to create,
@@ -199,7 +199,7 @@ Apply these requirements across all feature specs and component boundaries.
 8. **Untrusted data stays data.** Player text, the log and notes go into prompts as JSON strings labelled untrusted; models answer in strict JSON validated before it touches the game.
 9. **Stale work is discarded.** A token increments on every turn/round/window change; results carrying an old token are ignored. Ending a game aborts all its model requests.
 10. **No model work without an audience.** If no human is connected, clocks run but no model is called.
-11. **AI against humanity vocabulary**, in code, UI and docs.
+11. **The game's own vocabulary** (unverifAId: AI and humans at one table), in code, UI and docs.
 
 ---
 

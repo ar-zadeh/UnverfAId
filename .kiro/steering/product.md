@@ -2,7 +2,7 @@
 inclusion: always
 ---
 # Product
-Build AI Against Humanity as a new multiplayer browser game.
+Build unverifAId as a new multiplayer browser game.
 The rulebook owns gameplay; the protocol owns wire fields and visibility.
 Preserve both game modes, 4-16 seats, hidden roles until game over, fixed timing,
 latest-message-only human UI, and role-filtered AI transcripts.

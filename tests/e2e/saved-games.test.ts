@@ -120,7 +120,7 @@ describe.skipIf(!E2E_ENABLED)('saved games and replays in the browser', () => {
     await page.click('.saved-row button[data-saved="download"]');
     await page.waitFor('window.__downloads.length === 1', { label: 'download captured' });
     const download = await page.eval<{ name: string; text: string }>('window.__downloads[0]');
-    expect(download.name).toMatch(/^ai-against-humanity-\d{4}-\d{2}-\d{2}-\d{4}-[A-Z]{4}\.json$/);
+    expect(download.name).toMatch(/^unverifAId-\d{4}-\d{2}-\d{2}-\d{4}-[A-Z]{4}\.json$/);
     for (const secret of ['yourSeat', 'blackoutPartners', 'isMastermind', '"priv"', '"notice"', '"welcome"', '"lobby"']) {
       expect(download.text, `file holds ${secret}`).not.toContain(secret);
     }

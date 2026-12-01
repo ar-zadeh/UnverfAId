@@ -438,7 +438,7 @@ export class Character {
   attachAvatar(source: Group): void {
     if (this.disposed || this.model !== null) return;
     const model = cloneSkinned(source) as Group;
-    model.name = 'AI Against Humanity character';
+    model.name = 'unverifAId character';
     const eyes: Mesh[] = [];
     const meshes: Mesh[] = [];
     const copies = new Map<Material, Material>();

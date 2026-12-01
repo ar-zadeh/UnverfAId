@@ -129,3 +129,13 @@ button.danger { background: #5a1f22; border-color: #ff8d8d; }
 .setting-theme { cursor: default; }
 .setting-theme select { flex: none; padding: 6px 10px; font-size: 12px; cursor: pointer; }
 .setting-theme small .link { padding: 0; font-size: inherit; }
+
+/* The unverifAId stamp logo stands in for the main-menu title text; widths follow the old title's size steps
+   in menu.css. The product name keeps its exact letter case where a label would otherwise be uppercased. */
+.room-brand h1.room-title { line-height: 0; }
+.room-logo { display: block; width: clamp(220px, 28vw, 460px); height: auto; filter: drop-shadow(0 3px 26px #000a); }
+.eyebrow.brand-name, .role-art-kicker.brand-name { text-transform: none; }
+@media (max-width: 900px) { .room-logo { width: clamp(200px, 30vw, 320px); } }
+@media (max-width: 600px) { .room-logo { width: clamp(200px, 56vw, 320px); } }
+@media (max-height: 650px) and (min-width: 601px) { .room-logo { width: clamp(200px, 26vw, 320px); } }
+@media (max-height: 740px) and (max-width: 600px) { .room-logo { width: 200px; } }

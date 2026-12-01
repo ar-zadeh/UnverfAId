@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
 #
-# AI Against Humanity: single-process production image. One container runs one Node process that
+# unverifAId: single-process production image. One container runs one Node process that
 # serves the built client, /api/auth, /health, /ready, and /ws. Run exactly one replica: rooms and
 # socket tickets live in memory. See DEPLOYMENT.md.
 #
-#   docker build --build-arg VITE_CLERK_PUBLISHABLE_KEY=pk_live_... -t ai-against-humanity .
+#   docker build --build-arg VITE_CLERK_PUBLISHABLE_KEY=pk_live_... -t unverifaid .
 #
 # Dependencies are installed inside the image for the target OS and CPU. No local node_modules is copied.
 

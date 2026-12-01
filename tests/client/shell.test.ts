@@ -8,14 +8,14 @@ import { CONFIG_LIMITS } from '../../src/shared/protocol.js';
 // import.meta.url is an http URL under happy-dom, so resolve from the Node-provided directory.
 const INDEX_HTML_PATH = path.join(import.meta.dirname, '..', '..', 'src', 'client', 'index.html');
 
-const EXPECTED_TITLE = 'AI Against Humanity';
+const EXPECTED_TITLE = 'unverifAId';
 const EXPECTED_VIEWPORT = 'width=device-width, initial-scale=1';
 const ROOT_ID = 'app';
 
 // Attributes that make the browser request a resource.
 const RESOURCE_ATTRIBUTES = ['src', 'href', 'data', 'poster', 'srcset'] as const;
 const STYLESHEET_PATTERN = /(^|\/)styles\.css$/;
-const ICON_HREF = './assets/mark.svg';
+const ICON_HREF = './assets/logo-icon.png';
 const MAIN_MODULE_PATTERN = /(^|\/)main\.ts$/;
 
 // The game typography (Cinzel and Pirata One, plus the Crimson and Phosphor faces of build/13 section 5.1)
@@ -69,10 +69,10 @@ function shellProblems(html: string): string[] {
     problems.push('expected exactly one #app element');
   }
 
-  // 06-scene-and-audio: the one supplied favicon (mark.svg) is the only other link.
+  // 06-scene-and-audio: the one supplied favicon (logo-icon.png, the square unverifAId stamp) is the only other link.
   const icons = doc.querySelectorAll('link[rel~="icon"]');
   if (icons.length !== 1 || icons[0]?.getAttribute('href') !== ICON_HREF) {
-    problems.push('expected exactly one favicon link to the supplied mark.svg');
+    problems.push('expected exactly one favicon link to the supplied logo-icon.png');
   }
 
   const preconnects = Array.from(doc.querySelectorAll('link[rel="preconnect"]')).map((link) => link.getAttribute('href'));
@@ -217,7 +217,7 @@ describe('index.html shell document', () => {
       },
       {
         name: 'FND-SHELL-01: a wrong title text',
-        html: variantOf(VALID_SHELL_HTML, `<title>${EXPECTED_TITLE}</title>`, '<title>AI Against Humanity!</title>'),
+        html: variantOf(VALID_SHELL_HTML, `<title>${EXPECTED_TITLE}</title>`, '<title>unverifaid</title>'),
       },
       {
         name: 'FND-SHELL-01: the #app root is renamed',
@@ -261,7 +261,7 @@ describe('index.html shell document', () => {
       },
       {
         name: 'FND-ASSET-05: the favicon points somewhere else',
-        html: variantOf(VALID_SHELL_HTML, 'href="./assets/mark.svg"', 'href="./elsewhere.svg"'),
+        html: variantOf(VALID_SHELL_HTML, 'href="./assets/logo-icon.png"', 'href="./elsewhere.png"'),
       },
       {
         name: 'FND-ASSET-05: an inline style loads a restored background image',
@@ -315,7 +315,12 @@ describe('mountShell', () => {
     expect(root.hasAttribute('inert')).toBe(true);
     expect(doc.getElementById('access-gate')?.compareDocumentPosition(root)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(doc.getElementById('access-title')?.textContent).toBe('Checking your access…');
-    expect(doc.querySelector('#landing h1')?.textContent).toContain('HUMANITY');
+    // The main-menu title is the stamp logo; its accessible name is the product name, exact case.
+    const logo = doc.querySelector<HTMLImageElement>('#landing h1 img.room-logo');
+    expect(logo?.getAttribute('alt')).toBe('unverifAId');
+    expect(logo?.getAttribute('src')).toMatch(/logo\.png(?:[?#].*)?$/);
+    expect(doc.querySelector('#access-gate .eyebrow')?.textContent).toBe('unverifAId');
+    expect(doc.querySelector<HTMLImageElement>('#topbar img.hud-mark')?.getAttribute('alt')).toBe('unverifAId');
   });
 
   it('FND-SHELL-02: existing element and text children are replaced by the screens', () => {

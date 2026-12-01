@@ -344,7 +344,7 @@ describe('account settings', () => {
   it('SE-01: the sender of the owner email defaults, and APPROVAL_EMAIL_FROM overrides it', () => {
     expect(loadAccountSettings({ ...base, RESEND_API_KEY: 're_x' }, 'production')).toMatchObject({
       resendApiKey: 're_x',
-      approvalEmailFrom: 'AI Against Humanity <onboarding@resend.dev>',
+      approvalEmailFrom: 'unverifAId <onboarding@resend.dev>',
     });
     const custom = loadAccountSettings({ ...base, RESEND_API_KEY: 're_x', APPROVAL_EMAIL_FROM: 'Game <noreply@example.test>' }, 'production');
     expect(custom?.approvalEmailFrom).toBe('Game <noreply@example.test>');

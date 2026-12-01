@@ -61,12 +61,12 @@ function pad(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-/** `ai-against-humanity-YYYY-MM-DD-HHMM-<ROOM>.json`, from the local time of `savedAt`. */
+/** `unverifAId-YYYY-MM-DD-HHMM-<ROOM>.json`, from the local time of `savedAt`. */
 export function savedGameFileName(game: Pick<SavedGame, 'savedAt' | 'roomCode'>): string {
   const d = new Date(game.savedAt);
   const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const room = game.roomCode.replace(/[^A-Za-z0-9]/g, '');
-  return `ai-against-humanity-${date}-${pad(d.getHours())}${pad(d.getMinutes())}-${room}.json`;
+  return `unverifAId-${date}-${pad(d.getHours())}${pad(d.getMinutes())}-${room}.json`;
 }
 
 // ---------------------------------------------------------------------------

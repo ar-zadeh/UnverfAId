@@ -111,7 +111,7 @@ interface SavedGame {
 }
 ```
 
-Download: the JSON of the stored game, named `ai-against-humanity-YYYY-MM-DD-HHMM-<ROOM>.json` from the local time of `savedAt`.
+Download: the JSON of the stored game, named `unverifAId-YYYY-MM-DD-HHMM-<ROOM>.json` from the local time of `savedAt`.
 
 **Opening a file** validates it and throws a short message:
 

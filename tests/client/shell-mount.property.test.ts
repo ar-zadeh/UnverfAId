@@ -4,7 +4,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { mountShell, SHELL_ROOT_ID, SHELL_ROOT_PARTS, SHELL_SIBLINGS } from '../../src/client/shell.js';
 
-const TITLE_TEXT = 'AI Against Humanity';
+const TITLE_TEXT = 'unverifAId';
 const TAGS = ['p', 'span', 'div', 'h1', 'section', 'b'] as const;
 
 type TextSpec = { kind: 'text'; text: string };

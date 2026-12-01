@@ -1,6 +1,6 @@
 # 03 — Game rules and server requirements
 
-Build the rules engine for **AI Against Humanity**, a new multiplayer social
+Build the rules engine for **unverifAId**, a new multiplayer social
 deduction game. This document defines table setup, roles, phase order, timing,
 allowed actions, outcomes, information boundaries, and player-facing messages.
 Quoted copy and protocol identifiers are product contracts. Module and helper
@@ -75,7 +75,7 @@ Rule invariants:
 - A human Infiltrator exists only in `'humans'` mode; a human Hunter, Guardian or Examiner only in `'ai'` mode. AI Infiltrators exist only in `'ai'` mode. So a player's role fixes the mode, and role-specific text can rely on that.
 - Roles: `infiltrator`, `hunter` (no power), `guardian` (Shield), `examiner` (Examine). Teams: `infiltrator` and `hunter`; `teamOf(role)` is `infiltrator` for the Infiltrator role and `hunter` for the other three.
 - The table calls a role by the player's kind: `roleLabel(role, side)` gives "Human", "AI", "Human Guardian", "AI Examiner", "AI Infiltrator", "Human Infiltrator" and so on (`src/shared/protocol.ts`); `roleWithArticle` adds "a"/"an" ("an AI Infiltrator", "a Human").
-- The game is told as **AI against humanity**, never as any other party game. Vocabulary: Infiltrators, Hunters, Guardian, Examiner, Mastermind, Erase, Blackout, Lights on, Vote out, Narrator. Add vocabulary tests that reject names from unrelated games in player-facing copy.
+- The game is told as **unverifAId**, humans and AI at one table, never as any other party game. Vocabulary: Infiltrators, Hunters, Guardian, Examiner, Mastermind, Erase, Blackout, Lights on, Vote out, Narrator. Add vocabulary tests that reject names from unrelated games in player-facing copy.
 
 **Win conditions** (`src/server/logic.ts`): the Hunters win when no Infiltrator is left. The Infiltrators win when the living Infiltrators are equal to or more than the living Hunters (Guardian and Examiner count as Hunters). The check runs only after an elimination: after the lights come on and after the final vote.
 

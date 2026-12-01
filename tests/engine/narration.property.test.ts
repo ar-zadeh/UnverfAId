@@ -29,7 +29,7 @@ import {
 import { constantRng } from '../helpers/engine-fixtures.js';
 
 // Covers ENG-NARR-01 (every template variant, chosen with rng), ENG-NARR-02 (name lists and
-// plurals), ENG-NARR-05 (AI-against-humanity vocabulary, no unrelated game names), ENG-TEST-08
+// plurals), ENG-NARR-05 (the game's own vocabulary, no unrelated game names), ENG-TEST-08
 // (contrasting cases and the variant sweep) and ENG-TEST-10 (fast-check, at least 100 runs).
 //
 // The expected wording is an oracle written in this file from build/06-narrator-screening-and-icebreaker.md

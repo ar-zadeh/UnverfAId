@@ -19,7 +19,7 @@ type Env = Readonly<Record<string, string | undefined>>;
 export const ACCESS_CONFIG_FILE = 'game-access.config.json';
 
 /** The sender of the owner email when APPROVAL_EMAIL_FROM is not set (the provider's shared test sender). */
-export const DEFAULT_APPROVAL_EMAIL_FROM = 'AI Against Humanity <onboarding@resend.dev>';
+export const DEFAULT_APPROVAL_EMAIL_FROM = 'unverifAId <onboarding@resend.dev>';
 
 const FileSchema = z.strictObject({
   ownerEmail: z.string().optional(),

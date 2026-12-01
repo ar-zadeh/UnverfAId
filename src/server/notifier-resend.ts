@@ -37,7 +37,7 @@ export class ResendNotifier implements OwnerNotifier {
     const name = oneLine(notice.name);
     const link = `${this.options.appUrl}/access-review?user=${encodeURIComponent(notice.userId)}`;
     const text = [
-      `${name} asked for access to AI Against Humanity.`,
+      `${name} asked for access to unverifAId.`,
       '',
       `Name: ${name}`,
       `Verified email: ${oneLine(notice.email)}`,

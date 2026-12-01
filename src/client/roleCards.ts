@@ -55,7 +55,7 @@ export function roleArtHtml(key: RoleCardKey, codename?: string): string {
   return (
     `<div class="role-art ${face.side}" data-card="${key}" role="img" aria-label="${escapeHtml(label)}">` +
     '<div class="role-art-face" aria-hidden="true">' +
-    '<span class="role-art-kicker">AI Against Humanity</span>' +
+    '<span class="role-art-kicker brand-name">unverifAId</span>' +
     `<img class="role-art-sign" src="${escapeHtml(`${ROOT}${face.sign}-sign.webp`)}" alt="" draggable="false" />` +
     `<span class="role-art-title">${escapeHtml(face.title)}</span>` +
     '<span class="role-art-rule"></span>' +

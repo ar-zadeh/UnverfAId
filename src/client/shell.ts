@@ -30,8 +30,14 @@ export const MODE_NAMES = Object.freeze({ ai: 'AI in Disguise', humans: 'Humans 
 /** Elements inserted immediately before the Shell_Root, in order (identified by id or class). */
 export const SHELL_SIBLINGS = Object.freeze(['account-controls', 'access-gate', 'access-review'] as const);
 
-/** The logo in the top bar. The page is built in script, so Vite bundles and rewrites this URL itself. */
-const MARK_URL = new URL('./assets/mark.svg', import.meta.url).href;
+/** The product name, written exactly like this wherever a player reads it. */
+export const GAME_NAME = 'unverifAId';
+
+// The page is built in script, so Vite bundles and rewrites these URLs itself.
+/** The stamp logo on the main menu (634x207, transparent background). */
+const LOGO_URL = new URL('./assets/logo.png', import.meta.url).href;
+/** The square icon in the top bar; the favicon is the same file. */
+const MARK_URL = new URL('./assets/logo-icon.png', import.meta.url).href;
 
 function numberField(name: keyof typeof CONFIG_LIMITS, label: string, labelId?: string): string {
   const limits = CONFIG_LIMITS[name] as { min: number; max: number };
@@ -85,7 +91,7 @@ const ACCOUNT_HTML =
   '<button type="button" id="account-retry" class="small" hidden>Retry sign-in</button>';
 
 const GATE_HTML =
-  '<div class="access-card"><p class="eyebrow">AI Against Humanity</p>' +
+  `<div class="access-card"><p class="eyebrow brand-name">${GAME_NAME}</p>` +
   '<h1 id="access-title">Checking your access…</h1>' +
   "<p id=\"access-message\" role=\"status\">Sign in and get the game owner's approval to take your seat.</p>" +
   '<div class="row">' +
@@ -104,7 +110,7 @@ const REVIEW_HTML =
 const LANDING_HTML =
   '<div class="room-art" aria-hidden="true"></div><div class="room-dust" aria-hidden="true"></div>' +
   '<header class="room-brand"><p class="room-kicker"><span></span> A social deduction experiment</p>' +
-  '<h1>AI AGAINST<br><em>HUMANITY</em><span class="title-period">.</span></h1>' +
+  `<h1 class="room-title"><img class="room-logo" src="${LOGO_URL}" width="634" height="207" alt="${GAME_NAME}"></h1>` +
   '<p class="room-tagline">Everyone has a secret.<br>Some were programmed to keep it.</p></header>' +
   '<nav class="room-options" aria-label="Game options" aria-describedby="menu-instructions">' +
   '<p class="room-options-caption" aria-hidden="true">The door is open. For now.</p>' +
@@ -272,7 +278,7 @@ const LOBBY_HTML =
 // F-only ARIA kept on the HUD: live regions on #action, #narration, #compose-status and #toasts, labelled
 // panels, and the help button's name.
 const HUD_HTML =
-  `<div id="topbar"><img class="hud-mark" src="${MARK_URL}" width="28" height="28" alt="AI Against Humanity">` +
+  `<div id="topbar"><img class="hud-mark" src="${MARK_URL}" width="28" height="28" alt="${GAME_NAME}">` +
   '<div id="phase" class="pill"></div><div id="timer" aria-label="Time left"></div><div class="spacer"></div>' +
   '<label class="toggle"><input type="checkbox" id="autocam" checked aria-label="Auto camera"><span>Auto camera</span></label>' +
   '<label class="toggle" title="See the table through your character\'s eyes (V)"><input type="checkbox" id="first-person" aria-label="First person"><span>First person</span></label>' +

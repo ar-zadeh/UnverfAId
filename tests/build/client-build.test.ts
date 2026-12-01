@@ -253,7 +253,7 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
         'the Google Fonts hints and stylesheet',
       ).toHaveLength(3);
       const resolved = references
-        .filter((ref) => !ref.endsWith('/mark.svg') && !FONT_REFERENCE_PATTERN.test(ref))
+        .filter((ref) => !ref.endsWith('/logo-icon.png') && !FONT_REFERENCE_PATTERN.test(ref))
         .map((ref) => {
           expect(/^[a-z]+:/i.test(ref) || ref.startsWith('//'), `external reference ${ref}`).toBe(false);
           const clean = ref.split(/[?#]/)[0] ?? '';
@@ -266,7 +266,7 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
 
       // The bundle is the main.ts graph (contrast: the heading text is present), and it carries no test code.
       const jsText = jsFiles.map((file) => fs.readFileSync(path.join(outDir, file), 'utf8')).join('\n');
-      expect(jsText).toContain('AI Against Humanity');
+      expect(jsText).toContain('unverifAId');
       expect(jsText.includes('tests/'), 'JS contains tests/').toBe(false);
       expect(jsText.includes('tests\\'), 'JS contains tests\\').toBe(false);
       for (const helperName of TEST_HELPER_NAMES) {
@@ -335,12 +335,13 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
           expect(lower.includes(fragment), `${file} contains ${fragment}`).toBe(false);
         }
       }
-      expect(files.some((f) => /^assets\/mark-.+\.svg$/.test(f))).toBe(true);
+      expect(files.some((f) => /^assets\/logo-icon-.+\.png$/.test(f))).toBe(true);
+      expect(files.some((f) => /^assets\/logo-.+\.png$/.test(f) && !f.startsWith('assets/logo-icon-'))).toBe(true);
       expect(files.some((f) => /^assets\/menu-room-.+\.png$/.test(f))).toBe(true);
 
       // The page's icon resolves, and the production server serves a model, a texture, and the credits.
       const html = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
-      const icon = /rel="icon"[^>]*href="(?:\.\/|\/)(assets\/mark-[^"]+\.svg)"/.exec(html);
+      const icon = /rel="icon"[^>]*href="(?:\.\/|\/)(assets\/logo-icon-[^"]+\.png)"/.exec(html);
       expect(icon?.[1], html).toBeDefined();
       const app = createApp({ mode: 'production', clientDir: outDir, isStopping: () => false });
       for (const [url, type] of [
@@ -349,7 +350,7 @@ describe('client build (FND-ENV-04..06, FND-SCRIPT-05, FND-SHELL-05, FND-ASSET-0
         ['/models/fallen-automaton/robot_default.gltf', /gltf\+json|application\/json|octet-stream/],
         ['/models/fallen-automaton/robot_default.bin', /octet-stream/],
         ['/voice-credits.txt', /text\/plain/],
-        [`/${icon?.[1] ?? ''}`, /image\/svg/],
+        [`/${icon?.[1] ?? ''}`, /image\/png/],
       ] as const) {
         const response = await inject(app, { method: 'GET', url });
         expect(response.statusCode, url).toBe(200);

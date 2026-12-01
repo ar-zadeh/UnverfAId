@@ -1,4 +1,4 @@
-# AI Against Humanity: new project specification
+# unverifAId: new project specification
 
 Build a multiplayer social deduction game in which humans and AI share a table
 and one entire kind of player is in disguise. These documents define a **new

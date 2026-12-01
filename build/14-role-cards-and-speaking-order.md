@@ -90,7 +90,7 @@ Exports:
   ```html
   <div class="role-art {side}" data-card="{key}" role="img" aria-label="{You are CODENAME. }{Title}. {Label}: {text} {Label}: {text}">
     <div class="role-art-face" aria-hidden="true">
-      <span class="role-art-kicker">AI Against Humanity</span>
+      <span class="role-art-kicker brand-name">unverifAId</span>
       <img class="role-art-sign" src="{ROOT}{sign}-sign.webp" alt="" draggable="false" />
       <span class="role-art-title">{Title}</span>
       <span class="role-art-rule"></span>

@@ -1,13 +1,13 @@
 # 01 — Set up the new project
 
-Create AI Against Humanity in an empty workspace. Use the `00-foundation` spec
+Create unverifAId in an empty workspace. Use the `00-foundation` spec
 in the [Kiro workflow](00-kiro-implementation.md) to create the toolchain,
 browser/server builds, deterministic test fixtures, and configuration.
 
 ## 1. Create the workspace
 
 Install Kiro, Git, and Node.js 24.x with compatible npm. Open a new directory
-named `ai-against-humanity` and initialize its own repository. Place these
+named `ai-against-humanity` (the repository and package keep this name; the game is called unverifAId) and initialize its own repository. Place these
 specifications at `docs/build/` so links and kickoff prompts resolve. This is
 a document location; all application source and configuration start new.
 

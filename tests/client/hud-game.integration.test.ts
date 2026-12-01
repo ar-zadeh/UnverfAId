@@ -9,7 +9,7 @@ import { act, roomClient, type RoomClient } from '../helpers/hud-room.js';
 import { createRoomHarness, type RoomHarness } from '../helpers/rooms.js';
 
 function newDoc(): Document {
-  return document.implementation.createHTMLDocument('AI Against Humanity');
+  return document.implementation.createHTMLDocument('unverifAId');
 }
 
 async function tick(room: RoomHarness, clients: RoomClient[], ms = 500): Promise<void> {

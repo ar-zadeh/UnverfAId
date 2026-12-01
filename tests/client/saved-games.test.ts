@@ -192,7 +192,7 @@ describe('files', () => {
 
   it('names the file from the local time of savedAt', () => {
     const savedAt = new Date(2025, 10, 17, 13, 58, 30).getTime();
-    expect(savedGameFileName({ savedAt, roomCode: 'QMTR' })).toBe('ai-against-humanity-2025-11-17-1358-QMTR.json');
+    expect(savedGameFileName({ savedAt, roomCode: 'QMTR' })).toBe('unverifAId-2025-11-17-1358-QMTR.json');
   });
 
   it('refuses what is not a saved game, another version, a damaged file and an empty one', () => {

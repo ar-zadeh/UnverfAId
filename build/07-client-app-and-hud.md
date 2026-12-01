@@ -1,6 +1,6 @@
 # 07 — Client app and HUD
 
-Build the browser experience for **AI Against Humanity**: an account-gated
+Build the browser experience for **unverifAId**: an account-gated
 landing, a configurable lobby, a live 3D table with an accessible HTML HUD,
 learning tools, settings, and synchronized audio. This is a new-project design
 specification. The behavior and state-visibility rules are requirements; module
@@ -87,8 +87,8 @@ not acceptance criteria.
 
 ### 2.1 Head
 
-- `<title>AI Against Humanity</title>`, `<meta name="theme-color" content="#101b20">`, viewport `width=device-width, initial-scale=1`, `lang="en"`.
-- Favicon `./assets/mark.svg` (`type="image/svg+xml"`).
+- `<title>unverifAId</title>`, `<meta name="theme-color" content="#101b20">`, viewport `width=device-width, initial-scale=1`, `lang="en"`.
+- Favicon `./assets/logo-icon.png` (`type="image/png"`, 128×128).
 - Google Fonts: `Cinzel` (weights 400, 500, 600, 700) and `Pirata One`, with `preconnect` to `fonts.googleapis.com` and `fonts.gstatic.com`:
   `https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=Pirata+One&display=swap`
 - Stylesheets in this order (order matters, later files override earlier ones at equal specificity): `./styles.css`, `./theme.css`, `./menu.css`.
@@ -99,7 +99,7 @@ not acceptance criteria.
 | Element | Purpose | Driven by |
 | --- | --- | --- |
 | `nav.account-controls` (`aria-label="Account"`) | Top-right account strip: `#account-signed-out` (holding `#account-sign-in` "Sign in" and `#account-sign-up` "Sign up", both start `disabled`), `#account-review` link "Review access requests" to `/access-review` (hidden), `#account-user` (Clerk user button mounts here, hidden), `#account-status` (`role="status"`, starts "Loading account…"), `#account-retry` "Retry sign-in" (hidden). Hidden by CSS while the game screen is showing. | auth.ts (09) |
-| `section#access-gate.access-gate` | The sign-in gate card: eyebrow "AI Against Humanity", `h1#access-title` (starts "Checking your access…"), `p#access-message` (starts "Sign in and get the game owner's approval to take your seat."), buttons `#access-request` "Request access", `#access-refresh` "Check approval", `#access-profile` "Verify my email" (all hidden at start). | auth.ts (09) |
+| `section#access-gate.access-gate` | The sign-in gate card: eyebrow "unverifAId" (`p.eyebrow.brand-name`; `.brand-name` keeps the letter case where the eyebrow would uppercase it), `h1#access-title` (starts "Checking your access…"), `p#access-message` (starts "Sign in and get the game owner's approval to take your seat."), buttons `#access-request` "Request access", `#access-refresh` "Check approval", `#access-profile` "Verify my email" (all hidden at start). | auth.ts (09) |
 | `section#access-review.access-review` (hidden) | Owner page at `/access-review`: link "← Back to the game", eyebrow "Owner controls", `h1#review-title` "Access requests", explainer paragraph, `#review-status`, `#review-requests` list, `#review-more` "Load more" (hidden), `#review-refresh` "Refresh requests". | auth.ts (09) |
 | `div#app` (`hidden inert` at load) | Everything in the game. auth.ts removes `hidden` and `inert` only after the server confirms the account is approved. | auth.ts, main.ts |
 
@@ -121,7 +121,7 @@ The gate headings auth.ts writes into `#access-title` / `#access-message` (via i
 
 | Id | Starts as | Filled by |
 | --- | --- | --- |
-| `#topbar` | `img.hud-mark` (mark.svg 28×28, alt "AI Against Humanity"), `#phase.pill`, `#timer`, `.spacer`, `label.toggle` with `#autocam` (checked, text "Auto camera"), `label.toggle` with `#first-person` (title "See the table through your character's eyes (V)", text "First person"), `button#copy-game-code.small.table-code-button` (title "Copy the table code to share"; inner `<span>Table code</span><strong id="room" class="code">`), `#game-settings.small.round` "⚙" (title/aria "Game settings"), `#main-menu-game.small` "Main menu" (title/aria "Return to main menu"), `#help.small.round` "?" (title "How to play") | hud.ts, main.ts, menu.ts |
+| `#topbar` | `img.hud-mark` (logo-icon.png shown 28×28, alt "unverifAId"), `#phase.pill`, `#timer`, `.spacer`, `label.toggle` with `#autocam` (checked, text "Auto camera"), `label.toggle` with `#first-person` (title "See the table through your character's eyes (V)", text "First person"), `button#copy-game-code.small.table-code-button` (title "Copy the table code to share"; inner `<span>Table code</span><strong id="room" class="code">`), `#game-settings.small.round` "⚙" (title/aria "Game settings"), `#main-menu-game.small` "Main menu" (title/aria "Return to main menu"), `#help.small.round` "?" (title "How to play") | hud.ts, main.ts, menu.ts |
 | `#turn-banner` (hidden) | `#turn-swatch.swatch`, `#turn-text` (`role="status" aria-live="polite"`), `span.typing-dots` (three `<i>`), `#turn-clock`, `#turn-wait` (hidden) | hud.ts |
 | `#role-card.panel` | empty | hud.ts `renderRole` |
 | `#narration.banner` (hidden) | empty | hud.ts `setNarration` |
@@ -1255,7 +1255,8 @@ release. Missing optional media must not block functional implementation.
 
 | Supplied file | Runtime use | Provenance of the supplied file |
 | --- | --- | --- |
-| `assets/mark.svg` | Favicon and HUD mark | Supplied: a simple geometric gold-on-dark mark. |
+| `assets/logo-icon.png` | Favicon and HUD mark | Supplied: 128×128, the cream "AI" of the stamp logo on a near-black tile in a rough red stamp frame. |
+| `assets/logo.png` | Main-menu title | Supplied: the red rubber-stamp word "unverifAId" (cream "AI"), 634×207, background cut out to transparency. |
 | `assets/menu-room.png` | Landing background, target 1586×992 | Supplied: the Victorian room described in §14.1, an AI-generated picture; `menu-room.svg` is a vector version. Check the generator's terms before commercial use. |
 | `assets/menu-horror-thriller.mp3` | Low looping menu score | Supplied loop; its licence is not recorded, so confirm it before a public release. |
 | `assets/night-gunshot.mp3` | Human Infiltrator blackout effect, target 1.92 s | Supplied; from “Heathers Gunshot Effect2.wav,” okieactor, Freesound 415912, CC0 (see `night-sounds-LICENSE.txt`). |
@@ -1452,7 +1453,7 @@ The main menu is a dark room the player explores with a flashlight. The options 
 ### 14.4 Text and controls
 
 - Kicker: a 6 px `#ae9a6b` square with a soft glow, then "A social deduction experiment" in 10 px mono, uppercase, letter-spacing 3 px, `#b6b4a1`.
-- Title: "AI AGAINST" / "HUMANITY" + "." in Pirata One, `clamp(46px, 6vw, 100px)`, line-height 0.98, `#e4dfc9` with `text-shadow: 0 3px 35px #0008`; "HUMANITY" (an `em`, not italic) in `#b4b29a`; the full stop in `#ae6c47`.
+- Title: `h1.room-title` holding only `img.room-logo` (`assets/logo.png`, `width="634" height="207"`, alt "unverifAId"), shown `clamp(220px, 28vw, 460px)` wide with `filter: drop-shadow(0 3px 26px #000a)`; the narrower steps of the old title text are kept as widths in `extras.css`.
 - Tagline: "Everyone has a secret." / "Some were programmed to keep it." in Cinzel 500, `clamp(17px, 1.6vw, 22px)`, line-height 1.55, `#c3c0ae`, letter-spacing 0.045em, 24 px below the title.
 - Options block: top 31%, right 9%, width 28% (max 395 px). Caption "The door is open. For now." (9 px mono, uppercase, `#baad86`, letter-spacing 2.7 px). Each option is a full-width transparent button, min-height 86 px, padding 14px 0, bottom border `#d1c9a526`, text `#e8e2cf`: number in 10 px mono `#a99466`, title in Georgia `clamp(23px, 2.25vw, 34px)`, subtitle 10 px `#a6aa98`, and a "↗" (26 px `#a48d5c`) that fades and slides in on hover or focus (150 ms). Hover/focus turns the text `#fff1c9` and the border `#c9b07c`; the focus outline is offset 8 px. The cursor stays hidden over them (the flashlight is the cursor).
 - Corner note: "EST. 00:00" (boxed) and "NO ONE LEAVES UNCHANGED", 8 px mono `#727e70`, letter-spacing 2 px.

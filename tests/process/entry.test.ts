@@ -14,9 +14,9 @@ import { useTmpDir } from '../helpers/tmp.js';
 const ENTRY_ARGS = ['--import', 'tsx', 'src/server/index.ts'] as const;
 const DEFAULT_PORT = 3000;
 
-const STARTUP_PREFIX = 'AI Against Humanity server listening on port ';
+const STARTUP_PREFIX = 'unverifAId server listening on port ';
 const STARTUP_LINE_RE =
-  /^AI Against Humanity server listening on port (\d+) \((development|production)\)\r?\n/m;
+  /^unverifAId server listening on port (\d+) \((development|production)\)\r?\n/m;
 const SPAWN_TIMEOUT_MS = 20_000;
 const PROBE_TIMEOUT_MS = 5_000;
 const TEST_TIMEOUT_MS = 30_000;
@@ -412,7 +412,7 @@ describe('server entry process', () => {
     });
 
     expect(lines(running.output.stdout)).toEqual([
-      `AI Against Humanity server listening on port ${filePort} (development)`,
+      `unverifAId server listening on port ${filePort} (development)`,
     ]);
     expect(running.port).toBe(filePort);
   }, TEST_TIMEOUT_MS);
@@ -430,7 +430,7 @@ describe('server entry process', () => {
     });
 
     expect(lines(running.output.stdout)).toEqual([
-      `AI Against Humanity server listening on port ${processPort} (development)`,
+      `unverifAId server listening on port ${processPort} (development)`,
     ]);
     expect(running.port).toBe(processPort);
     expect(running.port).not.toBe(filePort);
@@ -446,7 +446,7 @@ describe('server entry process', () => {
     const running = await startEntry(fixture.root, [], { PORT: '' });
 
     expect(lines(running.output.stdout)).toEqual([
-      `AI Against Humanity server listening on port ${DEFAULT_PORT} (development)`,
+      `unverifAId server listening on port ${DEFAULT_PORT} (development)`,
     ]);
     expect(running.port).toBe(DEFAULT_PORT);
   }, TEST_TIMEOUT_MS);
@@ -460,7 +460,7 @@ describe('server entry process', () => {
     );
 
     expect(lines(running.output.stdout)).toEqual([
-      `AI Against Humanity server listening on port ${running.port} (development)`,
+      `unverifAId server listening on port ${running.port} (development)`,
     ]);
   }, TEST_TIMEOUT_MS);
 
@@ -472,7 +472,7 @@ describe('server entry process', () => {
     );
 
     expect(lines(running.output.stdout)).toEqual([
-      `AI Against Humanity server listening on port ${running.port} (development)`,
+      `unverifAId server listening on port ${running.port} (development)`,
     ]);
     const health = await httpGet(running.port, '/health');
     expect(health.status).toBe(200);
@@ -510,7 +510,7 @@ describe('server entry process', () => {
     // Contrast: with the occupier closed, the same PORT starts.
     const running = await startEntry(fixture.root, [], { PORT: String(port) });
     expect(lines(running.output.stdout)).toEqual([
-      `AI Against Humanity server listening on port ${port} (development)`,
+      `unverifAId server listening on port ${port} (development)`,
     ]);
   }, TEST_TIMEOUT_MS);
 
@@ -533,7 +533,7 @@ describe('server entry process', () => {
 
     // Checked after the requests, so any extra output from serving would fail here.
     expect(lines(running.output.stdout)).toEqual([
-      `AI Against Humanity server listening on port ${running.port} (production)`,
+      `unverifAId server listening on port ${running.port} (production)`,
     ]);
   }, TEST_TIMEOUT_MS);
 
@@ -601,7 +601,7 @@ describe('server entry process', () => {
     expect(other.status).toBe(404);
 
     expect(lines(running.output.stdout)).toEqual([
-      `AI Against Humanity server listening on port ${running.port} (production)`,
+      `unverifAId server listening on port ${running.port} (production)`,
     ]);
   }, TEST_TIMEOUT_MS);
 });

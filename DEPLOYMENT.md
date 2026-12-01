@@ -1,6 +1,6 @@
 # Deployment
 
-AI Against Humanity runs as **one long-running Node 24 process** that serves the built client, the
+unverifAId runs as **one long-running Node 24 process** that serves the built client, the
 account endpoints (`/api/auth`), the health endpoints, and the game WebSocket (`/ws`). Put an HTTPS
 reverse proxy in front of it.
 
@@ -36,16 +36,18 @@ anonymous mode.
 ## Build and run with Docker
 
 ```sh
-docker build --build-arg VITE_CLERK_PUBLISHABLE_KEY=pk_live_xxx -t ai-against-humanity:1 .
+docker build --build-arg VITE_CLERK_PUBLISHABLE_KEY=pk_live_xxx -t unverifaid:1 .
 
 PROXY_GATEWAY="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
 docker run -d --name aah --restart unless-stopped \
   -p 127.0.0.1:3000:3000 \
   --env-file /etc/aah/production.env \
   -e TRUSTED_PROXIES="$PROXY_GATEWAY" \
-  ai-against-humanity:1
+  unverifaid:1
 ```
 
+- Docker image names must be lower case, so the image is tagged `unverifaid`. The container name `aah` and the
+  `/etc/aah/` env file path stay as they were, so a host that already runs the game keeps its service files.
 - The image builds dependencies for its own operating system with `npm ci`. Do not copy a local `node_modules`.
 - The build needs `build/assets/runtime` and `build/assets/SHA256SUMS.txt`. The build restores and hash-verifies the
   models, textures, and voice credits (`voice-credits.txt`) into the client.
@@ -132,9 +134,9 @@ allowance. Entries such as `*`, host names, and `/0` are refused at startup.
 ## Verify the image
 
 ```sh
-docker run --rm --entrypoint ls ai-against-humanity:1 -A /app          # dist node_modules package.json src tsconfig*.json
-docker run --rm --entrypoint du ai-against-humanity:1 -sh /app/node_modules /app/dist
-docker run --rm --entrypoint ls ai-against-humanity:1 /app/dist/client  # index.html voice-credits.txt models textures assets
+docker run --rm --entrypoint ls unverifaid:1 -A /app          # dist node_modules package.json src tsconfig*.json
+docker run --rm --entrypoint du unverifaid:1 -sh /app/node_modules /app/dist
+docker run --rm --entrypoint ls unverifaid:1 /app/dist/client  # index.html voice-credits.txt models textures assets
 ```
 
 `scripts/verify-image.sh` runs the full local smoke test (contents, health on IPv4 and IPv6, routes, account gate, proxy accounting, shutdown) against an image tagged `aah-release-verify:1`. See `RELEASE.md`.

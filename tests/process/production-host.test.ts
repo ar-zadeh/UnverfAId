@@ -17,7 +17,7 @@ import { useProjectFixtures, type ProjectFixture } from '../helpers/project-fixt
 import { ticketSubprotocols } from '../../src/shared/access.js';
 
 const PUBLIC_URL = 'https://game.example.test';
-const STARTUP_LINE = /^AI Against Humanity server listening on port (\d+) \(production\)\r?$/m;
+const STARTUP_LINE = /^unverifAId server listening on port (\d+) \(production\)\r?$/m;
 const TEST_TIMEOUT_MS = 60_000;
 const INDEX_HTML = '<!doctype html><html><title>fixture-shell</title></html>\n';
 const CREDITS = 'Voice credits fixture\n';

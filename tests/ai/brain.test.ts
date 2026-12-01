@@ -68,7 +68,7 @@ describe('speech: provider { notes, message } becomes engine { text }', () => {
     expect(schemaOf(request)).toBe('speak_turn');
     expect(request.body.max_tokens).toBe(1200);
     const messages = request.body.messages as { role: string; content: string }[];
-    expect(messages[0]?.content.startsWith('You are Cedar, a player in "AI Against Humanity"')).toBe(true);
+    expect(messages[0]?.content.startsWith('You are Cedar, a player in "unverifAId"')).toBe(true);
     expect(messages[1]?.content).toContain('## Now\nDay 1, discussion round 1 of 1.');
   });
 

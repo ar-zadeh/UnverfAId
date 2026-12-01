@@ -47,7 +47,8 @@ the eyes is in [the scene document](../08-3d-scene-and-assets.md) §6.
 
 | File | Role |
 | --- | --- |
-| `mark.svg` | Favicon and the HUD mark (28×28). |
+| `logo.png` | The unverifAId stamp logo on the main menu (634×207, transparent background). Made by `pipeline/logo/`. |
+| `logo-icon.png` | Favicon and the HUD mark (128×128, shown 28×28). Made by `pipeline/logo/`. |
 | `menu-room.png` | Landing-page background (1586×992), CSS `.room-art`. |
 | `theme-preview-room.jpg` | The room with the interface hidden (640×400), behind the three previews in the look picker (build/13 section 4.1). |
 | `menu-room.svg`, `table.svg` | Vector versions of the menu room and the table; kept as sources. |
@@ -75,6 +76,7 @@ concrete and steel. Nothing blocks play, but the credits file blocks release.
 | `role-cards/` | The four illustrated role cards, 1024×1536 PNG (`01-hunters`, `02-guardian`, `03-infiltrator`, `04-mastermind`). The source of `runtime/public/cards/`. There is no Examiner card. |
 | `fallen-automaton/` | How the three wrecked automatons should look (build/17): `ingame_security_camera.png` (the default camera, eight seats, day lighting), `ingame_top.png` (floor plan), one close-up per pose (`ingame_default.png`, `ingame_headless.png`, `ingame_hands_extended.png`), and `poses_vs_original_top.jpg` (Cycles render of the three exports beside the original collection). |
 | `game-modes/` | The two game-mode portraits, 1024×1536 PNG: `ai-in-disguise.png` (a machine wearing a human face, two humans arguing at the table behind) and `humans-in-disguise.png` (a human putting on a robot mask, two robots arguing behind). The source of `runtime/public/modes/`. |
+| `logo/` | `unverifAId-logo-source.png` (681×318): the red rubber-stamp word "unverifAId" with a cream "AI", in a rough stamp frame, slightly rotated, on a near-black background. The source of `runtime/client-assets/logo.png` and `logo-icon.png`. |
 
 ## pipeline (how the binaries were made)
 
@@ -85,6 +87,7 @@ concrete and steel. Nothing blocks play, but the credits file blocks release.
 | `role-cards/` | `export_role_cards.py`: Pillow script that writes the eight web files in `runtime/public/cards/` from `reference/role-cards/` (emblem crop centres are in the script). |
 | `fallen-automaton/` | `build.py`: Blender 5.2 background script (`blender -b --factory-startup --python build.py`) that appends the hidden `Fallen Automaton` collection (183 objects) from `reference/xiii-room-blender/`, never saving that file. It lightly decimates dense primitives, merges the objects into jointed body parts, poses and cuts the three variants and exports the six files in `runtime/public/models/fallen-automaton/` byte for byte. `render.py` renders Cycles previews of the exports next to the original. Output goes to `./out` (or `AUTOMATON_OUT`). |
 | `game-modes/` | `export_mode_cards.py`: Pillow script that writes the two files in `runtime/public/modes/` from `reference/game-modes/` (480×720 WebP, quality 82, method 6); its output matches the shipped files byte for byte. |
+| `logo/` | `export_logo.py`: Pillow and NumPy script that writes `logo.png` (the stamp with the near-black background cut out to transparency, keeping the rough edges and the specks inside the letters) and `logo-icon.png` (128×128: the cream "AI" on a near-black tile in a rough red frame) into `runtime/client-assets/` from `reference/logo/`. With Pillow 12.3 and NumPy 1.26 its output matches the shipped files byte for byte. |
 
 Not copied, on purpose:
 
@@ -111,3 +114,4 @@ Not copied, on purpose:
 | Other sounds | See each `*-LICENSE.txt` / `*-SOURCE.txt` | Follow the file. |
 | `hatch-opening.wav` | Cut from a recording the user supplied | Confirm terms before a public release. |
 | `menu-room.png`, `environment-photos/`, mock-ups | AI-generated images | Check the generator's terms before commercial use. |
+| unverifAId logo (`reference/logo/`, `logo.png`, `logo-icon.png`) | Art supplied by the project owner | Record where it came from and its terms before a public release. |

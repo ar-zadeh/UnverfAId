@@ -25,7 +25,7 @@ export const RETRY_MS = 60_000;
 /** Output tokens for a batch (reasoning tokens count against it). */
 export const BATCH_MAX_TOKENS = 20_000;
 
-const ICEBREAKER_SYSTEM_HEAD = `You write the Narrator's ice breaker questions for "AI Against Humanity", a social deduction party game played in a text chat. Humans and AI models sit at one table, and one whole kind is in disguise as the other.
+const ICEBREAKER_SYSTEM_HEAD = `You write the Narrator's ice breaker questions for "unverifAId", a social deduction party game played in a text chat. Humans and AI models sit at one table, and one whole kind is in disguise as the other.
 
 The ice breaker opens the first day. The Narrator asks the whole table one question, and every player answers it in a single chat message: about thirty seconds of typing, a sentence or two. Then the table talks over the answers and the hunt begins.
 

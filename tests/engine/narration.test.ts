@@ -1154,7 +1154,7 @@ describe('ENG-NARR-05: vocabulary', () => {
     expect(unrelatedGameNames('Tonight: Among Us.')).not.toEqual([]);
     expect(unrelatedGameNames('A round of Cards Against Humanity.')).not.toEqual([]);
     // Contrast: the project's own name and an ordinary sentence pass.
-    expect(unrelatedGameNames('Welcome to AI Against Humanity.')).toEqual([]);
+    expect(unrelatedGameNames('Welcome to unverifAId.')).toEqual([]);
     expect(unrelatedGameNames('One of the players is among us.')).toEqual([]);
   });
 

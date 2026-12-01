@@ -1025,7 +1025,7 @@ In `setPlayers`: `seed = players sorted by seat, each as "<seat>:<codename>", jo
 `loadDetailedModel(url)`:
 
 1. `loadAvatarModel(url)`: one shared `GLTFLoader`; a `Map<url, Promise<Group>>` so each file is fetched and parsed once; a failed load is removed from the map so a later seat can retry.
-2. If the character was disposed meanwhile, stop. Otherwise `SkeletonUtils.clone(gltf.scene)`, named `AI Against Humanity character`.
+2. If the character was disposed meanwhile, stop. Otherwise `SkeletonUtils.clone(gltf.scene)`, named `unverifAId character`.
 3. Find `Head`. For every mesh: collect eye meshes (`/eyes/i`), cast and receive shadows, `userData.seat = seat`, `userData.sharedAvatarGeometry = true` (so `dispose` leaves the shared geometry alone), replace each material with a per-character copy (one copy per source material). A `MeshStandardMaterial` copy with a numeric `userData.blendCutoff` gets `alphaTest = clamp(blendCutoff, 0, 1)` (so fully clear hair strands do not cast solid rectangular shadows) and is tracked for highlight and ghosting. Every mesh becomes pickable.
 4. With the model still unparented: pose it from its T-pose into the relaxed stance (section 6.10, `poseDetailedModel`), measure its precise bounds, scale it uniformly to `clamp(userData.characterHeight, 1.6, 1.98)` (or 1.85 m when the extra is missing), re-measure, and move it so its feet are at y = 0 and it is centred in x and z.
 5. Eye point: the centre of the eye meshes' bounding box, with z set to the box's front (`max.z`); also stored relative to the `Head` bone for use during the fall.

@@ -45,7 +45,7 @@ describe('system prompt, AI in disguise, AI Infiltrator (05 section 8.2)', () =>
   const prompt = buildSystemPrompt(identity, gameConfig({ turnSeconds: 30, maxMessageChars: 240 }), tableInfo());
 
   it('renders the rendered example lines from the table and settings', () => {
-    expect(prompt.startsWith('You are Cedar, a player in "AI Against Humanity", a social deduction party game played over text.\n\n## Instruction boundaries\n')).toBe(true);
+    expect(prompt.startsWith('You are Cedar, a player in "unverifAId", a social deduction party game played over text.\n\n## Instruction boundaries\n')).toBe(true);
     for (const line of [
       '- 6 players: 2 AI, all pretending to be human, and 4 humans hunting them (ordinary humans, one Guardian, one Examiner).',
       "- Blackout: the lights go out and nobody can talk, the Infiltrators included. They silently suggest who to erase for 3 rounds, seeing each other's suggestions, then their Mastermind alone decides. The Guardian may shield one player. The human Examiner secretly learns whether one player is a machine.",

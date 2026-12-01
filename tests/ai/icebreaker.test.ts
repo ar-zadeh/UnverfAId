@@ -89,7 +89,7 @@ describe('prompts (06 section 6.3)', () => {
   it('system prompts share everything but the side brief', () => {
     const ai = buildIcebreakerSystemPrompt('ai');
     const humans = buildIcebreakerSystemPrompt('humans');
-    expect(ai.startsWith('You write the Narrator\'s ice breaker questions for "AI Against Humanity"')).toBe(true);
+    expect(ai.startsWith('You write the Narrator\'s ice breaker questions for "unverifAId"')).toBe(true);
     expect(ai).toContain('This game: the AI are in disguise. Every seat claims to be human.');
     expect(humans).toContain('This game: the humans are in disguise. Every seat claims to be an AI.');
     expect(ai).not.toContain('This game: the humans are in disguise');
