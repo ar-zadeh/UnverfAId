@@ -167,7 +167,7 @@ describe('deployment instructions', () => {
     }
   });
 
-  it('states the single-replica and in-memory limits and the unsupported distributed options', () => {
+  it('states the single-replica and in-memory limits of the single process, and the Redis relay option', () => {
     expect(guide).toMatch(/one replica/i);
     expect(guide).toMatch(/in memory/i);
     expect(guide).toMatch(/restart ends/i);

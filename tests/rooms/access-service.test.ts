@@ -294,9 +294,9 @@ describe('ticket issue', () => {
   it('issues only for an approved account', async () => {
     const s = setup();
     const approved = await s.auth(s.ownerToken);
-    expect(s.service.issueTicket(approved, 'http://localhost:5173')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    await expect(s.service.issueTicket(approved, 'http://localhost:5173')).resolves.toMatch(/^[A-Za-z0-9_-]{43}$/);
     const pending = await s.auth(s.identity.addUser('pat'));
-    expect(() => s.service.issueTicket(pending, 'http://localhost:5173')).toThrow(AccessError);
+    await expect(s.service.issueTicket(pending, 'http://localhost:5173')).rejects.toThrow(AccessError);
   });
 });
 

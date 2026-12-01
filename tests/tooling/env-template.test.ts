@@ -53,6 +53,7 @@ const EXPECTED: readonly ExpectedVariable[] = [
   { name: 'ICEBREAKER_MODEL', classification: 'not secret', optional: true, value: 'openai/gpt-6.1-sol' },
   { name: 'ICEBREAKER_EFFORT', classification: 'not secret', optional: true, value: 'high' },
   { name: 'ICEBREAKER_TIMEOUT_MS', classification: 'not secret', optional: true, value: '180000' },
+  { name: 'REDIS_URL', classification: 'secret', optional: true, value: '' },
 ];
 
 const EXPECTED_NAMES = EXPECTED.map((variable) => variable.name);

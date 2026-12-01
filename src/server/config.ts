@@ -115,20 +115,27 @@ export function loadHostingConfig(env: Readonly<Record<string, string | undefine
     }
   }
 
-  const timeoutRaw = env.SHUTDOWN_TIMEOUT_MS?.trim() ?? '';
-  let shutdownTimeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS;
-  if (timeoutRaw !== '') {
-    const value = Number(timeoutRaw);
-    if (!/^[0-9]{1,6}$/.test(timeoutRaw) || value < MIN_SHUTDOWN_TIMEOUT_MS || value > MAX_SHUTDOWN_TIMEOUT_MS) {
-      throw new HostingConfigError(
-        'SHUTDOWN_TIMEOUT_MS',
-        `Invalid SHUTDOWN_TIMEOUT_MS value: expected whole milliseconds from ${MIN_SHUTDOWN_TIMEOUT_MS} to ${MAX_SHUTDOWN_TIMEOUT_MS}.`,
-      );
-    }
-    shutdownTimeoutMs = value;
-  }
-
+  const shutdownTimeoutMs = readShutdownTimeout(env);
   return { host, trustedProxies: parseTrustedProxies(env.TRUSTED_PROXIES), shutdownTimeoutMs };
+}
+
+/**
+ * `SHUTDOWN_TIMEOUT_MS`, default 10,000 ms. The relay worker reads only this hosting setting: it
+ * binds no public port and trusts no forwarded header.
+ */
+export function readShutdownTimeout(env: Readonly<Record<string, string | undefined>>): number {
+  const timeoutRaw = env.SHUTDOWN_TIMEOUT_MS?.trim() ?? '';
+  if (timeoutRaw === '') {
+    return DEFAULT_SHUTDOWN_TIMEOUT_MS;
+  }
+  const value = Number(timeoutRaw);
+  if (!/^[0-9]{1,6}$/.test(timeoutRaw) || value < MIN_SHUTDOWN_TIMEOUT_MS || value > MAX_SHUTDOWN_TIMEOUT_MS) {
+    throw new HostingConfigError(
+      'SHUTDOWN_TIMEOUT_MS',
+      `Invalid SHUTDOWN_TIMEOUT_MS value: expected whole milliseconds from ${MIN_SHUTDOWN_TIMEOUT_MS} to ${MAX_SHUTDOWN_TIMEOUT_MS}.`,
+    );
+  }
+  return value;
 }
 
 function resolveMode(raw: string | undefined): Mode {

@@ -1,0 +1,27 @@
+# syntax=docker/dockerfile:1
+#
+# unverifAId relay worker: the one room authority behind the Vercel gateway (vercel.json "daemons").
+# It runs the room Runtime (rooms, games, AI players, narrator, screening, ice breakers, model calls)
+# and talks to the gateways only through Redis (REDIS_URL). Its only port is the health server on
+# 8081, which answers 200 only while this process holds the worker lease. Run exactly one instance.
+# See DEPLOYMENT.md "Vercel".
+#
+# The worker serves no client files and reads no data files at run time: prompts, personalities and
+# question lists are TypeScript modules under src/server. The single-process image is ./Dockerfile.
+
+ARG NODE_IMAGE=node:24-bookworm-slim
+
+FROM ${NODE_IMAGE}
+ENV NODE_ENV=production
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+COPY tsconfig.json tsconfig.server.json ./
+COPY src/server ./src/server
+COPY src/shared ./src/shared
+USER node
+EXPOSE 8081
+STOPSIGNAL SIGTERM
+# node is PID 1 and handles SIGTERM itself: it closes relayed sockets with 1012, aborts rooms,
+# releases the lease, and exits.
+CMD ["node", "--import", "tsx", "src/server/worker.ts"]

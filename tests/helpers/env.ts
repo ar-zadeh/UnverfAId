@@ -35,6 +35,7 @@ export const ENV_TEMPLATE_NAMES = [
   'ICEBREAKER_MODEL',
   'ICEBREAKER_EFFORT',
   'ICEBREAKER_TIMEOUT_MS',
+  'REDIS_URL',
 ] as const;
 
 /** Credentials and private account settings used by the sentinel leak checks. */
@@ -47,6 +48,7 @@ export const SECRET_VARIABLE_NAMES = [
   'ANTHROPIC_API_KEY',
   'ANTHROPIC_AUTH_TOKEN',
   'RESEND_API_KEY',
+  'REDIS_URL',
 ] as const;
 
 const LABEL_PATTERN = /^[A-Za-z0-9_]+$/;

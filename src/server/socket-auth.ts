@@ -8,7 +8,7 @@ import type { IncomingMessage } from 'node:http';
 import { readTicketSubprotocol, type Principal } from '../shared/access.js';
 import type { AccessService } from './access.js';
 import type { OriginPolicy } from './origin.js';
-import type { TicketStore } from './socket-tickets.js';
+import type { SocketTicketStore } from './socket-tickets.js';
 import { classifyUpgradePath, type RefusalStatus } from './upgrade.js';
 
 export const HANDSHAKE_DEADLINE_MS = 8_000;
@@ -19,7 +19,7 @@ export type UpgradeVerdict =
 
 export interface SocketAuthOptions {
   service: AccessService;
-  tickets: TicketStore;
+  tickets: SocketTicketStore;
   origins: OriginPolicy;
   deadlineMs?: number;
 }
@@ -51,9 +51,9 @@ export async function authorizeUpgrade(
   const origin = typeof originHeader === 'string' ? originHeader : '';
 
   // Consume first: the ticket is spent whether or not the origin turns out to be acceptable.
-  const consumed = options.tickets.consume(ticket, origin);
+  const consumed = await options.tickets.consume(ticket, origin);
   if (!consumed.ok) {
-    return { ok: false, status: consumed.reason === 'origin' ? 403 : 401 };
+    return { ok: false, status: consumed.reason === 'origin' ? 403 : consumed.reason === 'unavailable' ? 503 : 401 };
   }
   if (!options.origins.isAllowed(origin, req.headers.host)) {
     return { ok: false, status: 403 };

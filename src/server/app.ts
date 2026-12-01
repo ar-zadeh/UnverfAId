@@ -7,7 +7,7 @@ import { createAuthRouter } from './auth.js';
 import type { Mode } from './config.js';
 import { OriginPolicy } from './origin.js';
 import { NO_TRUSTED_PROXIES, type TrustedProxies } from './proxy.js';
-import type { TicketStore } from './socket-tickets.js';
+import type { SocketTicketStore } from './socket-tickets.js';
 
 /**
  * What the server needs to admit accounts. When it is absent the server fails closed:
@@ -16,16 +16,29 @@ import type { TicketStore } from './socket-tickets.js';
  */
 export interface AccountsWiring {
   service: AccessService;
-  tickets: TicketStore;
+  tickets: SocketTicketStore;
   origins: OriginPolicy;
   /** Total time allowed for the checks of one upgrade. Default 8,000 ms. */
   handshakeDeadlineMs?: number;
 }
 
+/** Why a relay deployment cannot serve a player right now. */
+export type ReadinessProblem = 'relay_unavailable' | 'worker_unavailable';
+
+/** Resolves to null when ready, else to the reason. A rejection counts as `relay_unavailable`. */
+export type ReadinessCheck = () => Promise<ReadinessProblem | null>;
+
 export interface AppOptions {
   mode: Mode;
-  /** Built client directory. Required in production mode. */
+  /** Built client directory. Required in production mode unless `externalClient` is set. */
   clientDir?: string;
+  /**
+   * The client is served elsewhere, such as Vercel's CDN: no static files, no SPA fallback, and no
+   * client build check in `/ready`.
+   */
+  externalClient?: boolean;
+  /** An extra readiness check that runs after the built-in ones, such as the relay worker lease. */
+  readiness?: ReadinessCheck;
   /** Reports whether the server has begun shutting down. Called once per request. */
   isStopping: () => boolean;
   accounts?: AccountsWiring;
@@ -47,6 +60,10 @@ const NOT_FOUND_BODY = '{"error":"not_found"}';
 const METHOD_NOT_ALLOWED_BODY = '{"error":"method_not_allowed"}';
 const INTERNAL_ERROR_BODY = '{"error":"internal_error"}';
 const BAD_REQUEST_BODY = '{"error":"bad_request"}';
+
+function unavailableBody(problem: ReadinessProblem): string {
+  return JSON.stringify({ status: 'unavailable', reason: problem });
+}
 
 /**
  * The browser routes that receive the single-page shell. `/` is served by the static handler.
@@ -161,7 +178,7 @@ function isRegularFile(filePath: string): boolean {
  * No request value (query, header, cookie, or body) establishes identity.
  */
 export function createApp(options: AppOptions): Express {
-  if (options.mode === 'production' && options.clientDir === undefined) {
+  if (options.mode === 'production' && options.clientDir === undefined && options.externalClient !== true) {
     throw new TypeError('createApp: clientDir is required in production mode.');
   }
 
@@ -198,15 +215,26 @@ export function createApp(options: AppOptions): Express {
   });
 
   // Readiness: 200 only while the process can serve a player. A stopping server, a missing
-  // production client build (checked on every request), and missing account settings answer 503.
+  // production client build (checked on every request), missing account settings, and a failed
+  // extra check (the relay worker lease) answer 503.
   const indexPath = options.clientDir === undefined ? undefined : path.resolve(options.clientDir, 'index.html');
+  const checkBuild = options.mode === 'production' && options.externalClient !== true;
   app.get('/ready', (_req: Request, res: Response) => {
     if (res.locals.stopping === true) {
       sendHealth(res, 503, READY_STOPPING_BODY);
-    } else if (options.mode === 'production' && (indexPath === undefined || !isRegularFile(indexPath))) {
+    } else if (checkBuild && (indexPath === undefined || !isRegularFile(indexPath))) {
       sendHealth(res, 503, READY_NO_BUILD_BODY);
     } else if (options.accounts === undefined) {
       sendHealth(res, 503, READY_NO_ACCOUNTS_BODY);
+    } else if (options.readiness !== undefined) {
+      options.readiness().then(
+        (problem) => {
+          sendHealth(res, problem === null ? 200 : 503, problem === null ? READY_OK_BODY : unavailableBody(problem));
+        },
+        () => {
+          sendHealth(res, 503, unavailableBody('relay_unavailable'));
+        },
+      );
     } else {
       sendHealth(res, 200, READY_OK_BODY);
     }

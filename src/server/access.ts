@@ -18,7 +18,7 @@ import {
   type Principal,
   type RequestsPage,
 } from '../shared/access.js';
-import { TicketStoreFullError, type TicketStore } from './socket-tickets.js';
+import { TicketStoreFullError, TicketStoreUnavailableError, type SocketTicketStore } from './socket-tickets.js';
 
 /** Total time allowed for provider calls in one verification (build/09). */
 export const PROVIDER_DEADLINE_MS = 8_000;
@@ -159,12 +159,20 @@ export interface AccessServiceOptions {
   notifier: OwnerNotifier | null;
   /** Verified primary email of the owner. Trimmed and lowercased by the service. */
   ownerEmail: string;
-  tickets: TicketStore;
+  tickets: SocketTicketStore;
   now: () => number;
   deadlineMs?: number;
   /** Called after a committed denial, so the runtime can close that account's sockets. */
   onRevoked?: (userId: string) => void;
+  /**
+   * Runs a task while holding a lock shared by every gateway instance (relay hosting). The in-process
+   * per-user chain still applies first. Absent in the single-process deployment.
+   */
+  sharedLock?: SharedLock;
 }
+
+/** Runs `task` while holding the lock named `key`. Rejects when the lock cannot be taken in time. */
+export type SharedLock = <T>(key: string, task: () => Promise<T>) => Promise<T>;
 
 /** A verified, live account. */
 export interface Account {
@@ -194,11 +202,12 @@ export class AccessService {
   private readonly provider: IdentityProvider;
   private readonly notifier: OwnerNotifier | null;
   private readonly ownerEmail: string;
-  private readonly tickets: TicketStore;
+  private readonly tickets: SocketTicketStore;
   private readonly now: () => number;
   private readonly deadlineMs: number;
   private readonly onRevoked: ((userId: string) => void) | undefined;
-  /** Per-user serialization. A shared store replaces this for distributed hosting (07-hosting). */
+  private readonly sharedLock: SharedLock | undefined;
+  /** Per-user serialization in this process. Relay hosting adds `sharedLock` across instances. */
   private readonly chains = new Map<string, Promise<unknown>>();
 
   constructor(options: AccessServiceOptions) {
@@ -209,6 +218,7 @@ export class AccessService {
     this.now = options.now;
     this.deadlineMs = options.deadlineMs ?? PROVIDER_DEADLINE_MS;
     this.onRevoked = options.onRevoked;
+    this.sharedLock = options.sharedLock;
   }
 
   /** Verifies a bearer token and loads the live account. Throws AccessError. */
@@ -289,15 +299,18 @@ export class AccessService {
   }
 
   /** Issues a connection ticket for an approved account and the exact request origin. */
-  issueTicket(account: Account, origin: string): string {
+  async issueTicket(account: Account, origin: string): Promise<string> {
     if (account.access.status !== 'approved') {
       throw new AccessError('forbidden', 'This account is not approved to play.');
     }
     try {
-      return this.tickets.issue(account.principal, origin);
+      return await this.tickets.issue(account.principal, origin);
     } catch (error) {
       if (error instanceof TicketStoreFullError) {
         throw new AccessError('accounts_unavailable', 'Too many connections are starting. Try again shortly.');
+      }
+      if (error instanceof TicketStoreUnavailableError) {
+        throw new AccessError('accounts_unavailable', 'The game connection service is temporarily unavailable. Try again shortly.');
       }
       throw error;
     }
@@ -438,8 +451,15 @@ export class AccessService {
   }
 
   private serialize<T>(key: string, task: () => Promise<T>): Promise<T> {
+    const lock = this.sharedLock;
+    // A shared lock that cannot be taken is a temporary outage, never a refusal.
+    const locked = lock === undefined
+      ? task
+      : (): Promise<T> => lock(`access:${key}`, task).catch((error: unknown) => {
+          throw this.toAccessError(error);
+        });
     const previous = this.chains.get(key) ?? Promise.resolve();
-    const run = previous.then(task, task);
+    const run = previous.then(locked, locked);
     const tail = run.catch(() => undefined);
     this.chains.set(key, tail);
     void tail.then(() => {

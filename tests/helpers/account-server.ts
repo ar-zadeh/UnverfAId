@@ -16,7 +16,13 @@ import { startTestServer, type TestServer } from './server.js';
 
 export const OWNER_EMAIL = 'boss@example.test';
 
-export interface AccountServer {
+/** The address of a running account server: all the HTTP and socket helpers below need. */
+export interface AccountEndpoint {
+  readonly port: number;
+  readonly origin: string;
+}
+
+export interface AccountServer extends AccountEndpoint {
   readonly server: TestServer;
   readonly port: number;
   readonly origin: string;
@@ -91,7 +97,7 @@ export interface JsonRequest {
 }
 
 /** One HTTP request to the loopback server. `origin: null` sends no Origin header. */
-export function request(account: AccountServer, method: string, path: string, options: JsonRequest = {}): Promise<JsonResponse> {
+export function request(account: AccountEndpoint, method: string, path: string, options: JsonRequest = {}): Promise<JsonResponse> {
   return new Promise((resolve, reject) => {
     const headers: Record<string, string> = { ...(options.headers ?? {}) };
     if (options.token !== undefined) {
@@ -129,13 +135,13 @@ export function request(account: AccountServer, method: string, path: string, op
 }
 
 /** Signs in a fake user with an approved status and returns its bearer token. */
-export function approvedUser(account: AccountServer, label: string): string {
+export function approvedUser(account: Pick<AccountServer, 'identity'>, label: string): string {
   const token = account.identity.addUser(label);
   account.identity.setStatus(label, 'approved');
   return token;
 }
 
-export async function fetchTicket(account: AccountServer, token: string, origin = account.origin): Promise<string> {
+export async function fetchTicket(account: AccountEndpoint, token: string, origin = account.origin): Promise<string> {
   const response = await request(account, 'POST', '/api/auth/socket-ticket', { token, origin });
   const ticket = (response.json as { ticket?: string } | undefined)?.ticket;
   if (response.status !== 200 || ticket === undefined) {
@@ -227,7 +233,7 @@ export interface ConnectOptions {
 }
 
 /** Opens a socket with an explicit subprotocol list and origin. */
-export function connectRaw(account: AccountServer, options: ConnectOptions = {}): Promise<SocketOutcome> {
+export function connectRaw(account: AccountEndpoint, options: ConnectOptions = {}): Promise<SocketOutcome> {
   return new Promise((resolve) => {
     const headers: Record<string, string> = {};
     const origin = options.origin === undefined ? account.origin : options.origin;
@@ -252,7 +258,7 @@ export function connectRaw(account: AccountServer, options: ConnectOptions = {})
 }
 
 /** Fetches a fresh ticket and opens an authenticated game socket. Throws unless it opens. */
-export async function openGameSocket(account: AccountServer, token: string, options: ConnectOptions = {}): Promise<GameSocket> {
+export async function openGameSocket(account: AccountEndpoint, token: string, options: ConnectOptions = {}): Promise<GameSocket> {
   const ticket = await fetchTicket(account, token, options.origin ?? account.origin);
   const outcome = await connectRaw(account, { ...options, protocols: ticketSubprotocols(ticket) });
   if (outcome.kind !== 'open') {

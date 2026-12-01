@@ -51,6 +51,7 @@ the eyes is in [the scene document](../08-3d-scene-and-assets.md) §6.
 | `logo-icon.png` | Favicon and the HUD mark (128×128, shown 28×28). Made by `pipeline/logo/`. |
 | `menu-room.png` | Landing-page background (1586×992), CSS `.room-art`. |
 | `theme-preview-room.jpg` | The room with the interface hidden (640×400), behind the three previews in the look picker (build/13 section 4.1). |
+| `practice-room.jpg` | The bunker with the round table, behind the practice tutorial's cards (`tutorial.css`, build/12). |
 | `menu-room.svg`, `table.svg` | Vector versions of the menu room and the table; kept as sources. |
 | `menu-horror-thriller.mp3` | Menu and lobby music loop (`audio.ts`). |
 | `freesound_community-male-voice-screaming-loudly-6147.mp3`, `freesound_community-girl_scream-6465.mp3` | Fall screams, voices `male` and `female` (`audio.ts`). |

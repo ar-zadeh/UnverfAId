@@ -4,15 +4,14 @@ import path from 'node:path';
 import type { Duplex } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import type { Express } from 'express';
-import { WebSocket, WebSocketServer, type RawData } from 'ws';
-import { CLOSE_CODES, GAME_SUBPROTOCOL, MAX_FRAME_BYTES, ROOM_LEAVE_REASON, type Principal } from '../shared/access.js';
-import { MALFORMED_MESSAGE } from '../shared/protocol.js';
+import { WebSocket, WebSocketServer } from 'ws';
+import { CLOSE_CODES, GAME_SUBPROTOCOL, MAX_FRAME_BYTES, type Principal } from '../shared/access.js';
 import type { AccessService } from './access.js';
-import { createApp, type AccountsWiring } from './app.js';
+import { createApp, type AccountsWiring, type ReadinessCheck } from './app.js';
 import { DEFAULT_SHUTDOWN_TIMEOUT_MS, type Mode } from './config.js';
+import { attachGameSocket } from './game-socket.js';
 import { createHeartbeat, type Heartbeat } from './heartbeat.js';
 import { NO_TRUSTED_PROXIES, type TrustedProxies } from './proxy.js';
-import type { Connection } from './room.js';
 import { Runtime } from './runtime.js';
 import { authorizeUpgrade } from './socket-auth.js';
 import { formatRefusal, type RefusalStatus } from './upgrade.js';
@@ -23,8 +22,21 @@ const REFUSAL_DESTROY_MS = 500;
 /** Ongoing reauthorization of open sockets (build/09: live checks every 30 seconds). */
 export const REAUTH_INTERVAL_MS = 30_000;
 
-/** Output buffered for one browser socket before it is closed with 1013. */
-const MAX_BUFFERED_BYTES = 1024 * 1024;
+/** The open sessions a reauthorization sweep checks, and how it closes one. */
+export interface SessionDirectory {
+  principals(): { userId: string; sessionId: string }[];
+  closeSession(userId: string, sessionId: string, code: number, reason: string): number;
+}
+
+/**
+ * Relay hosting (build/09 "Optional distributed gateway and worker"): admitted sockets are handed to
+ * a gateway that forwards them to the worker, instead of to a room runtime in this process.
+ */
+export interface SocketGateway extends SessionDirectory {
+  accept(ws: WebSocket, principal: Principal, ip: string): void;
+  /** Closes every relayed socket and stops the gateway timers. */
+  shutdown(): void;
+}
 
 export interface CreateServerOptions {
   mode: Mode;
@@ -48,6 +60,17 @@ export interface CreateServerOptions {
   trustedProxies?: TrustedProxies;
   /** Tests only. Wraps the HTTP request listener. Production never passes this. */
   wrapRequestListener?: (inner: http.RequestListener) => http.RequestListener;
+  /**
+   * Relay hosting: admitted sockets go to this gateway, and no room runtime runs in this process.
+   * Absent in the single-process deployment.
+   */
+  gateway?: SocketGateway;
+  /** The client address of an upgrade request. Default: `trustedProxies`. */
+  clientAddress?: (req: http.IncomingMessage) => string;
+  /** The client is served elsewhere (a CDN): no static files and no client build check. */
+  externalClient?: boolean;
+  /** An extra readiness check, such as the relay worker lease. */
+  readiness?: ReadinessCheck;
 }
 
 export interface CloseResult {
@@ -58,6 +81,8 @@ export type ServerState = 'created' | 'listening' | 'stopping' | 'stopped';
 
 export interface ServerHandle {
   readonly app: Express;
+  /** The HTTP server. A hosting adapter that does not call `listen` exports it. */
+  readonly server: http.Server;
   readonly state: ServerState;
   /** The room runtime, once a socket has been admitted or one was supplied. */
   readonly runtime: Runtime | undefined;
@@ -126,7 +151,19 @@ export function createServer(options: CreateServerOptions): ServerHandle {
   const isStopping = (): boolean => state === 'stopping' || state === 'stopped';
   const accounts = options.accounts;
   const trustedProxies = options.trustedProxies ?? NO_TRUSTED_PROXIES;
-  const app = createApp({ mode: options.mode, clientDir: options.clientDir, isStopping, accounts, trustedProxies });
+  const gateway = options.gateway;
+  const clientAddress =
+    options.clientAddress ??
+    ((req: http.IncomingMessage): string => trustedProxies.clientAddress(req.socket.remoteAddress, req.headers['x-forwarded-for']));
+  const app = createApp({
+    mode: options.mode,
+    clientDir: options.clientDir,
+    isStopping,
+    accounts,
+    trustedProxies,
+    ...(options.externalClient === true ? { externalClient: true } : {}),
+    ...(options.readiness === undefined ? {} : { readiness: options.readiness }),
+  });
   const baseListener: http.RequestListener = app;
   const requestListener = options.wrapRequestListener?.(baseListener) ?? baseListener;
 
@@ -141,56 +178,31 @@ export function createServer(options: CreateServerOptions): ServerHandle {
   });
   const refusals = new Set<RefusalEntry>();
 
-  /** Starts the runtime-side timers the first time a socket is admitted. */
-  const ensureRuntime = (): Runtime => {
-    runtime ??= options.createRuntime?.() ?? new Runtime();
+  /** Starts the socket timers the first time a socket is admitted. */
+  const ensureTimers = (): void => {
     heartbeat ??= createHeartbeat(options.heartbeatMs);
     if (reauthTimer === undefined && accounts !== undefined) {
       reauthTimer = setInterval(() => {
-        void reauthorize(accounts.service, runtime);
+        void reauthorize(accounts.service, gateway ?? runtime);
       }, options.reauthMs ?? REAUTH_INTERVAL_MS);
       reauthTimer.unref();
     }
-    return runtime;
   };
 
   const acceptSocket = (ws: WebSocket, req: http.IncomingMessage, principal: Principal): void => {
-    const live = ensureRuntime();
+    if (gateway === undefined) {
+      runtime ??= options.createRuntime?.() ?? new Runtime();
+    }
+    ensureTimers();
     heartbeat?.track(ws);
-    const conn: Connection = {
-      id: randomUUID(),
-      principal,
-      ip: trustedProxies.clientAddress(req.socket.remoteAddress, req.headers['x-forwarded-for']),
-      send(data: string): void {
-        if (ws.readyState !== WebSocket.OPEN) {
-          return;
-        }
-        if (ws.bufferedAmount > MAX_BUFFERED_BYTES) {
-          ws.close(CLOSE_CODES.tryAgainLater, 'Too much pending output');
-          return;
-        }
-        ws.send(data);
-      },
-      close(code: number, reason: string): void {
-        if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
-          ws.close(code, reason);
-        }
-      },
-    };
-    live.connect(conn);
-    ws.on('message', (data: RawData, isBinary: boolean) => {
-      if (isBinary) {
-        conn.send(JSON.stringify({ t: 'error', message: MALFORMED_MESSAGE }));
-        return;
-      }
-      live.receive(conn, rawToText(data));
-    });
-    ws.on('close', (code, reason) => {
-      live.disconnect(conn, code === 1000 && reason.toString('utf8') === ROOM_LEAVE_REASON ? 'leave' : 'transport');
-    });
-    ws.on('error', () => {
-      // A close event follows; it releases the seat.
-    });
+    const ip = clientAddress(req);
+    if (gateway !== undefined) {
+      gateway.accept(ws, principal, ip);
+      return;
+    }
+    if (runtime !== undefined) {
+      attachGameSocket(ws, runtime, { id: randomUUID(), principal, ip });
+    }
   };
 
   server.on('upgrade', (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
@@ -293,6 +305,7 @@ export function createServer(options: CreateServerOptions): ServerHandle {
       // The runtime aborts every room and closes its sockets with 1012. Sockets still in the
       // handshake window are closed here.
       runtime?.shutdown();
+      gateway?.shutdown();
       for (const client of wss.clients) {
         client.close(CLOSE_CODES.restart, 'Server restarting');
       }
@@ -349,6 +362,7 @@ export function createServer(options: CreateServerOptions): ServerHandle {
 
   return {
     app,
+    server,
     get state() {
       return state;
     },
@@ -383,7 +397,7 @@ export function createServer(options: CreateServerOptions): ServerHandle {
 }
 
 /** Closes the sockets of accounts whose approval or session ended since they connected. */
-async function reauthorize(service: AccessService | null, runtime: Runtime | undefined): Promise<void> {
+async function reauthorize(service: AccessService | null, runtime: SessionDirectory | undefined): Promise<void> {
   if (service === null || runtime === undefined) {
     return;
   }
@@ -398,13 +412,6 @@ async function reauthorize(service: AccessService | null, runtime: Runtime | und
       runtime.closeSession(principal.userId, principal.sessionId, CLOSE_CODES.authRequired, 'Sign-in or approval required');
     }
   }
-}
-
-function rawToText(data: RawData): string {
-  if (Array.isArray(data)) {
-    return Buffer.concat(data).toString('utf8');
-  }
-  return Buffer.isBuffer(data) ? data.toString('utf8') : Buffer.from(data).toString('utf8');
 }
 
 function toListenError(port: number, error: NodeJS.ErrnoException): ListenError {

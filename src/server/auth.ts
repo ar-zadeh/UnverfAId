@@ -115,7 +115,7 @@ export function createAuthRouter(options: AuthRouterOptions): Router {
 
   route('POST', AUTH_PATHS.socketTicket, async (request, res, service, account) => {
     // The origin header is present and allowed: the policy ran first.
-    const ticket = service.issueTicket(account, request.headers.origin as string);
+    const ticket = await service.issueTicket(account, request.headers.origin as string);
     sendJson(res, 200, { ticket });
   });
 

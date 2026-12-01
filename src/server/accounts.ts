@@ -6,12 +6,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import type { AccountsWiring } from './app.js';
-import { AccessService } from './access.js';
+import { AccessService, type SharedLock } from './access.js';
 import { ClerkIdentityProvider } from './identity-clerk.js';
 import { ResendNotifier } from './notifier-resend.js';
 import type { Mode } from './config.js';
 import { isLoopbackHostname, OriginPolicy } from './origin.js';
-import { TicketStore } from './socket-tickets.js';
+import { TicketStore, type SocketTicketStore } from './socket-tickets.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -153,6 +153,10 @@ export interface BuildAccountsOptions {
   fetch?: typeof fetch;
   /** Called after a committed denial. */
   onRevoked?: (userId: string) => void;
+  /** Relay hosting: tickets shared by every gateway instance. Default: an in-memory store. */
+  tickets?: SocketTicketStore;
+  /** Relay hosting: per-user serialization shared by every gateway instance. */
+  sharedLock?: SharedLock;
 }
 
 /** Builds the account wiring, or returns undefined so the server fails closed. */
@@ -189,7 +193,7 @@ export function buildAccounts(options: BuildAccountsOptions): AccountsWiring | u
         })
       : null;
 
-  const tickets = new TicketStore({ now });
+  const tickets = options.tickets ?? new TicketStore({ now });
   const service = new AccessService({
     provider,
     notifier,
@@ -197,6 +201,7 @@ export function buildAccounts(options: BuildAccountsOptions): AccountsWiring | u
     tickets,
     now,
     ...(options.onRevoked === undefined ? {} : { onRevoked: options.onRevoked }),
+    ...(options.sharedLock === undefined ? {} : { sharedLock: options.sharedLock }),
   });
   return { service, tickets, origins };
 }

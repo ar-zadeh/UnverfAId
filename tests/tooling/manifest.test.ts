@@ -11,7 +11,8 @@ const PROJECT_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 // 07-hosting: tsx starts the TypeScript server in production, so it is a runtime dependency. The client build bundles
 // Three.js, and the server never imports it, so it is a build-time dependency kept out of the runtime image.
-const RUNTIME_DEPENDENCIES = ['dotenv', 'express', 'tsx', 'ws', 'zod'];
+// ioredis is the Redis client of the optional Vercel relay (gateway Function and game worker).
+const RUNTIME_DEPENDENCIES = ['dotenv', 'express', 'ioredis', 'tsx', 'ws', 'zod'];
 
 const DEV_DEPENDENCIES = [
   '@types/express',
@@ -30,10 +31,9 @@ const DEV_DEPENDENCIES = [
 
 /** Exact package names, or `scope/*` for every package in that scope. */
 const FORBIDDEN_PACKAGES = [
-  // FND-DEPS-07: Clerk, Resend, Redis client, and LLM provider SDKs.
+  // FND-DEPS-07: Clerk, Resend, and LLM provider SDKs. The relay's Redis client (ioredis) is allowed.
   '@clerk/*',
   'resend',
-  'ioredis',
   'openai',
   '@anthropic-ai/sdk',
   '@ai-sdk/*',
@@ -229,15 +229,15 @@ describe('FND-DEPS-01: module type and Node engine range', () => {
   });
 });
 
-describe('FND-DEPS-02: runtime dependencies are exactly five packages (tsx joined in 07-hosting)', () => {
-  it('lists exactly express, ws, zod, dotenv, and tsx in dependencies, none in devDependencies', () => {
+describe('FND-DEPS-02: runtime dependencies are exactly six packages (tsx and ioredis joined in 07-hosting)', () => {
+  it('lists exactly express, ws, zod, dotenv, tsx, and ioredis in dependencies, none in devDependencies', () => {
     expect(runtimeProblems(manifest)).toEqual([]);
   });
 
   it('flags an extra runtime package, a missing one, and a runtime package moved into devDependencies (contrast)', () => {
     const extra = structuredClone(manifest);
     (extra.dependencies as JsonObject).lodash = '^4.17.21';
-    expect(runtimeProblems(extra)).toContain('dependencies is [dotenv, express, lodash, tsx, ws, zod], expected [dotenv, express, tsx, ws, zod]');
+    expect(runtimeProblems(extra)).toContain('dependencies is [dotenv, express, ioredis, lodash, tsx, ws, zod], expected [dotenv, express, ioredis, tsx, ws, zod]');
 
     const missing = structuredClone(manifest);
     delete (missing.dependencies as JsonObject).dotenv;
@@ -267,7 +267,7 @@ describe('FND-DEPS-03: development dependencies', () => {
 });
 
 describe('FND-DEPS-07 and FND-OD-06: forbidden packages', () => {
-  it('has no Clerk, Resend, Redis, or LLM provider package in any dependency field', () => {
+  it('has no Clerk, Resend, or LLM provider package in any dependency field', () => {
     expect(forbiddenProblems(manifest)).toEqual([]);
   });
 
@@ -284,7 +284,7 @@ describe('FND-DEPS-07 and FND-OD-06: forbidden packages', () => {
     const planted: [string, string][] = [
       ['dependencies', '@clerk/express'],
       ['devDependencies', 'resend'],
-      ['optionalDependencies', 'ioredis'],
+      ['optionalDependencies', 'groq-sdk'],
       ['peerDependencies', 'openai'],
       ['dependencies', '@ai-sdk/openai'],
       ['devDependencies', '@anthropic-ai/sdk'],

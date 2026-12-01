@@ -1,0 +1,62 @@
+# Allow-list for `vercel deploy`: the upload holds only what the Vercel build (client), the Function
+# (api/server.ts with src/server and src/shared), and the worker image (Dockerfile.worker) need.
+# Everything else is denied here: .env files, game-access.config.json, Git and Vercel metadata,
+# node_modules, dist, tests, agent files, the brief, recordings, trailers, Blender authoring files,
+# and the reference and pipeline art.
+/*
+
+!/api
+!/src
+!/package.json
+!/package-lock.json
+!/tsconfig.json
+!/tsconfig.client.json
+!/tsconfig.server.json
+!/vite.config.ts
+!/vercel.json
+!/Dockerfile.worker
+!/.dockerignore
+
+# `npm run build` runs `prebuild`, which restores and hash-verifies the runtime media (models,
+# textures, role cards, mode pictures, sounds, tutorial voice, logo, credits) from build/assets into
+# src/client. Only the restore script, the runtime folder, and its checksum list are uploaded.
+!/scripts
+/scripts/*
+!/scripts/restore-assets.mjs
+!/build
+/build/*
+!/build/assets
+/build/assets/*
+!/build/assets/runtime
+!/build/assets/SHA256SUMS.txt
+
+# Local restored copies are rebuilt on the build machine from build/assets, never uploaded.
+/src/client/public/models
+/src/client/public/textures
+/src/client/public/cards
+/src/client/public/modes
+/src/client/public/voice-credits.txt
+/src/client/assets
+
+# Secrets, caches, and test files at every depth.
+**/.env
+**/.env.*
+**/game-access.config.json
+**/node_modules
+**/.git
+**/.vercel
+**/.kiro
+**/.tmp
+**/.cache
+**/.vite
+**/coverage
+**/tests
+**/*.test.ts
+**/*.spec.ts
+**/*.blend
+**/*.blend1
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/.DS_Store

@@ -63,13 +63,16 @@ the game and its integration boundaries.
 
 **Start with one server process.** It owns rooms, timers, private state, model
 requests, HTTP routes, and WebSocket connections. This is the first production
-deployment target. An optional distributed deployment separates a public
-gateway from a single authoritative game worker and uses Redis for relay and
-ticket coordination. Vercel is one proposed hosting target, subject to verifying
-the selected products' WebSocket upgrades, connection lifetime, persistent
-worker support, routing, and shutdown behavior when that milestone begins.
-Do not assume that an arbitrary Function can host this design. Deployment
-contracts and provider verification belong in
+deployment target, and it stays the local and self-hosted arrangement. The
+distributed deployment separates a public gateway from a single authoritative
+game worker and uses Redis for relay and ticket coordination. It runs on Vercel
+(decision D-22) as three processes: Vercel's CDN serves the built client; one
+Vercel Function (`api/server.ts`) is the gateway for `/api/auth`, `/health`,
+`/ready`, and `/ws`, holding browser sockets but never rooms; and one persistent
+Vercel daemon (`Dockerfile.worker`, `src/server/worker.ts`) runs the unchanged
+room Runtime as the only room authority. The topology was verified with a
+deployed spike on the target account; do not assume that an arbitrary Function
+product can host this design. Deployment contracts belong in
 [accounts and hosting](09-accounts-hosting-and-deployment.md).
 
 **Technology baseline:** Node.js 24.x, TypeScript with ESM, Express, `ws`, Zod,
@@ -132,8 +135,10 @@ model calls, and lifecycle cleanup.
 | `src/server/approval-email.ts` | Owner notification email via Resend |
 | `src/server/socket-auth.ts` | Authenticated WebSocket upgrade |
 | `src/server/socket-tickets.ts` | Single-use 20 s connection tickets |
-| `src/server/relay-gateway.ts`, `relay-store.ts`, `relay-worker.ts` | Optional gateway/worker relay; verify the selected hosting platform |
-| `src/server/vercel.ts`, `src/server/worker.ts`, `api/server.ts` | Optional hosting adapters for the selected gateway and background worker |
+| `src/server/relay-protocol.ts`, `relay-gateway.ts`, `relay-store.ts`, `relay-worker.ts` | Gateway/worker relay: envelopes and limits, browser-socket side, Redis behind one interface, relayed sockets and the worker lease |
+| `src/server/game-socket.ts` | Binds one game socket (a `ws` socket or a relayed one) to the room runtime |
+| `src/server/vercel-gateway.ts`, `src/server/vercel.ts`, `api/server.ts` | The Vercel Function: gateway built from the Express app pieces, exported as a Node HTTP server |
+| `src/server/worker.ts` | The Vercel daemon: worker lease, room Runtime, relay loop, health on 8081 |
 
 ### Client
 

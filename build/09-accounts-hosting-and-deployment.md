@@ -43,6 +43,11 @@ not a prerequisite for the first playable game.
 | Single-process production | HTTPS proxy; Node serves client, accounts, and sockets | Node | In memory |
 | Optional distributed hosting | Static CDN; gateways; Redis; one persistent worker | Worker only | Redis |
 
+The distributed row is implemented for Vercel (decision D-22): the CDN serves `dist/client`, one Vercel
+Function (`api/server.ts`) is the gateway, one Vercel daemon (`Dockerfile.worker`) is the worker, and
+`REDIS_URL` connects them. DEPLOYMENT.md "Vercel" is the operator guide. The single process stays the
+local and self-hosted arrangement and uses none of it.
+
 Proposed server modules are `auth.ts`, `access.ts`, `socket-tickets.ts`,
 `socket-auth.ts`, `room.ts`, `runtime.ts`, `heartbeat.ts`, and `capacity.ts` under
 `src/server/`. Put shared account/wire types in `src/shared/`, browser adapters
@@ -325,13 +330,19 @@ against selected versions instead of assuming a previous machine's workaround.
 
 ## Optional distributed gateway and worker
 
-A Vercel-based topology requires verification of current WebSocket support,
-persistent worker services, routing, environment injection, regions, and
-account-specific durations. Complete a small deployed spike before writing a
-provider manifest. Do not assume a particular `daemons` schema, plan entitlement,
-free allowance, or Node server export convention. A persistent external socket
-service is an alternative when the chosen function product lacks the needed
-connection behavior.
+The Vercel topology was verified with a deployed spike on the target account before the manifest was
+written: Functions on that account accept WebSocket upgrades, a connection lives at most the Function's
+`maxDuration` (300 s), and a `daemons` entry keeps one Docker container running with the project's
+environment variables. `vercel.json` uses exactly the verified `daemons` fields (`root`, `entrypoint`,
+`instances`, `resources`, `livenessProbe`, `terminationGracePeriodSeconds`). Other platforms, plans, or
+regions need the same verification first; a persistent external socket service is an alternative when a
+function product lacks the needed connection behavior.
+
+Modules: `relay-protocol.ts` (keys, limits, close reasons, strict envelopes), `relay-store.ts` (every
+Redis call, behind the `RelayStore` interface; Lua for the bounded push, lease renewal and release, and
+lock release), `relay-gateway.ts`, `relay-worker.ts` (relayed sockets, the worker loop, the lease),
+`game-socket.ts` (the one socket binding both deployments use), `vercel-gateway.ts` and `vercel.ts` (the
+Function), and `worker.ts` (the daemon). `api/server.ts` re-exports the Function's Node HTTP server.
 
 Keep one room authority. Gateways authenticate and forward trusted principals;
 browsers cannot access Redis. Version the private relay namespace, for example
@@ -343,13 +354,19 @@ browsers cannot access Redis. Version the private relay namespace, for example
 | `aah:v1:worker` lease | Sole worker's UUID epoch | 30 s TTL, renewed each 10 s |
 | `aah:v1:gateway:<id>` channel | Events for one gateway | Confirm subscription before admitting sockets |
 | `aah:v1:ticket:<ticket>` | Cross-gateway ticket | 20 s expiry, atomic consume |
+| `aah:v1:lock:access:<userId>` | Per-user access-request lock across gateways | 15 s expiry; wait at most 8 s, then 503 |
 
 Commands carry `gateway`, `connection`, `epoch`, `at`, and `connect` (principal,
-IP), `message` (wire data), `disconnect`, or `pulse` (active IDs). Events carry
-connection ID and `ready`, `message` (serialized server data), or `close`
-(code/reason). Validate envelopes and preserve per-connection/per-recipient
-ordering. Attach browser listeners immediately, then confirm subscription before
-enqueueing connect so the first membership frame cannot disappear.
+IP), `message` (wire data; `binary: true` for a binary frame), `disconnect`
+(the browser's close code and reason, so a deliberate leave stays a leave),
+`pulse` (active IDs), or `revoke` (an account the owner denied; the worker
+closes its sockets on every gateway with 4003). `pulse` and `revoke` carry an
+empty `connection`. Events carry connection ID and `ready`, `message`
+(serialized server data), or `close` (code/reason). Validate envelopes and
+preserve per-connection/per-recipient ordering. Attach browser listeners
+immediately, then confirm subscription before enqueueing connect so the first
+membership frame cannot disappear. A socket the worker has not confirmed with
+`ready` within 10 seconds is closed with 1013.
 
 Use atomic queue-bound checks. Bound unsent per-socket commands to 64 and browser
 output buffering to 1 MiB. Bound Redis deadlines/retries, use separate blocking
@@ -364,14 +381,39 @@ seconds in the future. Keep clocks within that tolerance.
 Gateways pulse each 20 seconds; expire connections after 55 seconds without
 traffic/pulse. A changed lease closes old-epoch connections, without bouncing a
 new connection already admitted into the new epoch. If hosting requires periodic
-refresh, schedule it with margin and preserve lobby and game seats. A 270-second
-refresh under a verified 300-second duration is an example, not a platform fact.
+refresh, schedule it with margin and preserve lobby and game seats. On Vercel the
+gateway closes every socket with 1012 "Refreshing game connection." 270 seconds
+after it opened, under the verified 300-second `maxDuration`. The worker keeps a
+refreshed seat bound to its old relayed socket for up to 10 seconds (output to it
+is dropped) until the browser reclaims it from its new socket; the reclaim
+replaces the old socket without a 4001 and sends a fresh snapshot. Other players
+never see the seat drop, and the game does not count the player as away (for
+the Audience check or the Mastermind handover). A seat not reclaimed in time is
+detached as after any transport loss.
+
+Close reasons the relay sends: 1008 "Too many pending actions." (over 64 unsent
+frames), 1013 "The game server is temporarily unavailable. Reconnecting." (no
+Redis, no lease, no `ready`, or a dropped subscription), 1013 "The game server
+is busy. Reconnecting." (full command list), 1013 "Connection is too slow."
+(over 1 MiB buffered), 1013 "The game connection timed out. Reconnecting."
+(55-second expiry), and 1012 "The game server restarted. Reconnecting." (a new
+lease epoch, or the worker stopping).
+
+The gateway takes the client address for per-IP limits from the first entry of
+`x-vercel-forwarded-for`, which Vercel sets at its ingress, and sends it with
+`connect`. The gateway runs the protocol heartbeat and the 30-second
+reauthorization for its own sockets; the worker enforces every capacity and
+admission limit, because it is the only runtime. Redis errors can contain the
+connection URL: clients get a no-op `error` listener, and only fixed sentences
+are logged.
 
 Health reflects actual worker lease ownership. On worker shutdown, abort rooms,
 send restart closures, finish bounded publishes, release only the owned lease,
 and close Redis. A crashed worker's lease expires; successors start with empty
 rooms. Browsers handle a missing room by returning to the menu. Durable game
-recovery is a separate feature.
+recovery is a separate feature. The worker's health server listens on 8081 and
+answers 200 only while it holds the lease; the gateway's `/ready` answers 503
+`worker_unavailable` while no worker holds it.
 
 ## Environment contract
 
@@ -391,7 +433,7 @@ in `.env.example`, validate configuration, and use the host's secret store.
 | `APP_PUBLIC_URL` | Account/notification adapter | HTTP(S); HTTPS in production; no URL credentials |
 | `RESEND_API_KEY` | Notification adapter | Optional; requests persist without email |
 | `APPROVAL_EMAIL_FROM` | Notification adapter | Verified production sender |
-| `REDIS_URL` | Distributed gateways/worker | Required only for relay; secret |
+| `REDIS_URL` | Distributed gateways/worker | Required only for relay; secret; the single process ignores it |
 | `LLM_MODE` | Game authority | `mock` selects scripted AI, not anonymous access |
 | `AGENT_PROVIDER`, `MODERATOR_PROVIDER` | Game authority | Provider choices in 05; reject unsupported explicit values |
 | `XAI_API_KEY`, `OPENROUTER_API_KEY` | Game authority | Provider secrets |
@@ -406,6 +448,11 @@ in `.env.example`, validate configuration, and use the host's secret store.
 Canonical narration is local and needs no model timeout variable. Vite's
 `BASE_URL` controls public asset paths. Keep model IDs/defaults centralized in
 05/06 rather than duplicating a dated catalog in deployment code.
+
+On Vercel, `PORT`, `BIND_HOST`, `TRUSTED_PROXIES`, and the client build check do
+not apply. Neither `.env` nor `game-access.config.json` is uploaded, so the hosted
+deployment works from the project's environment variables alone. DEPLOYMENT.md
+"Vercel" lists which part reads which variable.
 
 An optional ignored `game-access.config.json` can hold `ownerEmail` and `appUrl`,
 with environment variables taking precedence. Validate JSON, email, URL scheme,

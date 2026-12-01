@@ -1,11 +1,17 @@
 # Deployment
 
-unverifAId runs as **one long-running Node 24 process** that serves the built client, the
-account endpoints (`/api/auth`), the health endpoints, and the game WebSocket (`/ws`). Put an HTTPS
-reverse proxy in front of it.
+unverifAId runs in one of two arrangements:
 
-**Run one replica.** Rooms, running games, and socket tickets are kept in memory by that process. A restart ends every active game, and a second instance would not share rooms or tickets. Redis, gateways, a
-separate worker, and multi-instance hosting are not supported by this milestone.
+- **Single process** (this section and the Docker, proxy and health sections below): one long-running
+  Node 24 process serves the built client, the account endpoints (`/api/auth`), the health endpoints, and
+  the game WebSocket (`/ws`). Put an HTTPS reverse proxy in front of it.
+- **Vercel** (see [Vercel](#vercel) at the end): Vercel's CDN serves the client, one Vercel Function is the
+  gateway for `/api/auth`, `/health`, `/ready` and `/ws`, one persistent Vercel daemon runs the game
+  worker, and Redis connects them.
+
+**Single process: run one replica.** Rooms, running games, and socket tickets are kept in memory by that
+process. A restart ends every active game, and a second instance would not share rooms or tickets. The
+single process does not use Redis, gateways, or a separate worker; that is the Vercel arrangement.
 
 Account approval is stored in Clerk and survives a restart. Players whose game ended return to the menu and
 start a new room.
@@ -28,6 +34,7 @@ marked *build* are read when the client is built.
 | `LLM_MODE` | no | `mock` selects scripted AI players. It never disables sign-in. |
 | `CLERK_JWT_KEY`, `CLERK_API_URL`, `RESEND_API_KEY`, `APPROVAL_EMAIL_FROM` | no | Clerk key and endpoint overrides and the owner notification email. |
 | `XAI_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, model settings | no | AI providers. See `.env.example` for the full list. |
+| `REDIS_URL` | no | Vercel arrangement only. The single process ignores it. |
 
 Without `CLERK_SECRET_KEY`, `GAME_OWNER_EMAIL`, or an HTTPS `APP_PUBLIC_URL`, the server still starts, prints a
 warning, answers `/ready` with 503, answers `/api/auth` with 503, and refuses every WebSocket. There is no
@@ -145,3 +152,125 @@ docker run --rm --entrypoint ls unverifaid:1 /app/dist/client  # index.html voic
 
 Tag every image build (`:1`, `:2`, ...). To roll back, stop the container and start the previous tag with the same
 environment. Account approvals live in Clerk, so they are unaffected. Active games end on every restart.
+
+## Vercel
+
+The Vercel arrangement is the "optional distributed hosting" row of build/09: a static CDN, a gateway, Redis,
+and one persistent worker. `vercel.json` describes it. `npm run dev`, `npm start`, and the Docker image above
+do not use any of it.
+
+| Part | What it is | What it does |
+| --- | --- | --- |
+| Client | `dist/client`, built by `npm run build` on Vercel and served from its CDN | `/`, `/access-review` (rewritten to `index.html`), and the hashed assets |
+| Gateway | One Vercel Function, `api/server.ts` (`src/server/vercel.ts`), `maxDuration` 300 s | `/api/auth/*`, `/health`, `/ready`, and the `/ws` upgrade. Holds browser sockets, never rooms |
+| Worker | One Vercel daemon built from `Dockerfile.worker` (`src/server/worker.ts`) | The room Runtime: rooms, games, AI players, narrator, screening, ice breakers, model calls. The only room authority |
+| Redis | `REDIS_URL` | Commands, events, socket tickets, the worker lease, and the access-request lock. Browsers never reach it |
+
+### Where each concern runs
+
+Each job the single process does across sockets and accounts has one place in the split. The gateway
+keeps everything about a browser socket and an account; the worker keeps everything about rooms.
+
+| Concern | Runs on | How |
+| --- | --- | --- |
+| Clerk session and approval checks for `/api/auth/*` | Gateway | Same router and access service as the single process |
+| Socket tickets | Gateway, stored in Redis | `aah:v1:ticket:<ticket>` written with `SET EX 20 NX`, consumed with `GETDEL` and checked against the origin, so the ticket request and the upgrade may reach different Function instances |
+| Upgrade admission (path, ticket, origin, live approval, 8 s deadline) | Gateway | Unchanged; then the socket is relayed |
+| Client address for per-IP limits | Gateway | First entry of `x-vercel-forwarded-for`, sent with the `connect` command |
+| Protocol heartbeat (30 s ping, terminate on a missed pong) | Gateway | On the real browser socket |
+| 30-second reauthorization | Gateway | Each Function instance rechecks the sessions of its own sockets |
+| Closing an account's sockets when the owner denies it | Gateway, then worker | The deciding instance closes its own sockets and queues a `revoke` command; the worker closes that account's sockets on every gateway with 4003 |
+| Access-request serialization | Gateway, lock in Redis | `aah:v1:lock:access:<userId>`, so two instances cannot send the first owner email twice |
+| Rooms, seats, host role, lobby grace, takeover (4001), empty-room sweep | Worker | Unchanged Runtime; each relayed connection looks like a WebSocket to it |
+| Room capacity, running games, model calls, per-connection and per-IP create and start limits | Worker | Unchanged; one worker means one set of counters |
+| Bounds per browser socket | Gateway | 64 unsent frames (1008), 1 MiB of unread output (1013 "Connection is too slow.") |
+| Planned refresh | Gateway, then worker | Every socket is closed with 1012 "Refreshing game connection." 270 s after it opened, before the 300 s limit. The worker keeps that seat bound for up to 10 s, until the browser reclaims it from its new socket, so other players see no disconnect and the game does not treat the player as away |
+| Liveness of relayed connections | Both | Gateways pulse their open connection ids every 20 s; the worker closes a connection it has not heard from in 55 s |
+| `/health` | Gateway and worker | Gateway: 200 while the Function runs. Worker: port 8081, 200 only while it holds the lease |
+| `/ready` | Gateway | 200 when accounts are configured and a worker holds the lease; otherwise 503 with `accounts_not_configured`, `worker_unavailable`, or `relay_unavailable` |
+| Shutdown | Worker | On SIGTERM: stop reading commands, close every relayed socket with 1012, abort rooms, finish publishing, release the lease, close Redis |
+
+The relay keys live under `aah:v1:` (the internal prefix keeps the old letters, decision D-20): the
+`commands` list (at most 2,000 entries, expires 120 s after the last push), the `worker` lease (30 s,
+renewed every 10 s), one `gateway:<id>` channel per Function instance, `ticket:<ticket>`, and
+`lock:<name>`. Use a Redis database of its own for each environment.
+
+### Settings
+
+Set these in the Vercel project for the Production environment. The daemon receives the project's
+environment variables too. Nothing is read from `.env` or `game-access.config.json` (neither is uploaded).
+
+| Variable | Needed by | Required |
+| --- | --- | --- |
+| `REDIS_URL` | Gateway and worker | yes |
+| `VITE_CLERK_PUBLISHABLE_KEY` | Client build (read when Vercel runs `npm run build`) | yes |
+| `CLERK_SECRET_KEY` | Gateway | yes |
+| `GAME_OWNER_EMAIL` | Gateway | yes |
+| `APP_PUBLIC_URL` | Gateway | yes: the exact `https://` origin players open, such as the production domain. It is the only origin the gateway accepts, so a preview URL or a second domain is refused with 403 |
+| `OPENROUTER_API_KEY` (or `XAI_API_KEY`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`) | Worker | for live AI players; without any key the worker plays the scripted AI |
+| `RESEND_API_KEY`, `APPROVAL_EMAIL_FROM` | Gateway | no: owner notification email |
+| `CLERK_JWT_KEY`, `CLERK_API_URL` | Gateway | no |
+| `LLM_MODE`, `AGENT_PROVIDER`, `MODERATOR_PROVIDER`, model and effort settings, `MODERATOR_TIMEOUT_MS`, `ICEBREAKER_*` | Worker | no |
+| `SHUTDOWN_TIMEOUT_MS` | Worker | no; keep it at or under 12000 so shutdown fits the daemon's 15 s grace period |
+
+`PORT`, `BIND_HOST`, `TRUSTED_PROXIES`, and the client build check do not apply on Vercel: Vercel owns the
+listener and the CDN, the worker listens only on 8081 for its health probe, and the gateway takes the
+client address from `x-vercel-forwarded-for`. Without `REDIS_URL` or the account settings the gateway
+fails closed: `/ready` and `/api/auth` answer 503 and every upgrade is refused. Without `REDIS_URL` the
+worker exits.
+
+### What is uploaded and built
+
+`vercel deploy` uploads this working folder, filtered by `.vercelignore` (an allow-list). The build needs:
+
+- `api/`, `src/` (without the restored media folders), `package.json`, `package-lock.json`, the three
+  `tsconfig*.json` files, `vite.config.ts`, and `vercel.json`;
+- `scripts/restore-assets.mjs`, `build/assets/runtime/`, and `build/assets/SHA256SUMS.txt` (about 86 MB):
+  `npm run build` runs `prebuild`, which copies the models, textures, role cards, mode pictures, sounds,
+  tutorial voice, logo, and credits from `build/assets/runtime` into `src/client/public` and
+  `src/client/assets` and verifies every hash before Vite builds `dist/client`. The restored folders are
+  git-ignored and are not uploaded, so the build machine always gets the verified copies;
+- `Dockerfile.worker` and `.dockerignore`, for the worker image.
+
+Everything else stays local: `.env*`, `game-access.config.json`, `.git`, `.vercel`, `.kiro`, `.tmp`,
+`node_modules`, `dist`, `tests`, the brief, and the `build/assets` reference and pipeline folders.
+
+### Deploy
+
+Deploy from the project root with the Vercel CLI. `vercel link` connects the folder to the Vercel project once.
+
+```sh
+npm i -g vercel        # once
+vercel link            # once, to the project that holds the settings above
+vercel deploy --prod
+```
+
+Then check `https://<domain>/health` (200) and `https://<domain>/ready`: it answers 503 with
+`worker_unavailable` until the worker holds the lease, which takes a few seconds after the daemon starts,
+and up to 30 s when the previous worker crashed without releasing it. The worker logs
+`[worker] Holding the worker lease; serving rooms`.
+
+**Run one worker only.** Keep `"instances": { "iad1": 1 }`. The lease makes sure only one worker owns rooms
+at a time: a second worker waits for the lease and answers its health probe with 503, and a worker whose
+lease is taken or cannot be renewed closes its sockets and exits. A second worker would not share rooms,
+so raising the count adds nothing.
+
+### What a redeploy does to running games
+
+Rooms and games live only in the worker's memory, as in the single process: a redeploy that replaces the
+worker ends every running game. The old worker receives SIGTERM, closes every relayed socket with 1012,
+aborts its rooms, and releases the lease; the new worker takes the lease with a new epoch, and gateways close
+any socket of the old epoch with 1012. Browsers reconnect with a new ticket, find that their room no longer
+exists, and return to the menu. Account approvals live in Clerk and are unaffected.
+
+Old Function instances keep their open sockets until the 270 s refresh; new connections reach the new
+Function. Between deploys, every player's socket is refreshed every 270 s: the browser shows the usual short
+"reconnecting" notice and reclaims its seat, reconnect token, host role, and game view.
+
+Roll back with `vercel rollback` (or promote an earlier deployment); running games end the same way.
+
+### Relay tests
+
+The relay's unit tests run against an in-memory store. The Redis integration test
+(`tests/server/relay-redis.integration.test.ts`) runs only with `RUN_REDIS_INTEGRATION=1` and a `REDIS_URL`
+that points at a disposable database, never the production one.

@@ -5,6 +5,7 @@ game-access.config.json
 node_modules/
 dist/
 .tmp/
+.vercel/
 coverage/
 .vitest/
 recordings/

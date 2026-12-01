@@ -1,0 +1,28 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist/client",
+  "regions": ["iad1"],
+  "functions": { "api/server.ts": { "maxDuration": 300 } },
+  "rewrites": [
+    { "source": "/api/auth/:path*", "destination": "/api/server" },
+    { "source": "/health", "destination": "/api/server" },
+    { "source": "/ready", "destination": "/api/server" },
+    { "source": "/ws", "destination": "/api/server" },
+    { "source": "/access-review", "destination": "/index.html" }
+  ],
+  "daemons": {
+    "game-worker": {
+      "root": ".",
+      "entrypoint": "Dockerfile.worker",
+      "instances": { "iad1": 1 },
+      "resources": { "requests": { "memory": "1Gi" } },
+      "livenessProbe": {
+        "httpGet": { "port": 8081, "path": "/health" },
+        "initialDelaySeconds": 45, "periodSeconds": 15, "failureThreshold": 3
+      },
+      "terminationGracePeriodSeconds": 15
+    }
+  }
+}
