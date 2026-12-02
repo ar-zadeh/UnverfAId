@@ -5,6 +5,62 @@
 // "Sign-in is unavailable" with a retry action.
 
 import { IDENTITY_LOAD_DEADLINE_MS, type IdentityProvider } from './auth.js';
+import { GAME_NAME } from './shell.js';
+
+/**
+ * Every Clerk component string whose English default prints the application name (`{{applicationName}}`),
+ * keyed by its localization path, with that default as written in `@clerk/localizations` 4.28.0 (`en-US`), the
+ * version `@clerk/ui` 1.x loads. The Clerk dashboard still holds the project's old name; these strings are
+ * what a player reads in the sign-in window and everything reachable from it (code and link verification,
+ * sign-up continuation, organization and OAuth screens), so each one is overridden to say the game's name.
+ * Other placeholders (`{{provider}}`, `{{identifier}}`, `{{domainAction}}`) are left for Clerk to fill.
+ */
+export const CLERK_APPLICATION_NAME_DEFAULTS: Readonly<Record<string, string>> = Object.freeze({
+  'oauthConsent.clientIdentity.dynamic': '{{applicationName}} registered itself, so its name and logo are not verified.',
+  'oauthConsent.redirectUriModal.subtitle': 'Make sure you trust {{applicationName}} and that this URL belongs to {{applicationName}}.',
+  'oauthConsent.scopeList.privateMetadata': 'Your private metadata set by {{applicationName}}, which may include sensitive information',
+  'oauthConsent.scopeList.title': 'This will allow {{applicationName}} access to:',
+  'oauthConsent.subtitle': 'wants to access {{applicationName}} on behalf of {{identifier}}',
+  'oauthConsent.warning': 'Make sure that you trust {{applicationName}} ({{domainAction}}). You may be sharing sensitive data with this site or app.',
+  'oauthDeviceVerification.confirmation.scopeListTitle': 'This will allow {{applicationName}} access to:',
+  'oauthDeviceVerification.confirmation.title': 'Allow {{applicationName}} to access your account?',
+  'organizationList.subtitle': 'to continue to {{applicationName}}',
+  'signIn.alternativePhoneCodeProvider.subtitle': 'to continue to {{applicationName}}',
+  'signIn.emailCode.subtitle': 'to continue to {{applicationName}}',
+  'signIn.emailCodeMfa.subtitle': 'to continue to {{applicationName}}',
+  'signIn.emailLink.subtitle': 'to continue to {{applicationName}}',
+  'signIn.emailLinkMfa.subtitle': 'to continue to {{applicationName}}',
+  'signIn.phoneCode.subtitle': 'to continue to {{applicationName}}',
+  'signIn.ssoBypass.code.subtitle': 'to continue to {{applicationName}}',
+  'signIn.start.alternativePhoneCodeProvider.title': 'Sign in to {{applicationName}} with {{provider}}',
+  'signIn.start.title': 'Sign in to {{applicationName}}',
+  'signIn.start.titleCombined': 'Continue to {{applicationName}}',
+  'signUp.emailLink.subtitle': 'to continue to {{applicationName}}',
+  'signUp.start.alternativePhoneCodeProvider.title': 'Sign up to {{applicationName}} with {{provider}}',
+});
+
+type LocalizationTree = { [key: string]: string | LocalizationTree };
+
+/** Builds Clerk's nested `localization` object from dotted paths, with the application name replaced. */
+export function clerkLocalization(name: string = GAME_NAME): LocalizationTree {
+  const root: LocalizationTree = {};
+  for (const [path, english] of Object.entries(CLERK_APPLICATION_NAME_DEFAULTS)) {
+    const keys = path.split('.');
+    let node = root;
+    for (const key of keys.slice(0, -1)) {
+      const next = node[key];
+      if (typeof next === 'object') {
+        node = next;
+      } else {
+        const created: LocalizationTree = {};
+        node[key] = created;
+        node = created;
+      }
+    }
+    node[keys[keys.length - 1] ?? path] = english.replaceAll('{{applicationName}}', name);
+  }
+  return root;
+}
 
 /** The subset of the Clerk browser object this adapter calls. */
 interface ClerkLike {
@@ -108,6 +164,8 @@ export class ClerkIdentity implements IdentityProvider {
         // There is no Sign up button, but Clerk's sign-in window still creates the account on a first
         // sign-in (for example with Google), so that path returns to the game as well.
         signUpFallbackRedirectUrl: '/',
+        // The dashboard's application name is the project's old one; every string that prints it says unverifAId.
+        localization: clerkLocalization(),
         appearance: {
           variables: {
             colorPrimary: '#e6bd78', colorBackground: '#17211e',

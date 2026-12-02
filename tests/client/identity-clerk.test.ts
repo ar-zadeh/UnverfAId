@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IDENTITY_LOAD_DEADLINE_MS } from '../../src/client/auth.js';
-import { ClerkIdentity } from '../../src/client/identity-clerk.js';
+import { ClerkIdentity, clerkLocalization } from '../../src/client/identity-clerk.js';
+import { CLERK_EN_US_APPLICATION_NAME, CLERK_LOCALIZATIONS_VERSION, stringLeaves } from '../helpers/clerk-application-name.js';
 
 const key = `pk_test_${btoa('clerk.example.test$')}`;
 const ui = () => undefined;
@@ -113,5 +114,56 @@ describe('the real Clerk browser adapter', () => {
     await expect(identity.load()).rejects.toThrow();
     expect(document.scripts.length).toBe(0);
     expect(identity.userId()).toBeNull();
+  });
+});
+
+describe('the application name in Clerk components', () => {
+  it('passes a localization override to Clerk next to the appearance', async () => {
+    const clerk = sdk();
+    Reflect.set(window, '__internal_ClerkUICtor', ui);
+    Reflect.set(window, 'Clerk', clerk);
+    await new ClerkIdentity(document, key).load();
+    const options = (clerk.load.mock.calls[0] as unknown as [Record<string, unknown>])[0];
+    expect(options.appearance).toBeDefined();
+    expect(options.localization).toEqual(clerkLocalization());
+    const localization = options.localization as { signIn: { start: { title: string; titleCombined: string } } };
+    expect(localization.signIn.start.title).toBe('Sign in to unverifAId');
+    expect(localization.signIn.start.titleCombined).toBe('Continue to unverifAId');
+  });
+
+  it(`overrides every Clerk ${CLERK_LOCALIZATIONS_VERSION} English string that prints {{applicationName}}, and nothing else`, () => {
+    const overridden = new Map(stringLeaves(clerkLocalization()));
+    expect([...overridden.keys()].sort()).toEqual(Object.keys(CLERK_EN_US_APPLICATION_NAME).sort());
+    for (const [path, english] of Object.entries(CLERK_EN_US_APPLICATION_NAME)) {
+      const text = overridden.get(path);
+      expect(text, path).toBe(english.replaceAll('{{applicationName}}', 'unverifAId'));
+      expect(text, path).not.toContain('{{applicationName}}');
+      expect(text, path).toContain('unverifAId');
+    }
+    // Clerk still fills its other placeholders.
+    expect(overridden.get('signIn.start.alternativePhoneCodeProvider.title')).toBe('Sign in to unverifAId with {{provider}}');
+    expect(overridden.get('oauthConsent.subtitle')).toBe('wants to access unverifAId on behalf of {{identifier}}');
+  });
+
+  it('keeps the exact casing of the game name', () => {
+    const texts = stringLeaves(clerkLocalization()).map(([, text]) => text);
+    expect(texts.every((text) => !/unverifaid|UNVERIFAID|Unverifaid/.test(text))).toBe(true);
+    expect(clerkLocalization('Other').signIn).toMatchObject({ start: { title: 'Sign in to Other' } });
+  });
+
+  it('matches the installed @clerk/localizations English strings when the package is present', async () => {
+    const specifier = '@clerk/localizations';
+    let enUS: unknown = null;
+    try {
+      enUS = ((await import(/* @vite-ignore */ specifier)) as { enUS?: unknown }).enUS ?? null;
+    } catch {
+      // The game loads Clerk from its CDN, so the package is normally not installed; the recorded list covers it.
+    }
+    if (enUS === null) {
+      return;
+    }
+    const naming = stringLeaves(enUS).filter(([, text]) => text.includes('{{applicationName}}')).map(([path]) => path);
+    const overridden = new Set(stringLeaves(clerkLocalization()).map(([path]) => path));
+    expect(naming.filter((path) => !overridden.has(path))).toEqual([]);
   });
 });

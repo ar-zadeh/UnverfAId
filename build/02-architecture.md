@@ -179,7 +179,9 @@ Create `package.json`, `package-lock.json`, `tsconfig.json` (shared and tests),
 `vite.config.ts` (root `src/client`, proxy `/api` and `/ws`), `vitest.config.ts`,
 `.env.example`, and `.gitignore`. Add deployment manifests such as
 `vercel.json`, `Dockerfile.worker`, `.vercelignore`, and `.dockerignore` only
-for the deployment design actually selected. Organize `tests/` around the
+for the deployment design actually selected. The root `README.md` introduces the
+project on its repository page (what the game is, how it was built with Kiro, how
+to run it) and links here for detail. Organize `tests/` around the
 behavioral requirements in [verification](10-test-suite.md); create isolated
 authentication fixtures under `tests/helpers/`.
 
