@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ICEBREAKER_CHARS,
   NOTES_SHOWN,
   WORD_TARGETS,
   accusePrompt,
@@ -258,7 +259,9 @@ describe('speak prompts and jobs (05 sections 9.2 to 9.5, 10)', () => {
     const human = speakPrompt(seat(), speak({ icebreaker: question }), job('icebreaker'));
     expect(human).toContain(`The question (JSON string): ${JSON.stringify(question)}`);
     expect(human).toContain('It is about ordinary human life. The humans answer from their own lives, so you have to make your answer up');
-    expect(human).toContain('Answer in roughly 20 words. Answer the question itself.');
+    expect(human).toContain(
+      'Keep it to at most 240 characters, about 20 words: real people answer this in a few seconds, some in a few words, some in a sentence or two. Answer the question itself.',
+    );
     expect(human).toContain('and an actual answer to the question. Do not leave it empty; skipping the ice breaker looks evasive.');
     const ai = speakPrompt(seat({ side: 'humans' }), speak({ icebreaker: question }), job('icebreaker'));
     expect(ai).toContain('It is about life as an AI, and you really are one, so answer from your actual experience as an assistant model');
@@ -291,8 +294,38 @@ describe('speak prompts and jobs (05 sections 9.2 to 9.5, 10)', () => {
     const defenceMoves = new Set(Array.from({ length: 300 }, () => pickJob('defence', 'humans', false, rng).move));
     expect([...defenceMoves].some((move) => move.startsWith('show you are a machine'))).toBe(true);
     expect(WORD_TARGETS.defence).toEqual([18, 22, 26, 30, 35]);
-    expect(WORD_TARGETS.icebreaker).toEqual([12, 15, 18, 22, 26]);
+    expect('icebreaker' in WORD_TARGETS).toBe(false);
     expect(WORD_TARGETS.challenge).toEqual([10, 14, 18, 22, 26]);
+  });
+
+  it('ice breaker jobs draw a 40 to 200 character budget and the prompt names it, never the table limit', () => {
+    expect(ICEBREAKER_CHARS).toEqual({ min: 40, max: 200 });
+    const low = pickJob('icebreaker', 'ai', false, () => 0);
+    const high = pickJob('icebreaker', 'ai', false, () => 0.999999);
+    expect(low.maxChars).toBe(40);
+    expect(high.maxChars).toBe(200);
+    expect(low.words).toBe(7);
+    expect(high.words).toBe(33);
+    const rng = mulberry32(5);
+    for (let index = 0; index < 300; index += 1) {
+      const picked = pickJob('icebreaker', 'humans', false, rng);
+      expect(picked.move).toBe("answer the Narrator's ice breaker question");
+      expect(Number.isInteger(picked.maxChars)).toBe(true);
+      expect(picked.maxChars).toBeGreaterThanOrEqual(40);
+      expect(picked.maxChars).toBeLessThanOrEqual(200);
+      expect(picked.words).toBe(Math.max(5, Math.round((picked.maxChars as number) / 6)));
+    }
+    expect(pickJob('discussion', 'ai', false, () => 0).maxChars).toBeUndefined();
+    const question = 'What did you have for dinner yesterday, and was it any good?';
+    for (const picked of [low, high]) {
+      const prompt = speakPrompt(seat(), speak({ icebreaker: question }), picked);
+      expect(prompt).toContain(`Keep it to at most ${picked.maxChars} characters, about ${picked.words} words:`);
+      expect(prompt).toContain(`- message: exactly what you type in the chat box (max ${picked.maxChars} characters)`);
+      expect(prompt).not.toContain('240');
+    }
+    const small = speakPrompt(seat(), speak({ icebreaker: question, maxChars: 30 }), high);
+    expect(small).toContain('Keep it to at most 30 characters');
+    expect(small).toContain('(max 30 characters)');
   });
 
   it('the first discussion move is twice as likely as the others', () => {

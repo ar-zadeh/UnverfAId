@@ -11,7 +11,7 @@ import {
   generatePersonalities,
   personaSource,
 } from '../../src/server/agents/personality.js';
-import { MAX_TYPOS, typeOut } from '../../src/server/agents/typing.js';
+import { MAX_TYPOS, fitLength, typeOut } from '../../src/server/agents/typing.js';
 import { mulberry32 } from '../../src/shared/random.js';
 
 const ZERO: TypingHabits = {
@@ -175,5 +175,46 @@ describe('typeOut (05 section 11)', () => {
     expect(cut / runs).toBeLessThan(0.05);
     expect(typoWords / candidateWords).toBeGreaterThan(0.015);
     expect(typoWords / candidateWords).toBeLessThan(0.05);
+  });
+});
+
+describe('fitLength (05 section 11, ice breaker budget)', () => {
+  it('leaves text that fits untouched', () => {
+    expect(fitLength('i had pasta. it was fine', 40)).toBe('i had pasta. it was fine');
+    expect(fitLength('abcd', 4)).toBe('abcd');
+  });
+
+  it('ends at the last complete sentence when that keeps at least half the budget', () => {
+    const text = 'i had pasta yesterday. it was fine but the sauce was way too salty for me honestly';
+    expect(fitLength(text, 40)).toBe('i had pasta yesterday.');
+  });
+
+  it('cuts at the last space when the sentence would keep too little', () => {
+    expect(fitLength('ok. i had pasta with way too much salt in it again', 30)).toBe('ok. i had pasta with way too');
+    expect(fitLength('pasta with way too much salt again', 20)).toBe('pasta with way too');
+    expect(fitLength('abcd efgh', 4)).toBe('abcd');
+  });
+
+  it('cuts plainly only when there is no space, and counts code points', () => {
+    expect(fitLength('abcdefghij', 4)).toBe('abcd');
+    expect(fitLength('😀😀😀 abc', 3)).toBe('😀😀😀');
+    expect(fitLength('   abcdef', 2)).not.toBe('');
+  });
+
+  it('never cuts mid-word when a space exists inside the limit', () => {
+    const rng = mulberry32(9);
+    const vocab = ['pasta', 'ok', 'honestly', 'the', 'sauce', 'was', 'salty.', 'i', 'cooked', 'it', 'myself.'];
+    for (let run = 0; run < 300; run += 1) {
+      const words = Array.from({ length: 5 + Math.floor(rng() * 40) }, () => vocab[Math.floor(rng() * vocab.length)] as string);
+      const text = words.join(' ');
+      const max = 40 + Math.floor(rng() * 161);
+      const out = fitLength(text, max);
+      expect(out.length).toBeGreaterThan(0);
+      expect(out.length).toBeLessThanOrEqual(max);
+      expect(text.startsWith(out)).toBe(true);
+      if (out.length < text.length) {
+        expect(text[out.length]).toBe(' ');
+      }
+    }
   });
 });

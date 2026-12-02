@@ -177,3 +177,40 @@ export function typeOut(text: string, habits: TypingHabits, names: readonly stri
   }
   return out.trim();
 }
+
+/**
+ * Fits `text` into at most `max` code points without cutting a word when it can avoid it: ends at
+ * the last complete sentence inside the limit when that keeps at least half of `max`, else at the
+ * last space inside the limit, else a plain cut. Text that already fits is returned unchanged, and
+ * non-empty input never comes back as ''.
+ */
+export function fitLength(text: string, max: number): string {
+  const points = Array.from(text);
+  if (points.length <= max) {
+    return text;
+  }
+  const limit = Math.max(1, Math.floor(max));
+  const head = points.slice(0, limit + 1).join('');
+  const inside = points.slice(0, limit).join('');
+  let sentenceEnd = -1;
+  for (const match of head.matchAll(/\.(?= )/gu)) {
+    const end = Array.from(head.slice(0, match.index + 1)).length;
+    if (end <= limit) {
+      sentenceEnd = end;
+    }
+  }
+  let out = '';
+  if (sentenceEnd >= limit / 2) {
+    out = points.slice(0, sentenceEnd).join('').trim();
+  }
+  if (out === '') {
+    const space = head.lastIndexOf(' ');
+    if (space > 0) {
+      out = head.slice(0, space).trim();
+    }
+  }
+  if (out === '') {
+    out = inside.trim();
+  }
+  return out === '' ? (points.find((point) => point.trim() !== '') ?? points[0] ?? '') : out;
+}

@@ -479,10 +479,10 @@ AI in disguise:
 ## Now
 Day 1, the ice breaker. Before any discussion, the Narrator asked the whole table one question, and every player answers it on a turn of their own, in seat order. It is Cedar's turn (that is you). The question (JSON string): "What did you have for dinner yesterday, and was it any good?"
 It is about ordinary human life. The humans answer from their own lives, so you have to make your answer up, and they will be listening for one that sounds invented. Answer the way a real person would: one specific, ordinary, slightly unglamorous detail and a quick reason or feeling, said casually. Not a polished or generic answer ("i love pizza its so tasty", "i enjoy quality time with my family"), not a list, nothing that reads like an advert or a dating profile. Do not echo an earlier answer. Whatever you invent, put it in your notes and stick to it for the rest of the game.
-Answer in roughly 22 words. Answer the question itself. Usually that is all; only now and then add a quick word about someone else's answer, never one that others already commented on, and save accusations for the discussion.
+Keep it to at most 130 characters, about 22 words: real people answer this in a few seconds, some in a few words, some in a sentence or two. Answer the question itself. Usually that is all; only now and then add a quick word about someone else's answer, never one that others already commented on, and save accusations for the discussion.
 Fill in:
 - notes: a short private note to yourself: what you answered, so you can stay consistent later. Nobody else sees it.
-- message: exactly what you type in the chat box (max 240 characters): casual, no punctuation but dots, and an actual answer to the question. Do not leave it empty; skipping the ice breaker looks evasive.
+- message: exactly what you type in the chat box (max 130 characters): casual, no punctuation but dots, and an actual answer to the question. Do not leave it empty; skipping the ice breaker looks evasive.
 ```
 
 Humans in disguise (the second paragraph differs):
@@ -640,7 +640,7 @@ An Infiltrator who knows its allies reads "thumbs_down only if it accuses you or
 
 ## 10. The job for each turn
 
-Left alone, a model builds a small argument every turn and every seat sounds the same. So each speaking turn gets a random **move** and a **word target** (`src/server/agents/prompts.ts`). `{accusation}` is "is a bot" when the AI are in disguise and "is secretly human" when the humans are.
+Left alone, a model builds a small argument every turn and every seat sounds the same. So each speaking turn gets a random **move** and a **word target** (an ice breaker answer gets a **character budget** instead) (`src/server/agents/prompts.ts`). `{accusation}` is "is a bot" when the AI are in disguise and "is secretly human" when the humans are.
 
 **Discussion moves** (the first is listed twice, so it is twice as likely):
 
@@ -664,7 +664,9 @@ On Day 1 of an ice breaker game, two copies of this move are added: "pick apart 
 
 **Ice breaker move:** answer the Narrator's ice breaker question
 
-**Word targets:** discussion 12, 15, 18, 20, 22, 25, 28 or 32; defence 18, 22, 26, 30 or 35; ice breaker 12, 15, 18, 22 or 26; challenge 10, 14, 18, 22 or 26.
+**Word targets:** discussion 12, 15, 18, 20, 22, 25, 28 or 32; defence 18, 22, 26, 30 or 35; challenge 10, 14, 18, 22 or 26.
+
+**Ice breaker budget:** AI answers that all came out long and detailed gave the AI seats away, so each ice breaker answer draws its own character budget, an integer from 40 to 200 inclusive (`ICEBREAKER_CHARS`), uniformly from the seat's rng, and never above the table's `maxMessageChars`. The prompt asks for at most that many characters and about `max(5, round(budget / 6))` words, and adds that real people answer in a few seconds, some in a few words, some in a sentence or two. The message line names the same limit instead of `maxMessageChars`. The code also enforces it: after `typeOut`, the brain applies `fitLength` (section 11). Discussion, defence and challenge turns keep their word targets and the table limit.
 
 ---
 
@@ -680,6 +682,8 @@ Models write too well. `typeOut(text, habits, names)` (`src/server/agents/typing
 6. **Case:** with chance `lowercase` the whole message goes lowercase; otherwise with chance `capitalizes` the first letter is capitalised.
 7. With chance `dropsLastDot`: remove a single final dot.
 8. **Cut off** (last, because it is whatever was on screen when time ran out): with chance `cutOff` (2 %), a message of 6+ words is cut at a random point between 45 % and 85 % of its length, often mid-word.
+
+On an ice breaker turn the brain then applies `fitLength(text, budget)` (`src/server/agents/typing.ts`): text that fits is unchanged; longer text ends at the last complete sentence inside the budget (a dot followed by a space, keeping the dot) when that keeps at least half of the budget, else at the last space inside it, else at a plain cut, and is trimmed. Lengths count code points, and non-empty input never comes back empty.
 
 Then the game applies `cleanMessage` (cut to `maxMessageChars`) like any message.
 
@@ -702,7 +706,7 @@ Silence is decided before any of this: on a normal turn (not a defence, ice brea
 2. Silence roll (section 11). If silent: `{ text: null }`.
 3. Pick the delivery: challenge → `challengeDelivery`; ice breaker → `icebreakerDelivery`; else `pickDelivery(defending, side, Math.random, afterIcebreaker)`.
 4. Build the speak prompt (section 9) and ask for `speak_turn` JSON.
-5. On a reply: remember `notes`; an empty `message` means silence; otherwise `typeOut`.
+5. On a reply: remember `notes`; an empty `message` means silence; otherwise `typeOut`, then `fitLength` on an ice breaker turn.
 6. Back in the game: if the turn is still open and the token unchanged, `cleanMessage` and queue it (screening starts at once, exactly as for a human).
 7. When the turn's clock runs out, the message is revealed (after its verdict), so the table cannot tell how fast the model answered.
 

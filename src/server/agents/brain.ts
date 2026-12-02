@@ -52,7 +52,7 @@ import {
   type PromptSeat,
   type TurnKind,
 } from './prompts.js';
-import { typeOut } from './typing.js';
+import { fitLength, typeOut } from './typing.js';
 import type { z } from 'zod';
 
 type Rng = () => number;
@@ -200,7 +200,8 @@ export abstract class StructuredBrain implements Brain {
       return { text: null };
     }
     const names = [...ctx.living, this.identity.codename];
-    const text = typeOut(decision.message, this.identity.persona.typing, names, this.rng);
+    const typed = typeOut(decision.message, this.identity.persona.typing, names, this.rng);
+    const text = job.maxChars === undefined ? typed : fitLength(typed, Math.min(job.maxChars, ctx.maxChars));
     return { text: text === '' ? null : text };
   }
 
