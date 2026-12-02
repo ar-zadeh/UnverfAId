@@ -47,11 +47,6 @@ Roles stay hidden until game over, even after elimination. The full rules are in
 </p>
 <p align="center"><sub>The illustrated role cards dealt at the start of a game. The Examiner's card is drawn in HTML.</sub></p>
 
-<p align="center">
-  <img src="build/assets/reference/characters/realistic-cast-at-table.png" alt="In-game capture of the cast at the table" width="720">
-</p>
-<p align="center"><sub>An in-game capture of the cast at the table, from <code>build/assets/reference/characters/</code>.</sub></p>
-
 The game also has a guided practice tutorial with recorded narration, three interface looks (Lamplight,
 Crimson, Phosphor), saved games with anonymous replays, and a flat 2D table when the device cannot run the
 3D scene.
@@ -90,12 +85,19 @@ The flow for each milestone was:
 
 ```mermaid
 flowchart LR
-  A[build/ document] --> B[requirements.md<br>IDs + acceptance criteria]
-  B --> C[design.md]
-  C --> D[tasks.md<br>owned files, verification]
-  D --> E[code + tests]
-  E --> F[completion-record.md]
-  F -. product change .-> G[build/11 decision log]
+  A["build document"]
+  B["requirements.md"]
+  C["design.md"]
+  D["tasks.md"]
+  E["code and tests"]
+  F["completion-record.md"]
+  G["decision log in build/11"]
+  A --> B
+  B --> C
+  C --> D
+  D --> E
+  E --> F
+  F -.->|"product change"| G
 ```
 
 From `03-rooms-and-access` on, Kiro implemented each milestone directly from its `build/` document and the
@@ -138,7 +140,8 @@ sessions delivered, among other things:
   ([`build/assets/pipeline/role-cards/patch_card_title.py`](build/assets/pipeline/role-cards/patch_card_title.py));
 - the tutorial voice fixes and the ElevenLabs recorder ([`scripts/tutorial-voice.ts`](scripts/tutorial-voice.ts));
 - the Vercel hosting layer: the gateway Function, the Redis relay, and the persistent worker daemon;
-- the sign-in changes (no separate sign-up step) and the Clerk name override.
+- the sign-in changes (no separate sign-up step) and the Clerk name override;
+- this README.
 
 Kiro CLI also edited the project's presentation film in a separate film project: a Python and Node capture
 rig that films the real game client frame by frame, with Blender for the 3D shots and the edit. It re-filmed
@@ -159,10 +162,10 @@ shots and renamed the film to unverifAId. The film files are not in this reposit
 | `f0a0e92`, `9c84e97` | `08` release verification: browser suite, live-provider process test, Docker smoke test |
 | `ed97924` | build/12–15: guided practice, interface themes, role cards, React at the table |
 | `3036001`, `f99b011`, `cf701bd` | build/16–18: saved games and replays, fallen automatons, game mode cards and lobby name |
+| `b8c922c` | A shorter guided practice tutorial |
 | `ae7a7a0`, `14030ff`, `8c1dc47` | The rename to unverifAId, the role-card titles, tutorial voice and colours per look |
 | `a01c432`, `a8f72db`, `520401d` | Vercel hosting, sign-in only, quiet connection refresh, test fixes |
-
-`b8c922c` ("shortening the tutorial") was committed by another contributor.
+| `ecf6d4e` and the README commits after it | unverifAId in Clerk's sign-in window, and this README |
 
 ### Numbers
 
@@ -173,7 +176,7 @@ These come from the repository as of this README:
 | Specification | 19 `build/` documents, 3 Kiro Feature Specs with 463 requirement IDs, 22 recorded decisions |
 | Tests | 198 test files. The full suite was last run by hand on December 2, 2026: 5,036 tests passed, 22 skipped |
 | TypeScript | about 35,000 lines in `src/` (client about 18,000, server about 15,000, shared about 1,800) and about 74,000 lines in `tests/` |
-| History | 35 commits on `master` |
+| History | 37 commits on `master` |
 
 ---
 
@@ -232,18 +235,31 @@ The game runs in one of two arrangements:
 
 ```mermaid
 flowchart TB
-  subgraph single["Single process (npm start, Docker)"]
-    B1[Browser] -- HTTPS + /ws --> P[Reverse proxy] --> N["Node: client, /api/auth, /health, /ready, /ws,<br>rooms and games in memory"]
+  subgraph single["Single process"]
+    B1["Browser"]
+    P["Reverse proxy"]
+    N["Node server: client, accounts, sockets, rooms and games"]
   end
-  subgraph hosted["Hosted on Vercel (unverifaid.vercel.app)"]
-    B2[Browser] -- static files --> CDN[Vercel CDN<br>dist/client]
-    B2 -- /api/auth, /ws --> G["Gateway Function api/server.ts<br>Clerk checks, tickets, sockets only"]
-    G <-- commands / events --> R[(Redis<br>aah:v2: keys)]
-    R <--> W["Worker daemon Dockerfile.worker<br>the room Runtime, AI players, Narrator"]
+  subgraph hosted["Hosted on Vercel"]
+    B2["Browser"]
+    CDN["Vercel CDN: the built client"]
+    G["Gateway Function: accounts, tickets, sockets"]
+    R["Redis"]
+    W["Worker daemon: rooms, games, AI players, Narrator"]
   end
+  B1 -->|"HTTPS and WebSocket"| P
+  P --> N
+  B2 -->|"static files"| CDN
+  B2 -->|"accounts and WebSocket"| G
+  G -->|"commands"| R
+  R -->|"commands"| W
+  W -->|"events"| R
+  R -->|"events"| G
 ```
 
-- In the hosted arrangement the gateway holds browser sockets but never rooms. One worker holds the
+- In the hosted arrangement the gateway Function ([`api/server.ts`](api/server.ts)) holds browser sockets
+  but never rooms, and the worker daemon ([`Dockerfile.worker`](Dockerfile.worker)) runs the room Runtime.
+  Redis carries the commands and events between them under `aah:v2:` keys. One worker holds the
   `aah:v2:worker` lease and is the only room authority. Every 270 seconds the gateway refreshes each socket
   before the Function's 300-second limit, and the browser reconnects quietly to the same seat.
 - More detail: [`DEPLOYMENT.md`](DEPLOYMENT.md), [`build/02-architecture.md`](build/02-architecture.md),
