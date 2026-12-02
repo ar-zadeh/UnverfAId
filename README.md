@@ -171,7 +171,7 @@ These come from the repository as of this README:
 | | |
 | --- | --- |
 | Specification | 19 `build/` documents, 3 Kiro Feature Specs with 463 requirement IDs, 22 recorded decisions |
-| Tests | 198 test files. The full suite was last run by hand on December 2, 2026: 5,030 tests passed, 24 skipped |
+| Tests | 198 test files. The full suite was last run by hand on December 2, 2026: 5,036 tests passed, 22 skipped |
 | TypeScript | about 35,000 lines in `src/` (client about 18,000, server about 15,000, shared about 1,800) and about 74,000 lines in `tests/` |
 | History | 35 commits on `master` |
 
