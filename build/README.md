@@ -70,6 +70,7 @@ whole folder to every Kiro session.
 | [Game modes and the lobby name](18-game-modes-and-lobby-name.md) | The two named modes (AI in Disguise, Humans in Disguise) as picture cards on a "Who wears the mask?" screen that creates the table, the lobby name asked once on the first visit, and every table starting at its mode's smallest size |
 | [Fallen automatons](17-fallen-automatons.md) | Three wrecked robots on the bunker floor at tables of up to 13 seats: the model files, their placement, the room reflection on their metal, background loading and disposal |
 | [Lowercase and colloquial AI](19-lowercase-and-colloquial-ai.md) | Every message shown in lowercase, a human opening every day when the AI are in disguise, the AI copying how the table types, colloquial English without game jargon, and ice breaker answers picked from four |
+| [The last message](20-the-last-message.md) | The AI give the message that appeared as their turn began little weight unless it attacks them, as people who typed before it appeared do |
 | [Hosting](09-accounts-hosting-and-deployment.md) | Accounts, sockets, capacity, environment, deployment |
 | [Verification](10-test-suite.md) | Tests to implement and acceptance evidence |
 | [Assets](assets/README.md) | The finished models, textures, sounds and images, reference art, and the scripts that made them |

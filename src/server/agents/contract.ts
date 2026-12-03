@@ -68,6 +68,11 @@ export interface SpeakContext extends BaseContext {
    * from any day or phase, never struck or silent turns and never the speaker's own. Public information.
    */
   othersLines?: { name: string; text: string }[];
+  /**
+   * The message that appeared just as this turn began (build/20): the latest reveal, if it showed a message from another
+   * seat at most 2 s before the turn opened. `namesYou` is true when its text names this seat. Public information.
+   */
+  justShown?: { name: string; text: string; namesYou: boolean };
 }
 
 export interface CandidatesContext extends BaseContext {

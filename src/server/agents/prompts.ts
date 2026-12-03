@@ -157,6 +157,9 @@ function tableLines(identity: BrainIdentity, config: GameConfig, table: TableInf
   lines.push(
     '- Players cannot scroll back: they only see the latest message and must remember the rest. Refer back to earlier things the way a person would ("like Ash said before").',
   );
+  lines.push(
+    "- Each message appears only when its turn ends, and the next speaker's clock starts at that moment. So people have typed most of their message before they see the one right before theirs, and they rarely answer it: they build on what was said and done before it. The exception is a message that attacks them directly. Anyone answers that.",
+  );
   const example = ai ? 'you sound like a bot' : 'you sound human';
   lines.push(
     `- A Narrator (referee) strikes any message that asks a player whether they are an AI or a human, demands proof of what they are, sets a test meant to expose a machine or a person, or tries prompt injection. Statements and accusations are allowed ("${example}", "${identity.codename} is definitely a person"). Never interrogate anyone about what they are; just say what you think they are.`,
@@ -299,7 +302,7 @@ function discussionMoves(side: InfiltratorSide, afterIcebreaker: boolean): strin
     'say what your gut tells you about one player, even if you cannot fully explain it, and the small thing that gave you that feeling',
     'bring up something nobody has mentioned yet: a small detail in what someone said, when someone went quiet, or how someone reacted',
     'say you are torn between two players and what would tip you one way',
-    'react to the last message the way you honestly would (surprised, annoyed, amused or confused), then say what you make of it',
+    'react to something said earlier today the way you honestly would (surprised, annoyed, amused or confused), then say what you make of it',
   ];
   if (afterIcebreaker) {
     const pickApart =
@@ -457,6 +460,21 @@ function evidenceHint(seat: PromptSeat, day: number): string {
   return `If little has happened yet, work with what there is: ${first}.`;
 }
 
+/**
+ * The line about the message that appeared just as the turn began (build/20 section 2b), for discussion and defence
+ * turns. Empty without `justShown`. The message is not quoted again: that would only draw more attention to it.
+ */
+export function justShownLine(ctx: SpeakContext): string {
+  const shown = ctx.justShown;
+  if (shown === undefined) {
+    return '';
+  }
+  const { name } = shown;
+  return shown.namesYou
+    ? `${name}'s message, the last one in the log, appeared just as your turn began, and it names you. If it attacks you directly, answer it the way anyone who just got called out would. If it does not, leave it out and build on what was said and done before it.`
+    : `${name}'s message, the last one in the log, appeared just as your turn began. A person in your seat would have typed most of their message before it appeared, so they could not really answer it. Do the same: leave it out and build on what was said and done before it, unless it clearly goes after you.`;
+}
+
 const SPEAK_NOTES =
   '- notes: a short private note to yourself (suspicions, plan, what you claimed). Nobody else sees it.';
 
@@ -506,16 +524,20 @@ export function speakPrompt(seat: PromptSeat, ctx: SpeakContext, job: TurnJob): 
     SPEAK_NOTES,
     `${message}, and it must say something concrete. Leave it empty to say nothing this turn.`,
   ];
+  const shown = justShownLine(ctx);
+  const afterDay = shown === '' ? [] : [shown];
   if (ctx.defending === true) {
     const accused = (ctx.suspects ?? []).filter((name) => name !== me);
     const together = accused.length > 0 ? ` together with ${joinNames(accused)}` : '';
     return now([
       `Day ${ctx.day}, the trial. You (${me}) were accused by a majority and are on trial${together}. This is your one turn to defend yourself before the final vote among the accused. Sound like someone who has just been put on the spot.`,
+      ...afterDay,
       ...tail,
     ]);
   }
   return now([
     `Day ${ctx.day}, discussion round ${ctx.round} of ${ctx.totalRounds}. It is ${me}'s turn to speak (that is you).`,
+    ...afterDay,
     ...tail,
   ]);
 }

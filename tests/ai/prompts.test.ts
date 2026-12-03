@@ -470,6 +470,69 @@ describe('speak prompts and jobs (05 sections 9.2 to 9.5, 10)', () => {
     expect(pickJob('icebreaker', 'ai', false, () => 0.999999, ['a'.repeat(240)], 120).maxChars).toBe(120);
   });
 
+  it('discussion and defence turns tell the AI to leave the message just shown out, unless it names them (build/20 section 2b)', () => {
+    const notNamed =
+      "Ash's message, the last one in the log, appeared just as your turn began. A person in your seat would have typed most of their message before it appeared, so they could not really answer it. Do the same: leave it out and build on what was said and done before it, unless it clearly goes after you.";
+    const named =
+      "Ash's message, the last one in the log, appeared just as your turn began, and it names you. If it attacks you directly, answer it the way anyone who just got called out would. If it does not, leave it out and build on what was said and done before it.";
+    const shown = (namesYou: boolean) => ({ justShown: { name: 'Ash', text: 'cedar has been way too quiet', namesYou } });
+    const dayLine = "Day 1, discussion round 1 of 1. It is Cedar's turn to speak (that is you).";
+    const trialLine =
+      'Day 1, the trial. You (Cedar) were accused by a majority and are on trial. This is your one turn to defend yourself before the final vote among the accused. Sound like someone who has just been put on the spot.';
+    for (const side of ['ai', 'humans'] as const) {
+      for (const [namesYou, line] of [
+        [false, notNamed],
+        [true, named],
+      ] as const) {
+        const discussion = speakPrompt(seat({ side }), speak(shown(namesYou)), job('discussion'));
+        expect(discussion, `${side} discussion ${namesYou}`).toContain(`## Now\n${dayLine}\n${line}\nThis turn:`);
+        const defence = speakPrompt(seat({ side }), speak({ ...shown(namesYou), defending: true, suspects: ['Cedar'] }), job('defence'));
+        expect(defence, `${side} defence ${namesYou}`).toContain(`## Now\n${trialLine}\n${line}\nThis turn:`);
+        // The message itself is not quoted again in the Now section.
+        expect(discussion.slice(discussion.indexOf('## Now'))).not.toContain('cedar has been way too quiet');
+      }
+    }
+  });
+
+  it('there is no such line without justShown, in a challenge answer or in an ice breaker answer', () => {
+    const marker = 'appeared just as your turn began';
+    const shown = { justShown: { name: 'Ash', text: 'cedar has been way too quiet', namesYou: true } };
+    expect(speakPrompt(seat(), speak(), job('discussion'))).not.toContain(marker);
+    expect(speakPrompt(seat(), speak({ defending: true, suspects: ['Cedar'] }), job('defence'))).not.toContain(marker);
+    expect(speakPrompt(seat(), speak({ ...shown, challenge: { to: 'Ash', message: 'cedar has been way too quiet' } }), job('challenge'))).not.toContain(marker);
+    expect(speakPrompt(seat(), speak({ ...shown, icebreaker: 'What do you always eat a particular way?' }), job('icebreaker'))).not.toContain(marker);
+    // Contrast: the same context on a discussion turn does carry it.
+    expect(speakPrompt(seat(), speak(shown), job('discussion'))).toContain(marker);
+  });
+
+  it('both sides learn that people rarely answer the message right before theirs (build/20 section 2a)', () => {
+    const line =
+      "- Each message appears only when its turn ends, and the next speaker's clock starts at that moment. So people have typed most of their message before they see the one right before theirs, and they rarely answer it: they build on what was said and done before it. The exception is a message that attacks them directly. Anyone answers that.";
+    const scroll = '- Players cannot scroll back: they only see the latest message and must remember the rest.';
+    for (const table of [tableInfo(), tableInfo({ infiltratorSide: 'humans', aiCount: 4, humanCount: 2 })]) {
+      const role = table.infiltratorSide === 'ai' ? 'infiltrator' : 'hunter';
+      const lines = buildSystemPrompt(seatIdentity('Cedar', role), gameConfig(), table).split('\n');
+      const at = lines.indexOf(line);
+      expect(at, table.infiltratorSide).toBeGreaterThan(0);
+      expect(lines[at - 1]?.startsWith(scroll), table.infiltratorSide).toBe(true);
+    }
+  });
+
+  it('no discussion move mentions the last message (build/20 section 2c)', () => {
+    for (const side of ['ai', 'humans'] as const) {
+      const rng = mulberry32(29);
+      const moves = new Set<string>();
+      for (let index = 0; index < 2_000; index += 1) {
+        moves.add(pickJob('discussion', side, true, rng).move);
+      }
+      expect(moves.size).toBe(16);
+      expect([...moves].some((move) => move.includes('last message'))).toBe(false);
+      expect(moves).toContain(
+        'react to something said earlier today the way you honestly would (surprised, annoyed, amused or confused), then say what you make of it',
+      );
+    }
+  });
+
   it('discussion and defence moves carry no game jargon (build/19 section 4b)', () => {
     for (const side of ['ai', 'humans'] as const) {
       const moves = new Set<string>();

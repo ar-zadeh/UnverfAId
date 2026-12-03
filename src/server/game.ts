@@ -456,6 +456,13 @@ export const OTHERS_LINES = 8;
  */
 const SHOWN_LINES_KEPT = 64;
 
+/**
+ * A speak context carries `justShown` when the latest shown message was revealed at most this long before the turn
+ * opened (build/20 section 1). Inside a round the next turn opens at the reveal; the first turn of a day and the first
+ * defence come long after the last reveal, so they get none.
+ */
+export const JUST_SHOWN_MS = 2_000;
+
 /** Accepts only a raised-hand boolean from a status-vote Brain call. Anything else is a wrong shape. */
 function acceptBoolean(value: unknown): boolean | undefined {
   return typeof value === 'boolean' ? value : undefined;
@@ -674,6 +681,8 @@ interface TurnRun {
   readonly seat: number;
   readonly kind: TurnKind;
   readonly endsAt: number;
+  /** When the turn opened, for `justShown` (build/20). */
+  readonly openedAt: number;
   readonly occasion: SayOccasion;
   readonly context: TurnContext;
   open: boolean;
@@ -2211,6 +2220,7 @@ export class Game {
       seat,
       kind,
       endsAt,
+      openedAt,
       occasion,
       context,
       open: true,
@@ -2634,7 +2644,8 @@ export class Game {
    * turn (ENG-ICE-01, `discussionRound = 0`) and 1-based in the discussion rounds. `totalRounds` is the
    * discussion's round count (1 outside a schedule). `defending` is set only for a
    * defence, and the other optional fields only when the turn carries them. `othersLines` is always set: the
-   * latest OTHERS_LINES messages other seats said that were shown, oldest first (build/19 section 3).
+   * latest OTHERS_LINES messages other seats said that were shown, oldest first (build/19 section 3). `justShown` is set
+   * when the message that appeared as the turn began came from another seat (`justShownFor`, build/20).
    */
   private speakContext(run: TurnRun, signal: AbortSignal): SpeakContext {
     const schedule = this.schedule;
@@ -2648,6 +2659,10 @@ export class Game {
         .slice(-OTHERS_LINES)
         .map((line) => ({ name: this.codenameOf(line.seat), text: line.text })),
     };
+    const justShown = this.justShownFor(run);
+    if (justShown !== null) {
+      ctx.justShown = justShown;
+    }
     if (run.kind === 'defence') {
       ctx.defending = true;
     }
@@ -2664,6 +2679,22 @@ export class Game {
     return ctx;
   }
 
+  /**
+   * The message that appeared just as this turn began (build/20 section 1), or null. It is the table's `lastReveal` when
+   * that showed a message (text, not struck) from another seat, revealed at most JUST_SHOWN_MS before the turn opened.
+   * `namesYou` says whether the text names the speaker. The prompts use it in discussion and defence turns only.
+   */
+  private justShownFor(run: TurnRun): { name: string; text: string; namesYou: boolean } | null {
+    const reveal = this.table.lastReveal;
+    if (reveal === null || reveal.text === null || reveal.blocked || reveal.seat === run.seat) {
+      return null;
+    }
+    if (run.openedAt - reveal.at > JUST_SHOWN_MS) {
+      return null;
+    }
+    const text = reveal.text;
+    return { name: this.codenameOf(reveal.seat), text, namesYou: mentions(text, this.codenameOf(run.seat)) };
+  }
   /**
    * Arms a Clock timer that is registered in `bookkeeping.timers`, so `abort()` cancels it. The timer removes
    * itself when it fires.
