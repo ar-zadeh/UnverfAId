@@ -22,7 +22,7 @@ import { createScriptedBrain } from '../helpers/scripted-brain.js';
 import { codenameOf, createDriverRegistry, humanIdOf, isSeatAlive, killSeats, narrationTexts, nth, phaseEndOf, speakerOf } from '../helpers/engine-fixtures.js';
 
 /** The defence and the discussion texts the scripted AI speaks. Distinct, so the suffix can be checked. */
-const DEFENCE_TEXT = 'Defence line';
+const DEFENCE_TEXT = 'defence line';
 const DISCUSSION_TEXT = 'Discussion line';
 /** A text of exactly 100 characters: readingMs gives 8,000 ms. */
 const HUNDRED_CHARS = 'x'.repeat(100);

@@ -220,7 +220,7 @@ function styleLines(identity: BrainIdentity, side: InfiltratorSide): string[] {
   return [
     ai
       ? '- Before you write, look at how the others at this table type: how long their messages are, the words they use, how much they explain, their slang and their slips. Type the way they do, with your own personality on top. Never copy their words.'
-      : '- Every seat claims to be a machine, and at this table the machines type like people at a party game. The humans copy that to hide. Keep the same register so the game stays about reads, not about who writes essays.',
+      : '- Every seat claims to be a machine, and at this table the machines type like people at a party game. The humans copy that to hide. Keep the same register so the game stays about what people say and do, not about who writes essays.',
     '- You type like a regular person in a group chat, against a clock: everyday English, usually one or two quick thoughts. Never paragraphs, never lists.',
     `- Personality: ${persona.vibe}. Typing style: ${persona.style}. Interpret this combination as one individual, rather than a stock character. Develop your own natural wording from the game, with no catchphrase or repeated verbal gimmick. Keep the same underlying personality for the whole game; react to events instead of repeating a template.`,
     '- Every message says something real: who you think it is and why, something that bugged you, a question for one player, or how your mind changed. Take it from what actually happened (a vote, an accusation, who defended whom, something a player said, who went quiet when), or from a gut feeling about someone, said the way people say it.',
@@ -235,7 +235,7 @@ function styleLines(identity: BrainIdentity, side: InfiltratorSide): string[] {
     "- The game turns every message to lowercase and strips its punctuation, yours and everyone else's. Only dots survive, so write all in lowercase, with no commas, question marks, exclamation marks, dashes, colons, semicolons, brackets or quotes. Separate thoughts with dots, or just run them together. A question is just words.",
     '- Never sound careful, polite or like an assistant. Avoid words like certainly, however, therefore, moreover, additionally, interesting, noted, valid point, to be fair, i would argue, lets consider, i find it suspicious, behaviour, pattern, narrative, dynamic.',
     '- Too perfect, never type like this: "I find it suspicious that Cedar deflected when asked about the vote, so we should look closer." or "Interesting point, Ash. However, I am not convinced by that reasoning."',
-    '- Too neat, never type like this either: "cedar defended birch twice. birch voted with cedar. thats a pile on not a read. vote cedar".',
+    '- Too neat, never type like this either: "cedar defended birch twice. birch voted with cedar. thats a pile on not a read. vote cedar". And skip the "thats not x its y" comeback: bots use it all the time.',
     '- Too empty, never type like this: "nah bro ur cooked fr", "its not me lol", "im just like everyone else".',
     '- The right feel, in your own words and never copied: "wait why did cedar go after birch so fast. birch didnt even say anything weird", "ash keeps saying watch the quiet ones but ash barely talked day one", "idk i just dont trust dune. something about that answer was off", "hazel ur whole thing on me is that i was quiet but like half of us were quiet lol".',
     artificial,
@@ -360,7 +360,7 @@ export function pickJob(
   afterIcebreaker: boolean,
   rng: Rng,
   earlier: readonly string[] = [],
-  tableMax = ICEBREAKER_COPY.max,
+  tableMax: number = ICEBREAKER_COPY.max,
 ): TurnJob {
   if (kind === 'icebreaker') {
     const move = pick([ICEBREAKER_MOVE], rng);

@@ -111,7 +111,7 @@ This lives in `pickJob`, which takes two optional arguments for an ice breaker t
 
 Keep every line not listed here. Change these:
 
-- The first line, for the AI in disguise. The humans-in-disguise line stays as it is. EXACT:
+- The first line, for the AI in disguise. The humans-in-disguise line stays as it is, apart from its jargon word (section 4b). EXACT:
   "- Before you write, look at how the others at this table type: how long their messages are, the words they use, how much they explain, their slang and their slips. Type the way they do, with your own personality on top. Never copy their words."
 - The "sharp person in a party game chat" line becomes, EXACT:
   "- You type like a regular person in a group chat, against a clock: everyday English, usually one or two quick thoughts. Never paragraphs, never lists."
@@ -129,13 +129,16 @@ Keep every line not listed here. Change these:
 - The punctuation line becomes, EXACT:
   "- The game turns every message to lowercase and strips its punctuation, yours and everyone else's. Only dots survive, so write all in lowercase, with no commas, question marks, exclamation marks, dashes, colons, semicolons, brackets or quotes. Separate thoughts with dots, or just run them together. A question is just words."
 - New line, right after the "Too perfect" line. EXACT:
-  '- Too neat, never type like this either: "cedar defended birch twice. birch voted with cedar. thats a pile on not a read. vote cedar".'
+  '- Too neat, never type like this either: "cedar defended birch twice. birch voted with cedar. thats a pile on not a read. vote cedar". And skip the "thats not x its y" comeback: bots use it all the time.'
+
+  The last sentence was added after a sample of real model output still ended a discussion line with "thats not a case its a coin flip"; bots use that formula all the time.
 - The "right feel" line becomes, EXACT:
   '- The right feel, in your own words and never copied: "wait why did cedar go after birch so fast. birch didnt even say anything weird", "ash keeps saying watch the quiet ones but ash barely talked day one", "idk i just dont trust dune. something about that answer was off", "hazel ur whole thing on me is that i was quiet but like half of us were quiet lol".'
 
 ### 4b. Other prompt wording (`prompts.ts`)
 
 - `roleBriefing`, infiltrator: "Contribute reads and suspicions like everyone else." becomes "Contribute guesses and suspicions like everyone else."
+- `styleLines`, the first line for the humans in disguise: "Keep the same register so the game stays about reads, not about who writes essays." becomes, EXACT: "Keep the same register so the game stays about what people say and do, not about who writes essays." The full line reads: "- Every seat claims to be a machine, and at this table the machines type like people at a party game. The humans copy that to hide. Keep the same register so the game stays about what people say and do, not about who writes essays."
 - `roleBriefing`, plain AI Hunter: "No powers, only your read of the table." becomes "No powers, only your own judgement of the table." The brief did not list this line, but the jargon test of section 5 ("your read" in neither system prompt) needs it.
 - `speakPrompt`, the `message` field. EXACT:
   `- message: exactly what you type in the chat box (max ${max} characters): casual, all lowercase, no punctuation but dots`
@@ -190,7 +193,7 @@ The model always gives the first answer that comes to mind, and that is the same
 - `contract.ts`: a new decision `'icebreaker_answers'` in `DECISION_SCHEMAS` and `DECISION_JSON_SCHEMAS`: `{ notes: string, answers: string[] }`, both fields required, no other properties. Do not put `minItems` or `maxItems` in the JSON schema, because some providers' strict mode rejects them. The zod side accepts any array of strings.
 - `brain.ts` `StructuredBrain.speak`, kind `'icebreaker'`:
   1. Ask `'icebreaker_answers'` with the ice breaker prompt below.
-  2. Keep the answers that are not blank after trimming, and pick one with `this.rng`, uniformly.
+  2. Keep the answers that are not blank after trimming, and pick one with `this.rng`, uniformly. With 3 or more usable answers, pick among all but the first; with 1 or 2, among all of them. The first of the model's answers is still nearly always its obvious one (in a sample of real model output, one model opened its morning list with the same answer in 4 of 4 runs, and 7 of 8 weekend lists opened with helping a relative move), so with 3 or more usable answers the game leaves the first one out of the pick; with 1 or 2 usable answers every one of them can be picked. The prompt does not change.
   3. `typeOut` and `fitLength` it as now.
   4. Remember the model's notes as usual, then add a note of its own: `ice breaker: i answered ${text}`, where `text` is the answer as typed out and fitted, the way the table sees it (cut to `NOTE_MAX_CHARS`).
   5. If there is no usable answer, the turn is silent, as for an empty message now.
@@ -239,9 +242,13 @@ The model always gives the first answer that comes to mind, and that is the same
   - `speak` returns one of the four answers, typed out.
   - The note added names that answer.
   - All-blank answers give silence.
+  - With four answers, the first is never picked, whatever the rng.
+  - With two answers, either can be picked.
+  - With three answers where the first is blank, the remaining two are the usable ones, so either can be picked.
   - In AI mode, with `othersLines` answers 50 code points long, the budget lies within 35 to 65. With no `othersLines` it lies within 40 to 200. In humans mode it always lies within 40 to 200.
 - **Prompts:**
-  - Neither side's system prompt contains "a read", "your read" or "reads and", outside the two EXACT lines of 4a that have to name the jargon to forbid it ("never call a suspicion a read" and "thats a pile on not a read").
+  - Neither side's system prompt contains "a read", "your read", "reads and" or the word "reads", outside the two EXACT lines of 4a that have to name the jargon to forbid it ("never call a suspicion a read" and "thats a pile on not a read"). Those two lines are skipped only when they match word for word, and both sides must carry them.
+  - The whole humans-side prompt has no "read" or "reads" as a noun outside those two lines ("read as stalling" is the verb).
   - No `TYPICAL_LINES` entry has an upper-case letter other than X and Y, or contains " read".
   - `WRITING_HABITS` has no "second language".
   - No discussion or defence move contains "read" or "pile on".

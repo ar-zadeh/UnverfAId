@@ -795,7 +795,7 @@ describe('ENG-TURN-07, ENG-AI-01, ENG-AI-02, ENG-TRANS-05: the AI speaker', () =
     await driver.clock.advanceTo(start + 26_999);
     expect(nth(callsOf(handleAt(scripted, 0), 'speak'), 0).signal.aborted).toBe(false);
     await driver.clock.advanceTo(start + 27_000);
-    expect(queued).toEqual([{ text: 'On time', source: 'ai', at: start + 27_000 }]);
+    expect(queued).toEqual([{ text: 'on time', source: 'ai', at: start + 27_000 }]);
     // The answer completed the call, so its signal is now aborted (ENG-AI-02).
     expect(nth(callsOf(handleAt(scripted, 0), 'speak'), 0).signal.aborted).toBe(true);
   });

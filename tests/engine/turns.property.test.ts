@@ -499,7 +499,7 @@ const controlArb = fc.record({
 });
 
 const FIXED_TABLE: Table = { mode: 'ai', humans: 4, ais: 2, seed: 301 };
-const FIXED_POOL: Pool = { sent: 'Hello there', shown: 'Hello there' };
+const FIXED_POOL: Pool = { sent: 'Hello there', shown: 'hello there' };
 
 describe('Property 9: Speech latency masking', () => {
   it('ENG-TURN-02 ENG-TURN-03 ENG-LIFE-08 ENG-TEST-04: for generated delivery times of the same final text, the trace to every non-speaker is identical', async () => {

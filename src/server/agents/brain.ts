@@ -210,7 +210,9 @@ export abstract class StructuredBrain implements Brain {
 
   /**
    * The ice breaker answer (build/19 section 4d). The first idea a model has is the one every AI gives, so the model
-   * offers several answers and this seat picks one uniformly with its own rng. During the ice breaker every line in
+   * offers several answers and this seat picks one uniformly with its own rng. The first usable answer is still the
+   * model's obvious one, so with 3 or more usable answers it is left out of the pick; with 1 or 2 every answer can be
+   * picked. During the ice breaker every line in
    * `othersLines` is an earlier answer, so the length budget can follow them. The picked answer is typed out, fitted
    * to the budget and added to the notes. No usable answer is silence.
    */
@@ -231,7 +233,8 @@ export abstract class StructuredBrain implements Brain {
     if (answers.length === 0) {
       return { text: null };
     }
-    const answer = answers[Math.min(answers.length - 1, Math.floor(this.rng() * answers.length))] as string;
+    const pool = answers.length >= 3 ? answers.slice(1) : answers;
+    const answer = pool[Math.min(pool.length - 1, Math.floor(this.rng() * pool.length))] as string;
     const names = [...ctx.living, this.identity.codename];
     const typed = typeOut(answer, this.identity.persona.typing, names, this.rng);
     const text = fitLength(typed, Math.min(job.maxChars ?? ctx.maxChars, ctx.maxChars));

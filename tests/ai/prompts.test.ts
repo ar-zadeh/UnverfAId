@@ -101,7 +101,7 @@ describe('system prompt, AI in disguise, AI Infiltrator (05 section 8.2)', () =>
       '- Real people do not argue like lawyers.',
       '- Think for yourself. Do not repeat what the last few people said or reuse their words. If everyone is going after the same person or the same obvious thing, ask yourself what they are all missing, and say that instead.',
       '- The game turns every message to lowercase and strips its punctuation, yours and everyone else\'s. Only dots survive, so write all in lowercase,',
-      '- Too neat, never type like this either: "cedar defended birch twice. birch voted with cedar. thats a pile on not a read. vote cedar".',
+      '- Too neat, never type like this either: "cedar defended birch twice. birch voted with cedar. thats a pile on not a read. vote cedar". And skip the "thats not x its y" comeback: bots use it all the time.',
       '"no way a person answers that fast and that neat"',
       '- Pass as a slightly confused, ordinary human. Contribute guesses and suspicions like everyone else.',
     ]) {
@@ -116,33 +116,65 @@ describe('system prompt, AI in disguise, AI Infiltrator (05 section 8.2)', () =>
 
 describe('no game jargon in either system prompt (build/19 section 4)', () => {
   // The two lines that forbid the jargon have to name it ("never call a suspicion a read", "not a read. vote cedar").
-  const FORBIDDING = ['- Write colloquial English:', '- Too neat, never type like this either:'];
+  // They are skipped only when they match exactly, so a changed wording fails here too.
+  const TOO_NEAT =
+    '- Too neat, never type like this either: "cedar defended birch twice. birch voted with cedar. thats a pile on not a read. vote cedar". And skip the "thats not x its y" comeback: bots use it all the time.';
+  const COLLOQUIAL =
+    '- Write colloquial English: the everyday words people text with, not the words people write with. weird, not suspicious. went after, not targeted. kinda, not somewhat. said, not stated. No game jargon either: never call a suspicion a read or a tell, and never say town, scum, wolf, bus, wagon, sheep, meta or narrative. Slang is seasoning: most messages have none, and never more than one bit in a message. Piling on bro, fr, ngl, lowkey, bruh, cooked, lol and lmao is exactly what a bot trying to sound young does, and people spot it instantly.';
+  const FORBIDDING = [COLLOQUIAL, TOO_NEAT];
   const roles = ['infiltrator', 'hunter', 'guardian', 'examiner'] as const;
+  const promptFor = (side: 'ai' | 'humans', role: (typeof roles)[number]): string => {
+    const table = side === 'ai' ? tableInfo() : tableInfo({ infiltratorSide: 'humans', aiCount: 4, humanCount: 2 });
+    const persona = generatePersonalities(1, mulberry32(7))[0] as ReturnType<typeof generatePersonalities>[number];
+    return buildSystemPrompt({ ...seatIdentity('Cedar', role), persona }, gameConfig(), table);
+  };
+  const withoutForbidding = (text: string): string =>
+    text
+      .split('\n')
+      .filter((line) => !FORBIDDING.includes(line))
+      .join('\n');
 
-  it('neither side says "a read", "your read" or "reads and" outside the lines that forbid it', () => {
+  it('both sides carry the two forbidding lines word for word', () => {
     for (const side of ['ai', 'humans'] as const) {
-      const table = side === 'ai' ? tableInfo() : tableInfo({ infiltratorSide: 'humans', aiCount: 4, humanCount: 2 });
+      const lines = promptFor(side, side === 'ai' ? 'infiltrator' : 'hunter').split('\n');
+      expect(lines, side).toContain(COLLOQUIAL);
+      expect(lines, side).toContain(TOO_NEAT);
+    }
+  });
+
+  it('neither side says "a read", "your read", "reads and" or "reads" outside the lines that forbid it', () => {
+    for (const side of ['ai', 'humans'] as const) {
       for (const role of roles) {
-        const persona = generatePersonalities(1, mulberry32(7))[0] as ReturnType<typeof generatePersonalities>[number];
-        const text = buildSystemPrompt({ ...seatIdentity('Cedar', role), persona }, gameConfig(), table);
-        const rest = text
-          .split('\n')
-          .filter((line) => !FORBIDDING.some((start) => line.startsWith(start)))
-          .join('\n');
+        const rest = withoutForbidding(promptFor(side, role));
         for (const jargon of ['a read', 'your read', 'reads and']) {
           expect(rest, `${side} ${role}: ${jargon}`).not.toContain(jargon);
         }
+        expect(rest, `${side} ${role}: reads`).not.toMatch(/\breads\b/i);
       }
     }
   });
 
-  it('the forbidding lines are the only places the word appears', () => {
-    const text = buildSystemPrompt(seatIdentity('Cedar', 'infiltrator'), gameConfig(), tableInfo());
-    const lines = text.split('\n').filter((line) => line.includes('a read'));
-    expect(lines.every((line) => FORBIDDING.some((start) => line.startsWith(start)))).toBe(true);
+  it('the whole humans-side prompt has no read as a noun outside the forbidding lines', () => {
+    for (const role of roles) {
+      const rest = withoutForbidding(promptFor('humans', role));
+      // "read as stalling" is the verb; every other "read" or "reads" would be the jargon noun.
+      const nouns = rest.replace(/\bread as stalling\b/g, '').match(/\breads?\b/gi) ?? [];
+      expect(nouns, role).toEqual([]);
+    }
+    expect(promptFor('humans', 'hunter')).toContain(
+      '- Every seat claims to be a machine, and at this table the machines type like people at a party game. The humans copy that to hide. Keep the same register so the game stays about what people say and do, not about who writes essays.',
+    );
+  });
+
+  it('the forbidding lines are the only places "a read" appears', () => {
+    for (const side of ['ai', 'humans'] as const) {
+      const lines = promptFor(side, side === 'ai' ? 'infiltrator' : 'hunter')
+        .split('\n')
+        .filter((line) => line.includes('a read'));
+      expect(lines.every((line) => FORBIDDING.includes(line)), side).toBe(true);
+    }
   });
 });
-
 describe('system prompt, humans in disguise (05 section 8.3)', () => {
   const table = tableInfo({ infiltratorSide: 'humans', aiCount: 4, humanCount: 2 });
   const hunter = buildSystemPrompt(seatIdentity('Cedar', 'hunter'), gameConfig(), table);

@@ -34,8 +34,8 @@ const SEED = 20240613;
 /** The per-property timeout, in milliseconds. */
 const TIMEOUT_MS = 900_000;
 
-/** The sentinel of this file. It is a string no rule or word of the table uses. */
-const SENTINEL = 'PRIVATESENTINEL13';
+/** The sentinel of this file. It is a string no rule or word of the table uses. Lowercase, because every message is (build/19). */
+const SENTINEL = 'privatesentinel13';
 
 /** Builds a table in mode `mode` with the MockBrain and MockModerator, day first. */
 function tableFor(mode: InfiltratorSide, seed: number, config: Partial<GameConfig> = {}): GameDriver {

@@ -826,7 +826,7 @@ describe('ENG-CHAL-08 and ENG-CHAL-09: a granted challenger answers, and the ord
     const answer = revealsTo(driver, driver.humanBySeat.get(holder) ?? '').find((reveal) => reveal.seat === challenger);
     expect(answer).toEqual({ seat: challenger, challengeTo: holder });
     expect(transcriptFor(driver, holder)).toContain(
-      `${codenameOf(driver.game, challenger)} (challenge, answering ${codenameOf(driver.game, holder)}): "Answer"`,
+      `${codenameOf(driver.game, challenger)} (challenge, answering ${codenameOf(driver.game, holder)}): "answer"`,
     );
   });
 
@@ -1153,7 +1153,7 @@ describe('ENG-LIFE-07 and ENG-AI-06: with no Audience no challenge call starts, 
     }
     await at(driver, holderTurn + 10_000);
 
-    expect(driver.game.snapshot().lastReveal?.text).toBe(`hello ${named}`);
+    expect(driver.game.snapshot().lastReveal?.text).toBe(`hello ${named.toLowerCase()}`);
     expect(driver.game.snapshot().challenge).toMatchObject({ stage: 'call', endsAt: DEFAULT_START_MS + holderTurn + 16_000 });
     expect(brainFor(ai, eligibleAi).calls.filter((call) => call.method === 'challenge')).toHaveLength(0);
 

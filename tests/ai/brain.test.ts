@@ -30,7 +30,7 @@ function schemaOf(request: RecordedRequest): string {
 /** A ChatBrain for Cedar on a scripted fake provider. */
 function seatBrain(
   script: (schema: string, request: RecordedRequest, index: number) => FakeReply | Promise<FakeReply>,
-  options: { role?: Role; side?: 'ai' | 'humans'; challenges?: boolean; clock?: ReturnType<typeof createFakeClock> } = {},
+  options: { role?: Role; side?: 'ai' | 'humans'; challenges?: boolean; clock?: ReturnType<typeof createFakeClock>; rng?: () => number } = {},
 ) {
   const net = fakeFetch((request, index) => script(schemaOf(request), request, index));
   const clock = options.clock ?? createFakeClock(0);
@@ -48,7 +48,7 @@ function seatBrain(
   });
   const config = gameConfig({ challenges: options.challenges ?? true });
   const table = tableInfo({ infiltratorSide: options.side ?? 'ai' });
-  const brain = new ChatBrain(seatIdentity('Cedar', options.role ?? 'infiltrator', 2), config, table, mulberry32(5), client, 'grok-test', 1200, (line) =>
+  const brain = new ChatBrain(seatIdentity('Cedar', options.role ?? 'infiltrator', 2), config, table, options.rng ?? mulberry32(5), client, 'grok-test', 1200, (line) =>
     lines.push(line),
   );
   return { brain, net, clock, lines };
@@ -176,7 +176,7 @@ describe('the ice breaker: the model offers four answers and the game picks one 
     expect(TYPED).toContain(result.text);
   });
 
-  it('picks with the seat rng: the same seed picks the same answer, and over many turns every answer is used', async () => {
+  it('picks with the seat rng: the same seed picks the same answer, and over many turns every answer but the first is used', async () => {
     const first = await seatBrain(answering(ANSWERS)).brain.speak(speakCtx({ round: 0, icebreaker: question }), 28_000);
     const again = await seatBrain(answering(ANSWERS)).brain.speak(speakCtx({ round: 0, icebreaker: question }), 28_000);
     expect(again).toEqual(first);
@@ -185,7 +185,51 @@ describe('the ice breaker: the model offers four answers and the game picks one 
     for (let turn = 0; turn < 60; turn += 1) {
       seen.add((await brain.speak(speakCtx({ round: 0, icebreaker: question }), 28_000)).text);
     }
-    expect([...seen].sort()).toEqual([...TYPED].sort());
+    expect([...seen].sort()).toEqual(TYPED.slice(1).sort());
+  });
+
+  it('with four answers never picks the first, the model\'s obvious one, whatever the rng', async () => {
+    const once = async (rng: () => number) =>
+      (await seatBrain(answering(ANSWERS), { rng }).brain.speak(speakCtx({ round: 0, icebreaker: question }), 28_000)).text;
+    expect(await once(() => 0)).toBe(TYPED[1]);
+    expect(await once(() => 0.5)).toBe(TYPED[2]);
+    expect(await once(() => 0.999999)).toBe(TYPED[3]);
+    for (let seed = 1; seed <= 20; seed += 1) {
+      const { brain } = seatBrain(answering(ANSWERS), { rng: mulberry32(seed) });
+      for (let turn = 0; turn < 10; turn += 1) {
+        const { text } = await brain.speak(speakCtx({ round: 0, icebreaker: question }), 28_000);
+        expect(TYPED.slice(1), `seed ${seed}`).toContain(text);
+        expect(text).not.toBe(TYPED[0]);
+      }
+    }
+  });
+
+  it('with two usable answers either can be picked, the first included', async () => {
+    const two = ['toast cut into triangles', 'cereal but the milk goes in first'];
+    const once = async (rng: () => number) =>
+      (await seatBrain(answering(two), { rng }).brain.speak(speakCtx({ round: 0, icebreaker: question }), 28_000)).text;
+    expect(await once(() => 0)).toBe(two[0]);
+    expect(await once(() => 0.999999)).toBe(two[1]);
+    const { brain } = seatBrain(answering(two));
+    const seen = new Set<string | null>();
+    for (let turn = 0; turn < 40; turn += 1) {
+      seen.add((await brain.speak(speakCtx({ round: 0, icebreaker: question }), 28_000)).text);
+    }
+    expect([...seen].sort()).toEqual([...two].sort());
+  });
+
+  it('with three answers of which the first is blank, the other two are the usable ones and either can be picked', async () => {
+    const three = ['   ', 'toast cut into triangles', 'cereal but the milk goes in first'];
+    const once = async (rng: () => number) =>
+      (await seatBrain(answering(three), { rng }).brain.speak(speakCtx({ round: 0, icebreaker: question }), 28_000)).text;
+    expect(await once(() => 0)).toBe(three[1]);
+    expect(await once(() => 0.999999)).toBe(three[2]);
+    const { brain } = seatBrain(answering(three));
+    const seen = new Set<string | null>();
+    for (let turn = 0; turn < 40; turn += 1) {
+      seen.add((await brain.speak(speakCtx({ round: 0, icebreaker: question }), 28_000)).text);
+    }
+    expect([...seen].sort()).toEqual([three[1], three[2]].sort());
   });
 
   it('keeps the model notes and adds a note that names the answer it picked', async () => {
