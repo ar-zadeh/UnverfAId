@@ -194,6 +194,7 @@ The model always gives the first answer that comes to mind, and that is the same
 - `brain.ts` `StructuredBrain.speak`, kind `'icebreaker'`:
   1. Ask `'icebreaker_answers'` with the ice breaker prompt below.
   2. Keep the answers that are not blank after trimming, and pick one with `this.rng`, uniformly. With 3 or more usable answers, pick among all but the first; with 1 or 2, among all of them. The first of the model's answers is still nearly always its obvious one (in a sample of real model output, one model opened its morning list with the same answer in 4 of 4 runs, and 7 of 8 weekend lists opened with helping a relative move), so with 3 or more usable answers the game leaves the first one out of the pick; with 1 or 2 usable answers every one of them can be picked. The prompt does not change.
+     A model sometimes writes an option longer than the budget it was given, and when the game picked one, `fitLength` cut it mid-phrase (2 of 24 sampled picks came out as "wet socks before i even get" and "waking up before my alarm and not getting back to"). So from that pool the game prefers the answers that fit: an answer fits when its length, in code points after `normaliseTyping` and collapsing whitespace, is at most the budget minus 2 (`ICEBREAKER_FIT_MARGIN`; the 2 leave room for the letters a typo can add). It picks uniformly among the fitting answers; if none fits, it takes the shortest answer in the pool, the earliest on a tie. The budget is the one the prompt was given: `job.maxChars` capped by `maxMessageChars`. (`pickFitting` in `brain.ts`.)
   3. `typeOut` and `fitLength` it as now.
   4. Remember the model's notes as usual, then add a note of its own: `ice breaker: i answered ${text}`, where `text` is the answer as typed out and fitted, the way the table sees it (cut to `NOTE_MAX_CHARS`).
   5. If there is no usable answer, the turn is silent, as for an empty message now.
@@ -245,6 +246,9 @@ The model always gives the first answer that comes to mind, and that is the same
   - With four answers, the first is never picked, whatever the rng.
   - With two answers, either can be picked.
   - With three answers where the first is blank, the remaining two are the usable ones, so either can be picked.
+  - Budget 40, with a pool of answers 30, 60 and 70 code points long: the 30 one is always picked.
+  - Every answer in the pool too long: the shortest is picked.
+  - Two fitting answers and one too long: only the fitting two are ever picked.
   - In AI mode, with `othersLines` answers 50 code points long, the budget lies within 35 to 65. With no `othersLines` it lies within 40 to 200. In humans mode it always lies within 40 to 200.
 - **Prompts:**
   - Neither side's system prompt contains "a read", "your read", "reads and" or the word "reads", outside the two EXACT lines of 4a that have to name the jargon to forbid it ("never call a suspicion a read" and "thats a pile on not a read"). Those two lines are skipped only when they match word for word, and both sides must carry them.

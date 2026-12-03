@@ -23,7 +23,7 @@ import { codenameOf, createDriverRegistry, humanIdOf, isSeatAlive, killSeats, na
 
 /** The defence and the discussion texts the scripted AI speaks. Distinct, so the suffix can be checked. */
 const DEFENCE_TEXT = 'defence line';
-const DISCUSSION_TEXT = 'Discussion line';
+const DISCUSSION_TEXT = 'discussion line';
 /** A text of exactly 100 characters: readingMs gives 8,000 ms. */
 const HUNDRED_CHARS = 'x'.repeat(100);
 /** The defence length: `turnSeconds` 30 (the default config). */

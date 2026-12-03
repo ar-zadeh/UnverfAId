@@ -6,7 +6,7 @@
 // (src/server/capacity.ts) adds the shared request limit around these brains.
 
 import { mulberry32 } from '../../shared/random.js';
-import type { GameConfig } from '../../shared/protocol.js';
+import { normaliseTyping, type GameConfig } from '../../shared/protocol.js';
 import { AnthropicClient } from '../anthropic-client.js';
 import { ChatClient, type FetchLike, type ReasoningStyle } from '../chat-client.js';
 import { createSystemClock } from '../clock.js';
@@ -64,6 +64,11 @@ export const NOTES_KEEP = 12;
 export const NOTES_LIMIT = 24;
 /** A note is cut to this many characters so a model cannot grow its own prompt without bound. */
 export const NOTE_MAX_CHARS = 600;
+/**
+ * An ice breaker answer fits its budget when it is at most this many code points shorter than the budget, so the
+ * letters a typo can add (build/05 section 11) never push it over and make fitLength cut it mid-phrase.
+ */
+export const ICEBREAKER_FIT_MARGIN = 2;
 
 /** One model request, independent of the provider. */
 export interface DecisionRequest {
@@ -212,7 +217,9 @@ export abstract class StructuredBrain implements Brain {
    * The ice breaker answer (build/19 section 4d). The first idea a model has is the one every AI gives, so the model
    * offers several answers and this seat picks one uniformly with its own rng. The first usable answer is still the
    * model's obvious one, so with 3 or more usable answers it is left out of the pick; with 1 or 2 every answer can be
-   * picked. During the ice breaker every line in
+   * picked. From that pool it prefers the answers that fit the budget (`ICEBREAKER_FIT_MARGIN`), because a model
+   * sometimes writes an option longer than it was asked for and fitLength would cut it mid-phrase; with none that
+   * fits it takes the shortest, the earliest on a tie. During the ice breaker every line in
    * `othersLines` is an earlier answer, so the length budget can follow them. The picked answer is typed out, fitted
    * to the budget and added to the notes. No usable answer is silence.
    */
@@ -234,10 +241,11 @@ export abstract class StructuredBrain implements Brain {
       return { text: null };
     }
     const pool = answers.length >= 3 ? answers.slice(1) : answers;
-    const answer = pool[Math.min(pool.length - 1, Math.floor(this.rng() * pool.length))] as string;
+    const budget = Math.min(job.maxChars ?? ctx.maxChars, ctx.maxChars);
+    const answer = pickFitting(pool, budget, this.rng);
     const names = [...ctx.living, this.identity.codename];
     const typed = typeOut(answer, this.identity.persona.typing, names, this.rng);
-    const text = fitLength(typed, Math.min(job.maxChars ?? ctx.maxChars, ctx.maxChars));
+    const text = fitLength(typed, budget);
     if (text === '') {
       return { text: null };
     }
@@ -369,6 +377,29 @@ export abstract class StructuredBrain implements Brain {
   private others(candidates: readonly string[]): string[] {
     return candidates.filter((name) => name !== this.identity.codename);
   }
+}
+
+/** The length of an answer as the table would see it: code points after normaliseTyping and collapsing whitespace. */
+function shownLength(answer: string): number {
+  return Array.from(normaliseTyping(answer).replace(/\s+/gu, ' ').trim()).length;
+}
+
+/**
+ * Picks an ice breaker answer from a non-empty pool (build/19 section 4d): uniformly among the answers that fit
+ * `budget` with `ICEBREAKER_FIT_MARGIN` to spare, or, when none fits, the shortest, the earliest on a tie.
+ */
+export function pickFitting(pool: readonly string[], budget: number, rng: Rng): string {
+  const fitting = pool.filter((answer) => shownLength(answer) <= budget - ICEBREAKER_FIT_MARGIN);
+  if (fitting.length > 0) {
+    return fitting[Math.min(fitting.length - 1, Math.floor(rng() * fitting.length))] as string;
+  }
+  let shortest = pool[0] as string;
+  for (const answer of pool) {
+    if (shownLength(answer) < shownLength(shortest)) {
+      shortest = answer;
+    }
+  }
+  return shortest;
 }
 
 // ---------------------------------------------------------------------------

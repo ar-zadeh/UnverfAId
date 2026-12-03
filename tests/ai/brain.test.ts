@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { ChatBrain, ClaudeBrain, QUICK_TOKENS, createBrainFactory, parseModelId } from '../../src/server/agents/brain.js';
+import {
+  ChatBrain,
+  ClaudeBrain,
+  ICEBREAKER_FIT_MARGIN,
+  QUICK_TOKENS,
+  createBrainFactory,
+  parseModelId,
+  pickFitting,
+} from '../../src/server/agents/brain.js';
 import { BRAIN_FALLBACKS, type Brain } from '../../src/server/agents/contract.js';
 import { MockBrain } from '../../src/server/agents/mock-brain.js';
 import { AnthropicClient } from '../../src/server/anthropic-client.js';
@@ -230,6 +238,64 @@ describe('the ice breaker: the model offers four answers and the game picks one 
       seen.add((await brain.speak(speakCtx({ round: 0, icebreaker: question }), 28_000)).text);
     }
     expect([...seen].sort()).toEqual([three[1], three[2]].sort());
+  });
+
+  describe('prefers the answers that fit the budget (build/19 section 4d)', () => {
+    /** A lowercase answer of exactly `length` code points, so typing it out changes nothing. */
+    const sized = (word: string, length: number): string => (word + ' ' + 'o'.repeat(length)).slice(0, length);
+    const thirty = sized('toast', 30);
+    const sixty = sized('cereal', 60);
+    const seventy = sized('noodles', 70);
+    // maxMessageChars 40 caps every budget at 40: without othersLines the draw is 40 to 200.
+    const tight = () => speakCtx({ round: 0, icebreaker: question, maxChars: 40 });
+
+    it('the fit margin is 2', () => {
+      expect(ICEBREAKER_FIT_MARGIN).toBe(2);
+      expect([thirty, sixty, seventy].map((answer) => Array.from(answer).length)).toEqual([30, 60, 70]);
+    });
+
+    it('budget 40 with a pool of 30, 60 and 70 code points: the 30 one is always picked', async () => {
+      for (const order of [[thirty, sixty, seventy], [sixty, thirty, seventy], [seventy, sixty, thirty]]) {
+        for (const value of [0, 0.5, 0.999999]) {
+          expect(pickFitting(order, 40, () => value)).toBe(thirty);
+        }
+      }
+      for (let seed = 1; seed <= 20; seed += 1) {
+        // The first of four answers is left out, so the pool is the 30, 60 and 70 ones.
+        const { brain, net } = seatBrain(answering(['ramen with an egg', sixty, thirty, seventy]), { rng: mulberry32(seed) });
+        expect(await brain.speak(tight(), 28_000), `seed ${seed}`).toEqual({ text: thirty });
+        expect(budgetOf(net.requests[0] as RecordedRequest)).toBe(40);
+      }
+    });
+
+    it('when every answer in the pool is too long, the shortest is picked, the earliest on a tie', async () => {
+      expect(pickFitting([seventy, sixty, sized('rice', 60)], 40, () => 0.999999)).toBe(sixty);
+      expect(pickFitting([sized('rice', 39), sized('soup', 39)], 40, () => 0.999999)).toBe(sized('rice', 39));
+      // Measured as the table sees it: capitals and punctuation do not count.
+      expect(pickFitting(['Toast, Please!!!', 'toast pleaseee'], 13, () => 0)).toBe('Toast, Please!!!');
+      const { brain } = seatBrain(answering(['ramen with an egg', seventy, sixty, sized('rice', 65)]));
+      const { text } = await brain.speak(tight(), 28_000);
+      // The shortest (60) is picked, then fitLength cuts it to the budget.
+      expect(sixty.startsWith(text ?? '')).toBe(true);
+      expect(Array.from(text ?? '').length).toBeLessThanOrEqual(40);
+    });
+
+    it('with two fitting answers and one too long, only the fitting two are ever picked', async () => {
+      const fitting = [sized('toast', 30), sized('cereal', 38)];
+      const seen = new Set<string>();
+      for (let index = 0; index < 200; index += 1) {
+        seen.add(pickFitting([fitting[0] as string, seventy, fitting[1] as string], 40, mulberry32(index)));
+      }
+      expect([...seen].sort()).toEqual([...fitting].sort());
+      // 39 code points is over the budget minus the margin, so it does not fit.
+      expect(pickFitting([sized('soup', 39), thirty], 40, () => 0)).toBe(thirty);
+      const { brain } = seatBrain(answering(['ramen with an egg', fitting[0], seventy, fitting[1]]));
+      const spoken = new Set<string | null>();
+      for (let turn = 0; turn < 40; turn += 1) {
+        spoken.add((await brain.speak(tight(), 28_000)).text);
+      }
+      expect([...spoken].sort()).toEqual([...fitting].sort());
+    });
   });
 
   it('keeps the model notes and adds a note that names the answer it picked', async () => {
