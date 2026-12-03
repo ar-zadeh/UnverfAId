@@ -65,6 +65,8 @@ describe.each(MODES)('a live-wired room game: $name', ({ config, humans }) => {
           return { allowed: true, reason: '' };
         case 'speak_turn':
           return { notes: 'watching', message: 'Someone here keeps dodging, and I do not like it.' };
+        case 'icebreaker_answers':
+          return { notes: 'kept it simple', answers: ['toast with butter', 'cereal before bed', 'noodles with too much chili', 'fries dipped in a milkshake'] };
         case 'accusations':
           // Nobody is accused on Day 1, so even the humans-in-disguise table reaches the Day 2 morning, the first one
           // that can hold a status vote, and the vote goes through the live wrapper in both modes.

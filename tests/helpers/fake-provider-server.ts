@@ -31,6 +31,8 @@ function answerFor(name: string, prompt: string): unknown {
       return { allowed: true, reason: '' };
     case 'speak_turn':
       return { notes: 'watching', message: 'Someone here keeps dodging and I do not like it' };
+    case 'icebreaker_answers':
+      return { notes: 'kept it simple', answers: ['toast with butter', 'cereal before bed', 'noodles with too much chili', 'fries dipped in a milkshake'] };
     case 'accusations':
       return { notes: 'n', accuse: /chosen from ([^.]+)\.\s/.exec(prompt)?.[1]?.split(', ') ?? [] };
     case 'vote':

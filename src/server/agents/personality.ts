@@ -83,9 +83,9 @@ export const CADENCES: readonly string[] = Object.freeze([
 export const WRITING_HABITS: readonly string[] = Object.freeze([
   'plain casual english with almost no slang',
   'the odd lol, never more than one in a message',
-  'skips capitals and apostrophes',
+  'uses short forms like bc, u, idk and rn now and then',
   'leaves out a small word like the or is now and then',
-  'english is a second language, so the word order slips sometimes',
+  'runs thoughts together with and, but or bc instead of starting new sentences',
   'starts with ok or so sometimes',
   'uses names a lot when making a point',
   'ends on a question to someone sometimes',
@@ -95,22 +95,24 @@ export const WRITING_HABITS: readonly string[] = Object.freeze([
 
 /** Typical lines. X and Y stand for anyone's names. */
 export const TYPICAL_LINES: readonly string[] = Object.freeze([
-  'X voted Y the moment Y went after them. thats payback not a read',
-  'X keeps saying watch the quiet ones but X barely talked day one',
-  'why did X defend Y so fast. nobody had even accused Y',
-  'X ur whole case on me is that i was quiet. half the table was quiet',
-  'i was on X but X actually named someone. switching to Y',
-  'X and Y keep agreeing with each other. one of them is covering',
-  'X changed their vote at the last second. why',
-  'not buying it. X only accuses people who are already going down',
-  'ok X has been right twice now. im listening',
-  'X said Y yesterday then voted the other way',
-  'X dodged the question about the vote twice now',
-  'bold of X to call me out after doing nothing all day',
-  'idk about Y but X is the one i would put on trial',
-  'X went quiet right after Y got erased. thats weird',
-  'if X really thought it was Y why not accuse Y',
-  'everyone piling on Y is too easy. look at who started it. X',
+  'X voted Y the second Y went after them. thats just payback',
+  'X keeps saying watch the quiet ones but X barely said anything day one',
+  'why did X jump in to defend Y so fast. nobody even accused Y',
+  'X ur whole thing on me is that i was quiet. like half of us were quiet',
+  'i was on X but X actually named someone so now idk. maybe Y',
+  'X and Y keep agreeing with each other and its kinda weird',
+  'X switched their vote at the last second. why',
+  'not buying it. X only goes after people who are already going down',
+  'ok X has been right twice now so im listening',
+  'wait X said Y yesterday and then voted the other way',
+  'X still hasnt said why they voted like that',
+  'bold of X to come at me after doing nothing all day',
+  'idk about Y but X is the one id put on trial',
+  'X went real quiet after Y got erased. weird',
+  'if X really thinks its Y why not just accuse Y',
+  'everyone going after Y feels too easy. who started it. X did',
+  'i just have a bad feeling about X. cant explain it',
+  'X that answer was so random lol. not saying ur a bot but',
 ]);
 
 function pick<T>(items: readonly T[], rng: Rng): T {
@@ -133,8 +135,6 @@ function score(rng: Rng): number {
 
 function typingHabits(rng: Rng): TypingHabits {
   return {
-    lowercase: rng() < 0.7 ? 0.95 : 0.1,
-    capitalizes: 0.9,
     shorthand: 0.05 + rng() * 0.35,
     typos: 0.004 + rng() * 0.028,
     dropsWords: rng() * 0.12,

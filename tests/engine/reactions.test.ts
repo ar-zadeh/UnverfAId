@@ -341,7 +341,7 @@ describe('ENG-REACT-01: no gesture outside an open Segment', () => {
     if (other === undefined || third === undefined) throw new Error('three humans are needed');
 
     await h.clock.advanceTo(opened + 1_000);
-    say(h, speaker, 'Hello');
+    say(h, speaker, 'hello');
     await h.clock.advanceTo(opened + 9_000);
     gesture(h, other, 'thumbs_up');
     await h.clock.advanceTo(end);
@@ -351,7 +351,7 @@ describe('ENG-REACT-01: no gesture outside an open Segment', () => {
     await h.clock.advanceTo(end + 500);
     await hold.release();
     await settle();
-    expect(h.game.snapshot().lastReveal?.text).toBe('Hello');
+    expect(h.game.snapshot().lastReveal?.text).toBe('hello');
     // Contrast: the request sent before the buzzer is kept; the reviewing request never appears.
     expect(gesturesTo(h)).toEqual([expectedGesture(other, 'thumbs_up', opened + 12_000)]);
   });
@@ -410,7 +410,7 @@ describe('ENG-REACT-03: the partial bucket flushes at the Segment end, before th
     if (a === undefined || b === undefined) throw new Error('three humans are needed');
 
     await h.clock.advanceTo(opened + 1_000);
-    say(h, speaker, 'Hello');
+    say(h, speaker, 'hello');
     await h.clock.advanceTo(opened + 5_000);
     gesture(h, a, 'thumbs_down');
     const seen = await observeUntil(h, opened + 9_000);
@@ -426,7 +426,7 @@ describe('ENG-REACT-03: the partial bucket flushes at the Segment end, before th
     // The partial bucket is in the inbox before the reveal of the same turn.
     const types = h.host.messagesTo('h0').map((message) => message.t);
     expect(types.indexOf('reveal')).toBeGreaterThan(types.lastIndexOf('gesture'));
-    expect(h.game.snapshot().lastReveal?.text).toBe('Hello');
+    expect(h.game.snapshot().lastReveal?.text).toBe('hello');
   });
 });
 
@@ -496,16 +496,16 @@ describe('ENG-REACT-04: the 0.5 gate, the budget, and the context of a reaction 
     h.gate.value = 0.49;
     const keep = keepOnlyFirstHuman(h);
     await reach(h, DISCUSSION_AT);
-    const spokeAt = await speakWhenTurnComes(h, keep, 'Hello');
+    const spokeAt = await speakWhenTurnComes(h, keep, 'hello');
     await h.clock.advanceTo(spokeAt + TURN_MS);
-    expect(h.game.snapshot().lastReveal?.text).toBe('Hello');
+    expect(h.game.snapshot().lastReveal?.text).toBe('hello');
 
     expect(h.holds.map((call) => call.seat)).toEqual(aiSeatsOf(h.game));
     for (const call of h.holds) {
       expect(call.ctx).toMatchObject({
         phase: 'day_discussion',
         speaker: codenameOf(h.game, keep),
-        message: 'Hello',
+        message: 'hello',
       });
       // The next turn runs to 20,000 ms, so the budget is 10,000 − 100 ms of its opening.
       expect(call.budgetMs).toBe(9_900);
@@ -517,7 +517,7 @@ describe('ENG-REACT-04: the 0.5 gate, the budget, and the context of a reaction 
     h.gate.value = 0.5;
     const keep = keepOnlyFirstHuman(h);
     await reach(h, DISCUSSION_AT);
-    const spokeAt = await speakWhenTurnComes(h, keep, 'Hello');
+    const spokeAt = await speakWhenTurnComes(h, keep, 'hello');
     await h.clock.advanceTo(spokeAt + TURN_MS);
     expect(h.holds).toEqual([]);
 
@@ -528,20 +528,20 @@ describe('ENG-REACT-04: the 0.5 gate, the budget, and the context of a reaction 
   });
 
   it('ENG-REACT-04: the author of a message is never asked about it, and a passed message gets no call', async () => {
-    const h = buildHarness({ aiText: 'Hi', config: { challenges: false } });
+    const h = buildHarness({ aiText: 'hi', config: { challenges: false } });
     h.gate.value = 0.1;
     const keep = keepOnlyFirstHuman(h);
     await reach(h, DISCUSSION_AT);
     // The human passes, so its reveal has no text and must open no reaction window.
-    for (let step = 0; step < 200 && h.game.snapshot().lastReveal?.text !== 'Hi'; step += 1) {
+    for (let step = 0; step < 200 && h.game.snapshot().lastReveal?.text !== 'hi'; step += 1) {
       await h.clock.advanceTo(h.clock.now() + 1_000);
     }
     const reveal = h.game.snapshot().lastReveal;
-    expect(reveal?.text).toBe('Hi');
+    expect(reveal?.text).toBe('hi');
     expect(reveal?.seat).not.toBe(keep);
     const author = reveal?.seat ?? -1;
     expect(h.holds.map((call) => call.seat)).toEqual(aiSeatsOf(h.game).filter((seat) => seat !== author));
-    expect(h.holds.every((call) => call.ctx.message === 'Hi')).toBe(true);
+    expect(h.holds.every((call) => call.ctx.message === 'hi')).toBe(true);
   });
 });
 
@@ -552,12 +552,12 @@ describe('ENG-AI-06 and ENG-REACT-04: no Audience, no reaction call; calls resum
     const keep = keepOnlyFirstHuman(h);
     await reach(h, DISCUSSION_AT);
     // The message is queued while an Audience exists, so screening runs and the reveal can show the text.
-    const spokeAt = await speakWhenTurnComes(h, keep, 'Hello');
+    const spokeAt = await speakWhenTurnComes(h, keep, 'hello');
     for (const memberId of h.host.members()) {
       h.host.setConnected(memberId, false);
     }
     await h.clock.advanceTo(spokeAt + TURN_MS);
-    expect(h.game.snapshot().lastReveal?.text).toBe('Hello');
+    expect(h.game.snapshot().lastReveal?.text).toBe('hello');
     expect(h.holds).toEqual([]);
     await h.clock.advanceTo(spokeAt + TURN_MS + 2_000);
     expect(h.holds).toEqual([]);
@@ -580,7 +580,7 @@ describe('ENG-REACT-05: late replies are discarded, later-window replies enter',
     h.gate.value = 0.1;
     const keep = keepOnlyFirstHuman(h);
     await reach(h, DISCUSSION_AT);
-    const spokeAt = await speakWhenTurnComes(h, keep, 'Hello');
+    const spokeAt = await speakWhenTurnComes(h, keep, 'hello');
     await h.clock.advanceTo(spokeAt + TURN_MS);
     const [first, second] = aiSeatsOf(h.game);
     if (first === undefined || second === undefined) throw new Error('two AI seats are needed');
@@ -607,7 +607,7 @@ describe('ENG-REACT-05: late replies are discarded, later-window replies enter',
     h.gate.value = 0.1;
     const keep = keepOnlyFirstHuman(h);
     await reach(h, DISCUSSION_AT);
-    const spokeAt = await speakWhenTurnComes(h, keep, 'Hello');
+    const spokeAt = await speakWhenTurnComes(h, keep, 'hello');
     await h.clock.advanceTo(spokeAt + TURN_MS);
     const [first, second] = aiSeatsOf(h.game);
     if (first === undefined || second === undefined) throw new Error('two AI seats are needed');
@@ -629,7 +629,7 @@ describe('ENG-REACT-05: late replies are discarded, later-window replies enter',
     h.gate.value = 0.1;
     const keep = keepOnlyFirstHuman(h);
     await reach(h, DISCUSSION_AT);
-    const spokeAt = await speakWhenTurnComes(h, keep, 'Hello');
+    const spokeAt = await speakWhenTurnComes(h, keep, 'hello');
     await h.clock.advanceTo(spokeAt + TURN_MS);
     const [first] = aiSeatsOf(h.game);
     if (first === undefined) throw new Error('an AI seat is needed');

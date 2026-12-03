@@ -15,6 +15,7 @@ const RUNS = 200;
 // are written from these literals and do not call the code under test.
 const FIELDS: Record<DecisionName, readonly string[]> = {
   speak_turn: ['notes', 'message'],
+  icebreaker_answers: ['notes', 'answers'],
   vote: ['notes', 'vote'],
   blackout_target: ['notes', 'target'],
   accusations: ['notes', 'accuse'],
@@ -37,6 +38,7 @@ const fieldArb: Record<string, fc.Arbitrary<unknown>> = {
   raise: fc.boolean(),
   action: fc.constantFrom('none', 'thumbs_up', 'thumbs_down'),
   give_floor_to: name,
+  answers: fc.array(text, { maxLength: 6 }),
 };
 
 function validArb(decision: DecisionName): fc.Arbitrary<Record<string, unknown>> {

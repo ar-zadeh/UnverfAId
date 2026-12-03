@@ -555,8 +555,9 @@ export function colorName(hex: string): string {
 // ---------------------------------------------------------------------------
 // Text cleaning (CON-TEXT-01 to CON-TEXT-06)
 // Source: build/03-game-rules.md section 7.3 and build/04-protocol-and-state.md section 7.
-// stripPunctuation runs on partial input while a player types, so it never trims and
-// never deletes lone surrogates. cleanMessage is the final, server-side pass.
+// stripPunctuation and normaliseTyping run on partial input while a player types, so they never
+// trim and never delete lone surrogates. cleanMessage is the final, server-side pass. Every message
+// is shown in lowercase with only dots kept, so nobody can be spotted by how they type (build/19).
 // ---------------------------------------------------------------------------
 
 /**
@@ -579,9 +580,18 @@ export function stripPunctuation(text: string): string {
 }
 
 /**
+ * What the table sees of typed text (CON-TEXT-01, CON-TEXT-02): stripPunctuation, then lowercase.
+ * The compose box applies it as the player types and cleanMessage applies it on the server, so the
+ * two never disagree.
+ */
+export function normaliseTyping(text: string): string {
+  return stripPunctuation(text).toLowerCase();
+}
+
+/**
  * The final cleaning pass for a message (CON-TEXT-03 to CON-TEXT-06). In order:
  * (a) delete lone surrogates, then control characters U+0000 to U+0008, U+000B to U+001F and U+007F;
- * (b) apply stripPunctuation;
+ * (b) apply normaliseTyping (stripPunctuation, then lowercase);
  * (c) replace each run of whitespace with one space;
  * (d) trim;
  * (e) keep the first `max` Unicode code points (a cut never splits a surrogate pair);
@@ -597,7 +607,7 @@ export function cleanMessage(text: string, max: number): string {
     '',
   );
   const withoutControls = withoutLoneSurrogates.replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '');
-  const collapsed = stripPunctuation(withoutControls).replace(/\s+/gu, ' ').trim();
+  const collapsed = normaliseTyping(withoutControls).replace(/\s+/gu, ' ').trim();
   return Array.from(collapsed).slice(0, max).join('').trim();
 }
 

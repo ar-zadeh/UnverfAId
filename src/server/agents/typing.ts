@@ -1,7 +1,7 @@
 // Typing habits applied to model text (build/05 section 11). Models write too well, so every AI
 // retypes its message the way its persona would. All randomness comes from the injected rng.
 
-import { stripPunctuation } from '../../shared/protocol.js';
+import { normaliseTyping } from '../../shared/protocol.js';
 import type { TypingHabits } from './contract.js';
 
 type Rng = () => number;
@@ -147,12 +147,13 @@ function addTypos(text: string, chance: number, names: ReadonlySet<string>, rng:
 }
 
 /**
- * Retypes `text` as this AI's person would, in the order of build/05 section 11: punctuation,
- * stopping early, shorthand, dropped words, typos (never in `names`), case, the final dot, and
- * last of all a cut-off mid-message. Returns '' when nothing is left.
+ * Retypes `text` as this AI's person would, in the order of build/05 section 11: punctuation and
+ * lowercase (always, like every message at the table), stopping early, shorthand, dropped words,
+ * typos (never in `names`), the final dot, and last of all a cut-off mid-message. Returns '' when
+ * nothing is left.
  */
 export function typeOut(text: string, habits: TypingHabits, names: readonly string[], rng: Rng): string {
-  let out = stripPunctuation(text).replace(/\s+/gu, ' ').trim();
+  let out = normaliseTyping(text).replace(/\s+/gu, ' ').trim();
   if (out === '') {
     return '';
   }
@@ -162,11 +163,6 @@ export function typeOut(text: string, habits: TypingHabits, names: readonly stri
   out = applyShorthand(out, habits.shorthand, rng);
   out = dropSmallWords(out, habits.dropsWords, rng);
   out = addTypos(out, habits.typos, new Set(names.map((name) => name.toLowerCase())), rng);
-  if (rng() < habits.lowercase) {
-    out = out.toLowerCase();
-  } else if (rng() < habits.capitalizes) {
-    out = out.charAt(0).toUpperCase() + out.slice(1);
-  }
   if (/[^.]\.$/u.test(out) && rng() < habits.dropsLastDot) {
     out = out.slice(0, -1);
   }

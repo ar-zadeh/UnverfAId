@@ -193,8 +193,8 @@ describe('ENG-TEST-01 ENG-MOD-06 spyQueue and the driver registry', () => {
     const humans = new Set(humanSeatsOf(driver.game));
     await stepUntil(driver, () => humans.has(driver.game.snapshot().turn?.speakerSeat ?? -1));
     const speaker = speakerOf(driver.game);
-    driver.sendAs(speaker, { t: 'say', text: 'A plain line.' });
-    expect(calls.map((call) => call.text)).toEqual(['A plain line.']);
+    driver.sendAs(speaker, { t: 'say', text: 'a plain line.' });
+    expect(calls.map((call) => call.text)).toEqual(['a plain line.']);
     expect(calls[0]?.at).toBe(driver.clock.now());
   });
 

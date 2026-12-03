@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanMessage, stripPunctuation } from '../../src/shared/protocol.js';
+import { cleanMessage, normaliseTyping, stripPunctuation } from '../../src/shared/protocol.js';
 
 // Literal examples. Expected values come from build/03-game-rules.md section 7.3,
 // build/10-test-suite.md "Protocol, text, and secrecy", and the requirements. Unicode is
@@ -133,9 +133,9 @@ describe('CON-TEXT-03: cleanMessage cuts to max code points and trims', () => {
   });
 
   it('matches the build/03 section 7.3 examples', () => {
-    expect(cleanMessage("Don't... go!", 40)).toBe('Dont... go');
-    expect(cleanMessage(`Nice ${THUMBS_UP}!`, 40)).toBe(`Nice ${THUMBS_UP}`);
-    expect(cleanMessage('Room 42, table 7.', 40)).toBe('Room 42 table 7.');
+    expect(cleanMessage("Don't... go!", 40)).toBe('dont... go');
+    expect(cleanMessage(`Nice ${THUMBS_UP}!`, 40)).toBe(`nice ${THUMBS_UP}`);
+    expect(cleanMessage('Room 42, table 7.', 40)).toBe('room 42 table 7.');
     expect(cleanMessage('one\n\ntwo', 40)).toBe('one two');
     expect(cleanMessage('caf\u00E9', 40)).toBe('caf\u00E9');
   });
@@ -227,5 +227,25 @@ describe('CON-TEXT-03 and CON-TEXT-04: a deleted control character leaves no spa
 
   it('contrast: a tab between letters becomes one space', () => {
     expect(cleanMessage('a\tb', 10)).toBe('a b');
+  });
+});
+
+describe('build/19: every message is shown in lowercase', () => {
+  it("cleanMessage('Hello THERE, Ash!', 240) is 'hello there ash'", () => {
+    expect(cleanMessage('Hello THERE, Ash!', 240)).toBe('hello there ash');
+  });
+
+  it('normaliseTyping strips punctuation and lowers capitals, keeping dots and digits', () => {
+    expect(normaliseTyping('Room 42, Table 7. OK?')).toBe('room 42 table 7. ok ');
+    expect(normaliseTyping('WAIT... 3 votes.')).toBe('wait... 3 votes.');
+    expect(normaliseTyping("Don't")).toBe('dont');
+  });
+
+  it('normaliseTyping keeps leading and trailing spaces, like stripPunctuation', () => {
+    expect(normaliseTyping(' Hi ')).toBe(' hi ');
+  });
+
+  it('lowercases before the cut, so the cut counts the lowered text', () => {
+    expect(cleanMessage('ABCDEF', 3)).toBe('abc');
   });
 });

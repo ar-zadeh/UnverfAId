@@ -64,17 +64,17 @@ interface Table {
   readonly seed: number;
 }
 
-/** A final text as sent, and the text the table sees after cleaning (stripPunctuation, build/03 section 4). */
+/** A final text as sent, and the text the table sees after cleaning (normaliseTyping: punctuation out, then lowercase; build/03 section 7.3). */
 interface Pool {
   readonly sent: string;
   readonly shown: string;
 }
 
 const POOL: readonly Pool[] = [
-  { sent: 'Hello there', shown: 'Hello there' },
-  { sent: 'Hello, there!', shown: 'Hello there' },
-  { sent: "Can't stop", shown: 'Cant stop' },
-  { sent: 'Line two.', shown: 'Line two.' },
+  { sent: 'Hello there', shown: 'hello there' },
+  { sent: 'Hello, there!', shown: 'hello there' },
+  { sent: "Can't stop", shown: 'cant stop' },
+  { sent: 'Line two.', shown: 'line two.' },
 ];
 
 /** A reveal as one member received it, with the time of its send. */

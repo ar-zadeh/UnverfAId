@@ -57,6 +57,27 @@ describe('the message box', () => {
     expect(box.selectionStart).toBe(4);
   });
 
+  it('lowers capitals as you type, the same as the server (build/19)', () => {
+    const { h } = setup();
+    const box = h.$('#draft') as HTMLTextAreaElement;
+    h.type('Hi Ash');
+    expect(box.value).toBe('hi ash');
+    expect(box.selectionStart).toBe(6);
+    expect(box.selectionEnd).toBe(6);
+    h.click('#send');
+    expect(h.net.last('say')?.text).toBe('hi ash');
+  });
+
+  it('keeps a caret in the middle where it was when it lowers capitals', () => {
+    const { h } = setup();
+    const box = h.$('#draft') as HTMLTextAreaElement;
+    box.value = 'Hi ASH, Birch';
+    box.setSelectionRange(6, 6); // after "ASH"
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(box.value).toBe('hi ash birch');
+    expect(box.selectionStart).toBe(6);
+  });
+
   it('never rewrites the box during an IME composition, and normalizes once it ends', () => {
     const { h } = setup();
     const box = h.$('#draft') as HTMLTextAreaElement;

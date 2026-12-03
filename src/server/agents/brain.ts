@@ -187,6 +187,9 @@ export abstract class StructuredBrain implements Brain {
     if (kind === 'discussion' && this.rng() < this.identity.persona.typing.silence) {
       return { text: null };
     }
+    if (kind === 'icebreaker') {
+      return this.answerIcebreaker(ctx, budgetMs);
+    }
     const afterIcebreaker = kind === 'discussion' && ctx.day === 1 && this.config.icebreaker;
     const job = pickJob(kind, this.seat.side, afterIcebreaker, this.rng);
     const decision = await this.decide(
@@ -203,6 +206,40 @@ export abstract class StructuredBrain implements Brain {
     const typed = typeOut(decision.message, this.identity.persona.typing, names, this.rng);
     const text = job.maxChars === undefined ? typed : fitLength(typed, Math.min(job.maxChars, ctx.maxChars));
     return { text: text === '' ? null : text };
+  }
+
+  /**
+   * The ice breaker answer (build/19 section 4d). The first idea a model has is the one every AI gives, so the model
+   * offers several answers and this seat picks one uniformly with its own rng. During the ice breaker every line in
+   * `othersLines` is an earlier answer, so the length budget can follow them. The picked answer is typed out, fitted
+   * to the budget and added to the notes. No usable answer is silence.
+   */
+  private async answerIcebreaker(ctx: SpeakContext, budgetMs: number): Promise<{ text: string | null }> {
+    const earlier = (ctx.othersLines ?? []).map((line) => line.text);
+    const job = pickJob('icebreaker', this.seat.side, false, this.rng, earlier, ctx.maxChars);
+    const decision = await this.decide(
+      'icebreaker_answers',
+      speakPrompt(this.seat, ctx, job),
+      this.fullTokens,
+      budgetMs,
+      ctx.signal,
+    );
+    if (decision === null) {
+      return { text: null };
+    }
+    const answers = decision.answers.filter((answer) => answer.trim() !== '');
+    if (answers.length === 0) {
+      return { text: null };
+    }
+    const answer = answers[Math.min(answers.length - 1, Math.floor(this.rng() * answers.length))] as string;
+    const names = [...ctx.living, this.identity.codename];
+    const typed = typeOut(answer, this.identity.persona.typing, names, this.rng);
+    const text = fitLength(typed, Math.min(job.maxChars ?? ctx.maxChars, ctx.maxChars));
+    if (text === '') {
+      return { text: null };
+    }
+    this.remember(`ice breaker: i answered ${text}`);
+    return { text };
   }
 
   async accuse(ctx: CandidatesContext, budgetMs: number): Promise<string[]> {

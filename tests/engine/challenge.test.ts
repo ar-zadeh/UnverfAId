@@ -225,7 +225,7 @@ describe('ENG-CHAL-01: a challenge follows a revealed discussion message only', 
     say(driver, holder, 'Hello there');
     await at(driver, 20_000);
 
-    expect(driver.game.snapshot().lastReveal?.text).toBe('Hello there');
+    expect(driver.game.snapshot().lastReveal?.text).toBe('hello there');
     expect(driver.game.snapshot().challenge).toMatchObject({ stage: 'call', holderSeat: holder });
     expect(publicNow(driver).phaseEndsAt).toBe(DEFAULT_START_MS + 20_000 + CALL_MS);
   });
@@ -258,7 +258,7 @@ describe('ENG-CHAL-01: a challenge follows a revealed discussion message only', 
     say(driver, seatAt(order, 0), 'Hello there');
     await at(driver, 20_000);
 
-    expect(driver.game.snapshot().lastReveal?.text).toBe('Hello there');
+    expect(driver.game.snapshot().lastReveal?.text).toBe('hello there');
     expect(driver.game.snapshot().challenge).toBeNull();
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(seatAt(order, 1));
   });
@@ -433,11 +433,12 @@ describe('ENG-CHAL-04: the call lasts six seconds and ends silently with no hand
 // ENG-RULE-07 and ENG-AI-04: AI hands and the Brain challenge context
 // ---------------------------------------------------------------------------
 
-/** The speaking order of the day when every seat is alive. */
+/** The speaking order of the day when every seat is alive. A human opens, as the AI are in disguise (build/19). */
 function fullOrder(driver: GameDriver): number[] {
   return speakingOrder(
     driver.game.snapshot().seats.map((seat) => seat.seat),
     1,
+    (seat) => !driver.aiSeats.includes(seat),
   );
 }
 
@@ -486,7 +487,7 @@ describe('ENG-RULE-07 and ENG-AI-04: an AI raises a hand only when the message n
     expect(calls[0]?.budgetMs).toBe(CALL_BUDGET_MS);
     expect(calls[0]?.ctx).toMatchObject({
       speaker: codenameOf(driver.game, holder),
-      message: text,
+      message: text.toLowerCase(),
       seconds: 6,
     });
     expect(driver.game.snapshot().challenge?.raisedSeats).toEqual([eligibleAi]);
@@ -882,55 +883,61 @@ function subsets(items: readonly number[], size: number): number[][] {
 }
 
 /**
- * A live table with one AI holder that speaks first, and `humansAlive` humans (2 by default). The second seat in
- * speaking order is the next speaker, and it is never eligible. `named` is the third seat and `other` the fourth,
- * which is -1 when only two humans are alive. The other AI and the remaining humans are killed.
+ * A live table with one AI holder, and `humansAlive` humans after it (2 by default). A human always opens the day when
+ * the AI are in disguise (build/19), so one more living human opens and passes in silence, and the holder's turn
+ * opens `shift` ms later than the first turn. The seat after the holder is the next speaker, and it is never
+ * eligible. `named` is the seat after that and `other` the one after, which is -1 when only two humans follow. The
+ * other AI and the remaining humans are killed. Seeds from `seed` upwards are tried until such a table exists.
  */
 function aiHolderTable(
   seed: number,
   ai: ScriptedBrainFactory,
   humansAlive = 2,
-): { driver: GameDriver; holder: number; next: number; named: number; other: number } {
-  const probe = build({ seed, ai });
-  const humans = humanSeatsOf(probe.game);
-  for (const holder of probe.aiSeats) {
-    for (const pick of subsets(humans, humansAlive)) {
-      const order = speakingOrder([...pick, holder], 1);
-      if (order[0] === holder) {
-        const kill = [
-          ...probe.aiSeats.filter((seat) => seat !== holder),
-          ...humans.filter((seat) => !pick.includes(seat)),
-        ];
-        const driver = build({ seed, ai, kill: () => kill });
-        return { driver, holder, next: order[1] ?? -1, named: order[2] ?? -1, other: order[3] ?? -1 };
+): { driver: GameDriver; holder: number; next: number; named: number; other: number; shift: number } {
+  for (let tried = seed; tried < seed + 50; tried += 1) {
+    const probe = build({ seed: tried, ai });
+    const humans = humanSeatsOf(probe.game);
+    for (const holder of probe.aiSeats) {
+      for (const pick of subsets(humans, humansAlive + 1)) {
+        const order = speakingOrder([...pick, holder], 1, (seat) => seat !== holder);
+        if (order[1] === holder) {
+          const kill = [
+            ...probe.aiSeats.filter((seat) => seat !== holder),
+            ...humans.filter((seat) => !pick.includes(seat)),
+          ];
+          const driver = build({ seed: tried, ai, kill: () => kill });
+          return { driver, holder, next: order[2] ?? -1, named: order[3] ?? -1, other: order[4] ?? -1, shift: TURN_MS };
+        }
       }
     }
   }
-  throw new Error(`no live table with an AI holder for seed ${seed}`);
+  throw new Error(`no live table with an AI holder from seed ${seed}`);
 }
 
 describe('ENG-CHAL-06: an AI holder gives the floor to the first named hand, else keeps it', () => {
   it('ENG-CHAL-06: an unusable AI grant answer gives the floor to the raised hand that the message named', async () => {
     let says = 'Nothing yet';
     const ai = quietAi({ speak: () => ({ text: says }), grant: () => ({ to: 'Nobody here' }) });
-    const { driver, holder, next, named } = aiHolderTable(52, ai);
+    const { driver, holder, next, named, shift } = aiHolderTable(52, ai);
     says = `Hello ${codenameOf(driver.game, named)}`;
     driver.run();
     await driver.advanceToPhase('day_discussion');
+    // A human opens and passes; the AI holder's turn opens one turn later.
+    await at(driver, shift + DISCUSSION_AT + 1_000);
     raise(driver, next);
     raise(driver, named);
-    await at(driver, 20_000);
-    expect(driver.game.snapshot().lastReveal?.text).toBe(says);
-    await at(driver, 26_000);
+    await at(driver, shift + 20_000);
+    expect(driver.game.snapshot().lastReveal?.text).toBe(says.toLowerCase());
+    await at(driver, shift + 26_000);
     await settle();
-    await at(driver, 32_000);
+    await at(driver, shift + 32_000);
 
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(named);
     expect(transcriptFor(driver, named)).toContain(
       `${codenameOf(driver.game, named)} raised a hand to challenge ${codenameOf(driver.game, holder)}. ${codenameOf(driver.game, holder)} gave the floor to ${codenameOf(driver.game, named)}.`,
     );
     expect(brainFor(ai, holder).calls.filter((call) => call.method === 'grant')[0]?.ctx).toMatchObject({
-      message: says,
+      message: says.toLowerCase(),
       hands: [codenameOf(driver.game, named)],
     });
   });
@@ -938,13 +945,15 @@ describe('ENG-CHAL-06: an AI holder gives the floor to the first named hand, els
   it('ENG-CHAL-06 contrast: an AI whose message names no raised hand keeps the floor, and the Transcript says so', async () => {
     let says = 'Nothing yet';
     const ai = quietAi({ speak: () => ({ text: says }), grant: () => ({ to: 'Nobody here' }) });
-    const { driver, holder, next, named } = aiHolderTable(52, ai);
+    const { driver, holder, next, named, shift } = aiHolderTable(52, ai);
     says = 'Nothing to name';
     driver.run();
     await driver.advanceToPhase('day_discussion');
+    // A human opens and passes; the AI holder's turn opens one turn later.
+    await at(driver, shift + DISCUSSION_AT + 1_000);
     raise(driver, named);
-    await at(driver, 20_000);
-    await at(driver, 32_000);
+    await at(driver, shift + 20_000);
+    await at(driver, shift + 32_000);
 
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(next);
     expect(transcriptFor(driver, next)).toContain(
@@ -955,19 +964,21 @@ describe('ENG-CHAL-06: an AI holder gives the floor to the first named hand, els
   it('ENG-CHAL-12: an AI holder that answers at once still waits out the whole grant window', async () => {
     let says = 'Nothing yet';
     const ai = quietAi({ speak: () => ({ text: says }), grant: () => ({ to: null }) });
-    const { driver, holder, next, named } = aiHolderTable(52, ai);
+    const { driver, holder, next, named, shift } = aiHolderTable(52, ai);
     says = `Hello ${codenameOf(driver.game, named)}`;
     driver.run();
     await driver.advanceToPhase('day_discussion');
+    // A human opens and passes; the AI holder's turn opens one turn later.
+    await at(driver, shift + DISCUSSION_AT + 1_000);
     raise(driver, named);
-    await at(driver, 20_000);
-    await at(driver, 26_000);
+    await at(driver, shift + 20_000);
+    await at(driver, shift + 26_000);
     await settle();
     // The AI has answered by now, but the window still runs to its end.
-    await at(driver, 31_999);
+    await at(driver, shift + 31_999);
     expect(driver.game.snapshot().challenge?.stage).toBe('grant');
     expect(driver.game.snapshot().turn).toBeNull();
-    await at(driver, 32_000);
+    await at(driver, shift + 32_000);
 
     expect(brainFor(ai, holder).calls.filter((call) => call.method === 'grant')).toHaveLength(1);
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(next);
@@ -976,23 +987,25 @@ describe('ENG-CHAL-06: an AI holder gives the floor to the first named hand, els
   it('ENG-AI-06: with no Audience and a message that names no raised hand, the AI holder keeps the floor at the deadline', async () => {
     let says = 'Nothing yet';
     const ai = quietAi({ speak: () => ({ text: says }), grant: () => ({ to: null }) });
-    const { driver, holder, next, named } = aiHolderTable(52, ai);
+    const { driver, holder, next, named, shift } = aiHolderTable(52, ai);
     says = 'Hmm, not sure';
     driver.run();
     await driver.advanceToPhase('day_discussion');
+    // A human opens and passes; the AI holder's turn opens one turn later.
+    await at(driver, shift + DISCUSSION_AT + 1_000);
     raise(driver, named);
-    await at(driver, 20_000);
+    await at(driver, shift + 20_000);
     for (const memberId of driver.host.members()) {
       driver.host.setConnected(memberId, false);
     }
-    await at(driver, 26_000);
+    await at(driver, shift + 26_000);
     await settle();
     expect(brainFor(ai, holder).calls.filter((call) => call.method === 'grant')).toHaveLength(0);
-    await at(driver, 31_999);
+    await at(driver, shift + 31_999);
     expect(driver.game.snapshot().challenge?.stage).toBe('grant');
     expect(driver.game.snapshot().turn).toBeNull();
     // No usable answer and no named hand: the floor stays with the holder, and the table moves on.
-    await at(driver, 32_000);
+    await at(driver, shift + 32_000);
 
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(next);
     expect(driver.game.snapshot().challengesUsed).toEqual([]);
@@ -1005,24 +1018,26 @@ describe('ENG-CHAL-06: an AI holder gives the floor to the first named hand, els
     let says = 'Nothing yet';
     let answer = '';
     const ai = quietAi({ speak: () => ({ text: says }), grant: () => ({ to: answer }) });
-    const { driver, holder, named, other } = aiHolderTable(52, ai, 3);
+    const { driver, holder, named, other, shift } = aiHolderTable(52, ai, 3);
     says = `Hello ${codenameOf(driver.game, named)}`;
     answer = codenameOf(driver.game, other);
     driver.run();
     await driver.advanceToPhase('day_discussion');
+    // A human opens and passes; the AI holder's turn opens one turn later.
+    await at(driver, shift + DISCUSSION_AT + 1_000);
     raise(driver, named);
     raise(driver, other);
-    await at(driver, 20_000);
-    expect(driver.game.snapshot().lastReveal?.text).toBe(says);
-    await at(driver, 26_000);
+    await at(driver, shift + 20_000);
+    expect(driver.game.snapshot().lastReveal?.text).toBe(says.toLowerCase());
+    await at(driver, shift + 26_000);
     await settle();
-    await at(driver, 32_000);
+    await at(driver, shift + 32_000);
 
     const grantCalls = brainFor(ai, holder).calls.filter((call) => call.method === 'grant');
     expect(grantCalls).toHaveLength(1);
     const handSeats = [named, other].sort((a, b) => a - b);
     expect(grantCalls[0]?.ctx).toMatchObject({
-      message: says,
+      message: says.toLowerCase(),
       hands: handSeats.map((seat) => codenameOf(driver.game, seat)),
     });
     // The named hand would have won on the fallback. The usable answer names the other hand instead.
@@ -1096,24 +1111,26 @@ describe('ENG-LIFE-07 and ENG-AI-06: with no Audience no challenge call starts, 
   it('ENG-AI-06: with no Audience an AI holder starts no grant call, and the grant window still runs its full length', async () => {
     let says = 'Nothing yet';
     const ai = quietAi({ speak: () => ({ text: says }), grant: () => ({ to: null }) });
-    const { driver, holder, named } = aiHolderTable(52, ai);
+    const { driver, holder, named, shift } = aiHolderTable(52, ai);
     says = `Hello ${codenameOf(driver.game, named)}`;
     driver.run();
     await driver.advanceToPhase('day_discussion');
+    // A human opens and passes; the AI holder's turn opens one turn later.
+    await at(driver, shift + DISCUSSION_AT + 1_000);
     raise(driver, named);
-    await at(driver, 21_000);
+    await at(driver, shift + 21_000);
     for (const memberId of driver.host.members()) {
       driver.host.setConnected(memberId, false);
     }
     // The grant opens at 50 s with nobody connected: its AI call does not start, and the window keeps its clock.
-    await at(driver, 26_000);
+    await at(driver, shift + 26_000);
     await settle();
     expect(brainFor(ai, holder).calls.filter((call) => call.method === 'grant')).toHaveLength(0);
-    await at(driver, 31_999);
+    await at(driver, shift + 31_999);
     expect(driver.game.snapshot().challenge?.stage).toBe('grant');
     expect(driver.game.snapshot().turn).toBeNull();
     // At the window end, with no usable answer, ENG-CHAL-06 gives the floor to the hand the AI's message named.
-    await at(driver, 32_000);
+    await at(driver, shift + 32_000);
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(named);
   });
 
@@ -1136,7 +1153,7 @@ describe('ENG-LIFE-07 and ENG-AI-06: with no Audience no challenge call starts, 
     }
     await at(driver, holderTurn + 10_000);
 
-    expect(driver.game.snapshot().lastReveal?.text).toBe(`Hello ${named}`);
+    expect(driver.game.snapshot().lastReveal?.text).toBe(`hello ${named}`);
     expect(driver.game.snapshot().challenge).toMatchObject({ stage: 'call', endsAt: DEFAULT_START_MS + holderTurn + 16_000 });
     expect(brainFor(ai, eligibleAi).calls.filter((call) => call.method === 'challenge')).toHaveLength(0);
 

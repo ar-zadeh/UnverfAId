@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { TypingHabits } from '../../src/server/agents/contract.js';
 import {
   CADENCES,
@@ -15,8 +15,6 @@ import { MAX_TYPOS, fitLength, typeOut } from '../../src/server/agents/typing.js
 import { mulberry32 } from '../../src/shared/random.js';
 
 const ZERO: TypingHabits = {
-  lowercase: 0,
-  capitalizes: 0,
   shorthand: 0,
   typos: 0,
   dropsWords: 0,
@@ -45,7 +43,7 @@ describe('personalities (05 section 7)', () => {
 
   it('use the documented list sizes and compose the vibe and style strings', () => {
     expect([TEMPERAMENTS, SOCIAL_APPROACHES, PRESSURE_RESPONSES, HUMORS, CADENCES, WRITING_HABITS, TYPICAL_LINES].map((l) => l.length)).toEqual([
-      20, 12, 10, 8, 8, 10, 16,
+      20, 12, 10, 8, 8, 10, 18,
     ]);
     const [persona] = generatePersonalities(1, mulberry32(7));
     expect(persona?.vibe).toMatch(
@@ -62,8 +60,8 @@ describe('personalities (05 section 7)', () => {
   it('draw typing habits inside the documented ranges', () => {
     const personas = generatePersonalities(200, mulberry32(99));
     for (const { typing } of personas) {
-      expect([0.95, 0.1]).toContain(typing.lowercase);
-      expect(typing.capitalizes).toBe(0.9);
+      expect(Object.keys(typing)).not.toContain('lowercase');
+      expect(Object.keys(typing)).not.toContain('capitalizes');
       expect(typing.shorthand).toBeGreaterThanOrEqual(0.05);
       expect(typing.shorthand).toBeLessThan(0.4);
       expect(typing.typos).toBeGreaterThanOrEqual(0.004);
@@ -75,9 +73,20 @@ describe('personalities (05 section 7)', () => {
       expect(typing.silence).toBeLessThan(0.15);
       expect(typing.cutOff).toBe(0.02);
     }
-    const lowercase = personas.filter((persona) => persona.typing.lowercase === 0.95).length / personas.length;
-    expect(lowercase).toBeGreaterThan(0.6);
-    expect(lowercase).toBeLessThan(0.8);
+  });
+
+  it('have no case habits: TypingHabits has no lowercase or capitalizes (build/19)', () => {
+    type CaseHabit = Extract<keyof TypingHabits, 'lowercase' | 'capitalizes'>;
+    expectTypeOf<CaseHabit>().toEqualTypeOf<never>();
+    expect(Object.keys(ZERO).sort()).toEqual(['cutOff', 'dropsLastDot', 'dropsWords', 'shorthand', 'silence', 'stopsEarly', 'typos']);
+  });
+
+  it('use colloquial writing habits and all-lowercase typical lines (build/19)', () => {
+    expect(WRITING_HABITS.some((habit) => habit.includes('second language'))).toBe(false);
+    for (const line of TYPICAL_LINES) {
+      expect(line.replace(/[XY]/g, '')).toBe(line.replace(/[XY]/g, '').toLowerCase());
+      expect(line).not.toContain(' read');
+    }
   });
 });
 
@@ -85,9 +94,9 @@ describe('typeOut (05 section 11)', () => {
   const type = (text: string, habits: Partial<TypingHabits>, seed = 1, names = NAMES) =>
     typeOut(text, { ...ZERO, ...habits }, names, mulberry32(seed));
 
-  it('strips punctuation and leaves a plain message alone with zero habits', () => {
+  it('strips punctuation, lowercases, and leaves a plain message alone with zero habits', () => {
     expect(type(MODEL_LINE, {})).toBe(
-      'I think Cedar is a bot because he agreed with every single person today and that is suspicious. Probably Dune too to be honest.',
+      'i think cedar is a bot because he agreed with every single person today and that is suspicious. probably dune too to be honest.',
     );
     expect(type("don't  panic!!", {})).toBe('dont panic');
     expect(type('   ', {})).toBe('');
@@ -110,9 +119,9 @@ describe('typeOut (05 section 11)', () => {
     expect(type('who are the people', { dropsWords: 1 })).toBe('who people');
   });
 
-  it('handles case and the final dot', () => {
-    expect(type('Ash Is Quiet.', { lowercase: 1 })).toBe('ash is quiet.');
-    expect(type('ash is quiet', { capitalizes: 1 })).toBe('Ash is quiet');
+  it('always lowercases and handles the final dot', () => {
+    expect(type('Ash Is Quiet.', {})).toBe('ash is quiet.');
+    expect(type('ASH is quiet', {})).toBe('ash is quiet');
     expect(type('ash is quiet.', { dropsLastDot: 1 })).toBe('ash is quiet');
     expect(type('ash is quiet...', { dropsLastDot: 1 })).toBe('ash is quiet...');
   });
@@ -121,9 +130,9 @@ describe('typeOut (05 section 11)', () => {
     for (let seed = 1; seed <= 100; seed += 1) {
       const out = type('Cedar keeps defending Birch while everybody else stays quiet today', { typos: 1 }, seed);
       const words = out.split(' ');
-      expect(words[0]).toBe('Cedar');
-      expect(words[3]).toBe('Birch');
-      const original = 'Cedar keeps defending Birch while everybody else stays quiet today'.split(' ');
+      expect(words[0]).toBe('cedar');
+      expect(words[3]).toBe('birch');
+      const original = 'cedar keeps defending birch while everybody else stays quiet today'.split(' ');
       const changed = words.filter((word, index) => word !== original[index]).length;
       expect(changed).toBeLessThanOrEqual(MAX_TYPOS);
       expect(words.length).toBe(original.length);
@@ -145,10 +154,22 @@ describe('typeOut (05 section 11)', () => {
   });
 
   it('is reproducible for a seed and differs across seeds', () => {
-    const habits = { shorthand: 0.3, typos: 0.03, dropsWords: 0.1, stopsEarly: 0.1, lowercase: 0.5, cutOff: 0.02 };
+    const habits = { shorthand: 0.3, typos: 0.03, dropsWords: 0.1, stopsEarly: 0.1, cutOff: 0.02 };
     expect(type(MODEL_LINE, habits, 5)).toBe(type(MODEL_LINE, habits, 5));
     const outputs = new Set(Array.from({ length: 40 }, (_, seed) => type(MODEL_LINE, habits, seed + 1)));
     expect(outputs.size).toBeGreaterThan(5);
+  });
+
+  it('never returns an upper-case letter, over many seeds and mixed-case input (build/19)', () => {
+    const inputs = [MODEL_LINE, 'ASH Is QUIET. Birch Knows WHY', 'Cedar, You Are LYING!', 'I Am Not Sure About Dune Or Ember'];
+    const habits = { shorthand: 0.3, typos: 0.03, dropsWords: 0.1, dropsLastDot: 0.9, stopsEarly: 0.1, cutOff: 0.02 };
+    for (let seed = 1; seed <= 300; seed += 1) {
+      for (const input of inputs) {
+        const out = type(input, habits, seed);
+        expect(out).toBe(out.toLowerCase());
+        expect(/\p{Lu}/u.test(out)).toBe(false);
+      }
+    }
   });
 
   it('matches the configured cut-off and typo rates over seeded inputs', () => {

@@ -476,26 +476,26 @@ describe('ENG-TURN-04 with ENG-TRIAL-02: who may send during a trial', () => {
     const later = humanIdOf(t.driver.game, humanLater);
     const other = humanIdOf(t.driver.game, bystander);
 
-    t.driver.sendAs(humanLater, { t: 'say', text: 'Too early' });
+    t.driver.sendAs(humanLater, { t: 'say', text: 'too early' });
     expect(lastOf(noticesOf(t, later))).toBe('Not your turn yet. Keep typing; send when the turn comes to you.');
 
-    t.driver.sendAs(bystander, { t: 'say', text: 'Not my turn' });
+    t.driver.sendAs(bystander, { t: 'say', text: 'not my turn' });
     expect(lastOf(noticesOf(t, other))).toBe('You can only send during your speaking turn.');
 
     await t.driver.advanceThroughTurn();
     expect(speakerOf(t.driver.game)).toBe(humanLater);
 
-    t.driver.sendAs(humanLater, { t: 'say', text: 'My own defence' });
+    t.driver.sendAs(humanLater, { t: 'say', text: 'my own defence' });
     expect(lastOf(noticesOf(t, later))).toBe(
       'Sent. The table sees it when your turn ends, and you can still edit it until then.',
     );
 
     await t.driver.advanceThroughTurn();
     const reveals = trialReveals(t, 0).map((reveal) => reveal.text);
-    expect(reveals).toContain('My own defence');
-    expect(reveals).not.toContain('Too early');
-    expect(reveals).not.toContain('Not my turn');
-    expect(t.driver.game['log'].renderFor(bystander)).toContain(`${codenameOf(t.driver.game, humanLater)} (defending): "My own defence"`);
+    expect(reveals).toContain('my own defence');
+    expect(reveals).not.toContain('too early');
+    expect(reveals).not.toContain('not my turn');
+    expect(t.driver.game['log'].renderFor(bystander)).toContain(`${codenameOf(t.driver.game, humanLater)} (defending): "my own defence"`);
   });
 });
 

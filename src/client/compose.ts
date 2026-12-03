@@ -1,10 +1,10 @@
 // The message box (build/07 section 7.8). Draft any time; send only on your open turn. Punctuation
-// is stripped as you type with the caret kept in place, and IME composition is never interrupted.
+// is stripped and capitals are lowered as you type (normaliseTyping) with the caret kept in place, and IME composition is never interrupted.
 // Send keeps the text so it can be edited and sent again. Auto-send streams the box at most every
 // DRAFT_THROTTLE_MS and flushes at once in the last FINAL_DRAFT_MS of the turn. Nothing here changes
 // what other players see: the server reveals the message only when the turn ends.
 
-import { cleanMessage, DEFAULT_CONFIG, stripPunctuation, type PrivateState, type PublicState } from '../shared/protocol.js';
+import { cleanMessage, DEFAULT_CONFIG, normaliseTyping, type PrivateState, type PublicState } from '../shared/protocol.js';
 import type { ServerClock } from './clock.js';
 import { setText } from './dom.js';
 import { composeStatus, isIcebreaker, isMySpeakingTurn, myTurnOpen } from './hud-model.js';
@@ -103,9 +103,9 @@ export class Compose {
     const box = this.el.box;
     const value = box.value;
     const caret = box.selectionStart ?? value.length;
-    const stripped = stripPunctuation(value).slice(0, this.max());
+    const stripped = normaliseTyping(value).slice(0, this.max());
     if (stripped !== value) {
-      const position = Math.min(stripped.length, stripPunctuation(value.slice(0, caret)).length);
+      const position = Math.min(stripped.length, normaliseTyping(value.slice(0, caret)).length);
       box.value = stripped;
       box.setSelectionRange(position, position);
     }

@@ -73,7 +73,7 @@ describe('live-provider path in the production process', () => {
     await speakOnTurn(good.human, 'I once asked a toaster for advice', 90_000);
     const allowed = await ownReveal(good.human, 30_000);
     expect(allowed.blocked).toBe(false);
-    expect(allowed.text).toBe('I once asked a toaster for advice');
+    expect(allowed.text).toBe('i once asked a toaster for advice');
     expect(provider.seen.get('screen_verdict') ?? 0).toBeGreaterThan(0);
     // Positive control for the leak check below: an allowed message does appear in the frames.
     expect(good.human.socket.raw.some((frame) => frame.includes('toaster'))).toBe(true);
@@ -88,7 +88,7 @@ describe('live-provider path in the production process', () => {
     // Nothing stalls on the failed screening: the ice breaker finishes and the table moves to accusations.
     await bad.human.socket.waitFor(() => bad.human.pub?.phase === 'day_accuse', 'day_accuse after failed screening', 150_000);
     // The blocked text never reached the table in any frame.
-    expect(bad.human.socket.raw.some((frame) => frame.includes('This message cannot be screened') && !frame.includes('"sentText"'))).toBe(false);
+    expect(bad.human.socket.raw.some((frame) => frame.includes('this message cannot be screened') && !frame.includes('"sentText"'))).toBe(false);
     bad.human.close();
     provider.screening = 'ok';
   }, 360_000);

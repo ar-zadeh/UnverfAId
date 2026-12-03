@@ -447,6 +447,15 @@ const STATUS_MARGIN_MAX_MS = 300;
  */
 const SPEAK_MARGIN_MAX_MS = 2_000;
 
+/** The most lines of other players a speak context carries in `othersLines` (build/19 section 3). */
+export const OTHERS_LINES = 8;
+
+/**
+ * How many shown messages the Game keeps for `othersLines`. More than OTHERS_LINES, so that after the speaker's
+ * own lines are left out there are still OTHERS_LINES lines of others whenever the game has that many.
+ */
+const SHOWN_LINES_KEPT = 64;
+
 /** Accepts only a raised-hand boolean from a status-vote Brain call. Anything else is a wrong shape. */
 function acceptBoolean(value: unknown): boolean | undefined {
   return typeof value === 'boolean' ? value : undefined;
@@ -754,6 +763,11 @@ export class Game {
   private readonly considered = new Map<number, Set<number>>();
   /** The AI seats whose reaction call is still open (ENG-REACT-04). One call per seat at a time. */
   private readonly reactionsInFlight = new Set<number>();
+  /**
+   * The latest shown messages, oldest first, with their seats (build/19). Struck and silent turns are never
+   * added. Kept short; `speakContext` takes the last OTHERS_LINES of other seats from it.
+   */
+  private readonly shownLines: { seat: number; text: string }[] = [];
 
   /** The accused of the open vote, in ascending seat order (task 9.3). */
   private voteOrder: number[] = [];
@@ -2147,13 +2161,14 @@ export class Game {
   }
 
   /**
-   * Day `day`'s speaking order over the living seats (ENG-RULE-01). When the humans are in disguise the start moves
-   * forward to the next AI seat, so an AI opens the ice breaker and every discussion round (build/14 section 3).
-   * While that game runs a living AI always exists: the humans win the moment they equal the AI.
+   * Day `day`'s speaking order over the living seats (ENG-RULE-01). The start moves forward to the next seat of the
+   * Hunters' kind, so it opens the ice breaker and every discussion round: an AI when the humans are in disguise
+   * (build/14 section 3), a human when the AI are (build/19 section 2). While a game runs the Hunters' kind always
+   * has a living seat: the Infiltrators win the moment they equal the Hunters.
    */
   private dayOrder(day: number): number[] {
-    const canOpen =
-      this.table.config.infiltratorSide === 'humans' ? (seat: number) => this.table.seats[seat]?.isAI === true : undefined;
+    const hunterIsAI = this.table.config.infiltratorSide === 'humans';
+    const canOpen = (seat: number): boolean => (this.table.seats[seat]?.isAI === true) === hunterIsAI;
     return speakingOrder(this.livingNumbers(), day, canOpen);
   }
 
@@ -2556,6 +2571,10 @@ export class Game {
       this.deliver(memberId, { t: 'reveal', reveal });
     }
     if (text !== null) {
+      this.shownLines.push({ seat: run.seat, text });
+      if (this.shownLines.length > SHOWN_LINES_KEPT) {
+        this.shownLines.splice(0, this.shownLines.length - SHOWN_LINES_KEPT);
+      }
       this.log.addSay({ seat: run.seat, occasion: run.occasion, outcome: 'said', text });
     } else if (blocked) {
       this.log.addSay({ seat: run.seat, occasion: run.occasion, outcome: 'struck' });
@@ -2614,7 +2633,8 @@ export class Game {
    * the transcript is a rendered string and no Transcript object is passed. `round` is 0 for an ice breaker
    * turn (ENG-ICE-01, `discussionRound = 0`) and 1-based in the discussion rounds. `totalRounds` is the
    * discussion's round count (1 outside a schedule). `defending` is set only for a
-   * defence, and the other optional fields only when the turn carries them.
+   * defence, and the other optional fields only when the turn carries them. `othersLines` is always set: the
+   * latest OTHERS_LINES messages other seats said that were shown, oldest first (build/19 section 3).
    */
   private speakContext(run: TurnRun, signal: AbortSignal): SpeakContext {
     const schedule = this.schedule;
@@ -2623,6 +2643,10 @@ export class Game {
       round: schedule?.round ?? 1,
       totalRounds: schedule?.totalRounds ?? 1,
       maxChars: this.table.config.maxMessageChars,
+      othersLines: this.shownLines
+        .filter((line) => line.seat !== run.seat)
+        .slice(-OTHERS_LINES)
+        .map((line) => ({ name: this.codenameOf(line.seat), text: line.text })),
     };
     if (run.kind === 'defence') {
       ctx.defending = true;

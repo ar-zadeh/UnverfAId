@@ -104,8 +104,6 @@ function conformanceArgs(): {
         vibe: 'dry',
         style: 'short',
         typing: {
-          lowercase: 1,
-          capitalizes: 2,
           shorthand: 3,
           typos: 4,
           dropsWords: 5,

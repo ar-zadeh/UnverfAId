@@ -62,7 +62,7 @@ describe('speech: provider { notes, message } becomes engine { text }', () => {
   it('returns the typed message and sends the documented request', async () => {
     const { brain, net } = seatBrain(() => ({ notes: 'ash is pushy', message: 'Ash is a bot, because he agreed with everyone.' }));
     const result = await brain.speak(speakCtx(), 28_000);
-    expect(result).toEqual({ text: 'Ash is a bot because he agreed with everyone.' });
+    expect(result).toEqual({ text: 'ash is a bot because he agreed with everyone.' });
     expect(net.requests).toHaveLength(1);
     const request = net.requests[0] as RecordedRequest;
     expect(schemaOf(request)).toBe('speak_turn');
@@ -107,7 +107,9 @@ describe('speech: provider { notes, message } becomes engine { text }', () => {
   it('rolls silence before any model call on a normal turn, never on a defence, ice breaker or challenge', async () => {
     const habits = { silence: 1 };
     const build = () => {
-      const net = fakeFetch(() => ({ notes: 'n', message: 'ash is quiet' }));
+      const net = fakeFetch((request) =>
+        schemaOf(request) === 'icebreaker_answers' ? { notes: 'n', answers: ['ash is quiet'] } : { notes: 'n', message: 'ash is quiet' },
+      );
       const client = new ChatClient({
         baseUrl: 'https://llm.example.test/v1',
         apiKey: 'k',
@@ -149,9 +151,92 @@ describe('speech: provider { notes, message } becomes engine { text }', () => {
       fetch: net.fetch,
     });
     const identity = seatIdentity('Cedar', 'infiltrator', 2);
-    identity.persona = { ...identity.persona, typing: { ...identity.persona.typing, lowercase: 1, shorthand: 1 } };
+    identity.persona = { ...identity.persona, typing: { ...identity.persona.typing, shorthand: 1 } };
     const brain = new ChatBrain(identity, gameConfig(), tableInfo(), mulberry32(1), client, 'm', 1200);
     expect(await brain.speak(speakCtx({ defending: true }), 28_000)).toEqual({ text: 'i think cedar is a bot bc ur quiet' });
+  });
+});
+
+describe('the ice breaker: the model offers four answers and the game picks one (build/19 section 4d)', () => {
+  const question = "What's a food you always eat a particular way, and what makes that way better?";
+  const ANSWERS = ['toast cut into triangles', 'Grilled cheese, always with ketchup', 'cereal but the milk goes in first', 'oreos. twist them apart first'];
+  const TYPED = ['toast cut into triangles', 'grilled cheese always with ketchup', 'cereal but the milk goes in first', 'oreos. twist them apart first'];
+  const promptOf = (request: RecordedRequest) => (request.body.messages as { content: string }[])[1]?.content ?? '';
+  const budgetOf = (request: RecordedRequest) => Number(/Keep each one to at most (\d+) characters/.exec(promptOf(request))?.[1]);
+  const answering = (answers: unknown) => (schema: string) =>
+    schema === 'icebreaker_answers' ? { notes: 'went with something boring', answers } : { notes: 'n', message: 'wrong decision' };
+
+  it('asks for icebreaker_answers and returns one of the four answers, typed out', async () => {
+    const { brain, net } = seatBrain(answering(ANSWERS));
+    const result = await brain.speak(speakCtx({ round: 0, icebreaker: question }), 28_000);
+    expect(net.requests).toHaveLength(1);
+    const request = net.requests[0] as RecordedRequest;
+    expect(schemaOf(request)).toBe('icebreaker_answers');
+    expect(promptOf(request)).toContain('- answers: 4 different answers, each exactly what you would type in the chat box');
+    expect(TYPED).toContain(result.text);
+  });
+
+  it('picks with the seat rng: the same seed picks the same answer, and over many turns every answer is used', async () => {
+    const first = await seatBrain(answering(ANSWERS)).brain.speak(speakCtx({ round: 0, icebreaker: question }), 28_000);
+    const again = await seatBrain(answering(ANSWERS)).brain.speak(speakCtx({ round: 0, icebreaker: question }), 28_000);
+    expect(again).toEqual(first);
+    const { brain } = seatBrain(answering(ANSWERS));
+    const seen = new Set<string | null>();
+    for (let turn = 0; turn < 60; turn += 1) {
+      seen.add((await brain.speak(speakCtx({ round: 0, icebreaker: question }), 28_000)).text);
+    }
+    expect([...seen].sort()).toEqual([...TYPED].sort());
+  });
+
+  it('keeps the model notes and adds a note that names the answer it picked', async () => {
+    const { brain } = seatBrain(answering(ANSWERS));
+    const { text } = await brain.speak(speakCtx({ round: 0, icebreaker: question }), 28_000);
+    expect(brain.recentNotes()).toEqual(['went with something boring', `ice breaker: i answered ${text}`]);
+  });
+
+  it('skips blank answers, and all-blank answers are silence', async () => {
+    const one = seatBrain(answering(['', '   ', 'toast cut into triangles', '\n']));
+    expect(await one.brain.speak(speakCtx({ round: 0, icebreaker: question }), 28_000)).toEqual({ text: 'toast cut into triangles' });
+    for (const answers of [[], ['', '  ', '\t']]) {
+      const { brain } = seatBrain(answering(answers));
+      expect(await brain.speak(speakCtx({ round: 0, icebreaker: question }), 28_000)).toEqual({ text: null });
+      expect(brain.recentNotes()).toEqual(['went with something boring']);
+    }
+    const wrong = seatBrain(() => ({ notes: 'n', message: 'toast' }));
+    expect(await wrong.brain.speak(speakCtx({ round: 0, icebreaker: question }), 28_000)).toEqual({ text: null });
+  });
+
+  it('in AI mode the budget follows earlier answers of 50 code points: 35 to 65, and the answer is fitted to it', async () => {
+    const fifty = 'i always put ketchup on the side of my fries ok ok'.slice(0, 50);
+    expect(Array.from(fifty)).toHaveLength(50);
+    const othersLines = [
+      { name: 'Rachel', text: fifty },
+      { name: 'Samuel', text: 'p'.repeat(25) + '\u{1F355}'.repeat(25) },
+    ];
+    const long = 'cold pizza straight from the fridge because the crust goes chewy and reheating it just makes everything soggy and sad and nobody wants that';
+    const { brain, net } = seatBrain(answering([long]));
+    for (let turn = 0; turn < 40; turn += 1) {
+      const { text } = await brain.speak(speakCtx({ round: 0, icebreaker: question, othersLines }), 28_000);
+      const budget = budgetOf(net.requests.at(-1) as RecordedRequest);
+      expect(budget).toBeGreaterThanOrEqual(35);
+      expect(budget).toBeLessThanOrEqual(65);
+      expect(Array.from(text ?? '').length).toBeLessThanOrEqual(budget);
+      expect(long.startsWith(text ?? '')).toBe(true);
+    }
+  });
+
+  it('with no earlier answers, and always in humans mode, the budget lies within 40 to 200', async () => {
+    const othersLines = [{ name: 'Rachel', text: 'x'.repeat(50) }];
+    const ai = seatBrain(answering(ANSWERS));
+    const humans = seatBrain(answering(ANSWERS), { side: 'humans' });
+    for (let turn = 0; turn < 40; turn += 1) {
+      await ai.brain.speak(speakCtx({ round: 0, icebreaker: question }), 28_000);
+      await humans.brain.speak(speakCtx({ round: 0, icebreaker: question, othersLines }), 28_000);
+      for (const budget of [budgetOf(ai.net.requests.at(-1) as RecordedRequest), budgetOf(humans.net.requests.at(-1) as RecordedRequest)]) {
+        expect(budget).toBeGreaterThanOrEqual(40);
+        expect(budget).toBeLessThanOrEqual(200);
+      }
+    }
   });
 });
 

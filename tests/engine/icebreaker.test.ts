@@ -248,7 +248,9 @@ describe('ENG-ICE-01: the ice breaker is round 0 and every living seat answers o
     const first = nth(b.humanIds, 0);
     await until(clock, () => b.game.snapshot().discussionRound === 1, 'round 1');
     const reveals = b.host.messagesTo(first, 'reveal');
-    expect(reveals.map((message) => message.reveal.seat)).toEqual(speakingOrder([0, 1, 2, 3, 4, 5], 1));
+    // A human opens the ice breaker when the AI are in disguise (build/19).
+    const ai = new Set(aiSeatsOf(b.game));
+    expect(reveals.map((message) => message.reveal.seat)).toEqual(speakingOrder([0, 1, 2, 3, 4, 5], 1, (seat) => !ai.has(seat)));
     expect(reveals.every((message) => message.reveal.passed)).toBe(true);
     expect(reveals.map((message) => message.reveal.at)).toEqual(
       Array.from({ length: 6 }, (_, index) => atMs(DISCUSSION_MS + (index + 1) * TURN_MS)),
@@ -354,7 +356,7 @@ describe('ENG-ICE-01: the ice breaker is round 0 and every living seat answers o
     b.game.handle(speakerId, { t: 'say', text: 'My answer' });
     const notices = b.host.messagesTo(speakerId, 'notice');
     expect(notices[notices.length - 1]?.text).toBe(SENT);
-    expect(b.screens.calls.some((call) => call.input.message === 'My answer')).toBe(true);
+    expect(b.screens.calls.some((call) => call.input.message === 'my answer')).toBe(true);
   });
 });
 

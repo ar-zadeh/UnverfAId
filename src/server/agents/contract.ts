@@ -10,9 +10,8 @@ import type { GameConfig, InfiltratorSide, Phase, Role } from '../../shared/prot
 // Persona and identity (05 section 7)
 // ---------------------------------------------------------------------------
 
+/** Typing habits, as chances per message or per word. There are no case habits: every message is lowercase (build/19). */
 export interface TypingHabits {
-  lowercase: number;
-  capitalizes: number;
   shorthand: number;
   typos: number;
   dropsWords: number;
@@ -64,6 +63,11 @@ export interface SpeakContext extends BaseContext {
   suspects?: string[];
   icebreaker?: string;
   challenge?: { to: string; message: string };
+  /**
+   * The latest messages other players said, oldest first, at most 8 (build/19): shown messages only,
+   * from any day or phase, never struck or silent turns and never the speaker's own. Public information.
+   */
+  othersLines?: { name: string; text: string }[];
 }
 
 export interface CandidatesContext extends BaseContext {
@@ -190,8 +194,18 @@ export const ChallengeGrantSchema = z.strictObject({
   give_floor_to: z.string(),
 });
 
+/**
+ * The ice breaker answer (build/19): the model offers several answers and the game picks one. No
+ * minItems or maxItems in the JSON schema, because some providers' strict mode rejects them.
+ */
+export const IcebreakerAnswersSchema = z.strictObject({
+  notes: z.string(),
+  answers: z.array(z.string()),
+});
+
 export const DECISION_SCHEMAS = {
   speak_turn: SpeakTurnSchema,
+  icebreaker_answers: IcebreakerAnswersSchema,
   vote: VoteDecisionSchema,
   blackout_target: BlackoutTargetSchema,
   accusations: AccusationsSchema,
@@ -203,6 +217,7 @@ export const DECISION_SCHEMAS = {
 
 export const DECISION_NAMES = Object.freeze([
   'speak_turn',
+  'icebreaker_answers',
   'vote',
   'blackout_target',
   'accusations',
@@ -228,6 +243,7 @@ function deepFreeze<T>(value: T): T {
 export const DECISION_JSON_SCHEMAS: Readonly<Record<DecisionName, Record<string, unknown>>> =
   deepFreeze({
     speak_turn: z.toJSONSchema(SpeakTurnSchema),
+    icebreaker_answers: z.toJSONSchema(IcebreakerAnswersSchema),
     vote: z.toJSONSchema(VoteDecisionSchema),
     blackout_target: z.toJSONSchema(BlackoutTargetSchema),
     accusations: z.toJSONSchema(AccusationsSchema),

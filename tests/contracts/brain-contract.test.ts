@@ -10,6 +10,7 @@ import {
   DECISION_NAMES,
   DECISION_SCHEMAS,
   DayReactionSchema,
+  IcebreakerAnswersSchema,
   OPTIONAL_BRAIN_METHODS,
   SpeakTurnSchema,
   StatusVoteDecisionSchema,
@@ -39,6 +40,11 @@ const DECISIONS = {
     schema: SpeakTurnSchema,
     fields: ['notes', 'message'],
     valid: { notes: 'Cedar is quiet.', message: 'Ash, why did you vote Birch?' },
+  },
+  icebreaker_answers: {
+    schema: IcebreakerAnswersSchema,
+    fields: ['notes', 'answers'],
+    valid: { notes: 'Kept it ordinary.', answers: ['toast cut into triangles', 'cereal before bed', 'oreos twisted apart', 'fries in a milkshake'] },
   },
   vote: {
     schema: VoteDecisionSchema,
@@ -89,6 +95,7 @@ const WRONG_TYPE: Record<string, unknown> = {
   raise: 'yes',
   action: 'thumbs_sideways',
   give_floor_to: 7,
+  answers: 'toast',
 };
 
 describe('CON-BRAIN-01: method names', () => {
@@ -220,9 +227,10 @@ describe('CON-BRAIN-03: decision schemas accept their literal examples', () => {
     expect(AccusationsSchema.safeParse({ notes: '', accuse: ['Ash', 3] }).success).toBe(false);
   });
 
-  it('CON-BRAIN-03: DECISION_NAMES lists exactly the eight decision schemas', () => {
+  it('CON-BRAIN-03: DECISION_NAMES lists exactly the nine decision schemas', () => {
     expect([...DECISION_NAMES]).toEqual([
       'speak_turn',
+      'icebreaker_answers',
       'vote',
       'blackout_target',
       'accusations',
@@ -251,6 +259,16 @@ describe('CON-BRAIN-03: derived JSON Schemas are closed', () => {
   it('CON-BRAIN-03: the accusations JSON Schema types accuse as an array of strings', () => {
     const properties = DECISION_JSON_SCHEMAS.accusations.properties as Record<string, unknown>;
     expect(properties.accuse).toMatchObject({ type: 'array', items: { type: 'string' } });
+  });
+
+  it('CON-BRAIN-03: the icebreaker_answers JSON Schema types answers as an array of strings, with no item limits (build/19)', () => {
+    const properties = DECISION_JSON_SCHEMAS.icebreaker_answers.properties as Record<string, Record<string, unknown>>;
+    expect(properties.answers).toMatchObject({ type: 'array', items: { type: 'string' } });
+    expect(properties.answers).not.toHaveProperty('minItems');
+    expect(properties.answers).not.toHaveProperty('maxItems');
+    expect(IcebreakerAnswersSchema.safeParse({ notes: '', answers: [] }).success).toBe(true);
+    expect(IcebreakerAnswersSchema.safeParse({ notes: '', answers: Array.from({ length: 9 }, () => 'x') }).success).toBe(true);
+    expect(IcebreakerAnswersSchema.safeParse({ notes: '', answers: ['toast', 3] }).success).toBe(false);
   });
 
   it('CON-BRAIN-03: the day_reaction JSON Schema lists exactly the three action values', () => {

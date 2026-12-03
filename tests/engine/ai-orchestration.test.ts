@@ -414,7 +414,7 @@ describe('ENG-AI-08: an eliminated AI gets no further call, and its in-flight an
     await settle();
     await endTurnOf(driver, speaker);
     const reveal = driver.host.messagesTo('h0', 'reveal').find((message) => message.reveal.seat === speaker);
-    expect(reveal?.reveal.text).toBe('Late line.');
+    expect(reveal?.reveal.text).toBe('late line.');
   });
 });
 
@@ -432,7 +432,7 @@ describe('ENG-AI-02, ENG-TURN-07: a Brain speaks with { text } only', () => {
     const scripted = scriptedBrainFactory({
       behaviors: {
         ...SILENT,
-        speak: () => ({ notes: 'thinking', message: 'Hello table.' }) as unknown as { text: string },
+        speak: () => ({ notes: 'thinking', message: 'hello table.' }) as unknown as { text: string },
       },
     });
     const reveal = await firstAiReveal(humansDay(scripted.factory));
@@ -440,9 +440,9 @@ describe('ENG-AI-02, ENG-TURN-07: a Brain speaks with { text } only', () => {
   });
 
   it('contrast: the same turn answered with { text } reveals the text', async () => {
-    const scripted = scriptedBrainFactory({ behaviors: { ...SILENT, speak: () => ({ text: 'Hello table.' }) } });
+    const scripted = scriptedBrainFactory({ behaviors: { ...SILENT, speak: () => ({ text: 'hello table.' }) } });
     const reveal = await firstAiReveal(humansDay(scripted.factory));
-    expect(reveal?.text).toBe('Hello table.');
+    expect(reveal?.text).toBe('hello table.');
   });
 });
 
@@ -491,7 +491,7 @@ describe('ENG-AI-06, ENG-LIFE-07: every start site passes canStartCall', () => {
     for (const id of [...driver.host.members()]) {
       driver.host.setConnected(id, false);
     }
-    driver.game.handle(memberId, { t: 'say', text: 'Hello table.' });
+    driver.game.handle(memberId, { t: 'say', text: 'hello table.' });
     driver.host.setConnected(memberId, true);
     await endTurnOf(driver, speaker);
 
@@ -520,12 +520,12 @@ describe('ENG-AI-06, ENG-LIFE-07: every start site passes canStartCall', () => {
     await stepUntil(driver, () => humans.has(driver.game.snapshot().turn?.speakerSeat ?? -1));
     const speaker = driver.game.snapshot().turn?.speakerSeat ?? -1;
     const memberId = driver.game.snapshot().seats[speaker]?.humanId ?? '';
-    driver.game.handle(memberId, { t: 'say', text: 'Hello table.' });
+    driver.game.handle(memberId, { t: 'say', text: 'hello table.' });
     await endTurnOf(driver, speaker);
     expect(moderator.calls.length).toBeGreaterThan(0);
     const reveal = driver.host.messagesTo(memberId, 'reveal').find((message) => message.reveal.seat === speaker);
     expect(reveal?.reveal.blocked).toBe(false);
-    expect(reveal?.reveal.text).toBe('Hello table.');
+    expect(reveal?.reveal.text).toBe('hello table.');
   });
 });
 

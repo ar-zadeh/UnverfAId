@@ -487,8 +487,6 @@ describe('ENG-SVC-06 stubs in task 6.1', () => {
               vibe: 'neutral',
               style: 'plain',
               typing: {
-                lowercase: 0,
-                capitalizes: 0,
                 shorthand: 0,
                 typos: 0,
                 dropsWords: 0,

@@ -156,11 +156,11 @@ describe('ENG-SCR-01 and ENG-SCR-04: allow and block, with the exact strike noti
     const speaker = humanIdOf(driver.game, seat);
     const others = humanIdsOf(driver.game).filter((memberId) => memberId !== speaker);
 
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     expect(scripted.calls).toHaveLength(1);
     await driver.clock.advanceTo(start + TURN_MS);
 
-    expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, 'Hello there', false, false, start + TURN_MS)]);
+    expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, 'hello there', false, false, start + TURN_MS)]);
     expect(noticesOf(driver.host, speaker, 1)).toEqual([{ text: SENT, level: 'info' }]);
     for (const memberId of others) {
       expect(noticesOf(driver.host, memberId, 1)).toEqual([]);
@@ -175,7 +175,7 @@ describe('ENG-SCR-01 and ENG-SCR-04: allow and block, with the exact strike noti
     const seat = speakerOf(driver.game);
     const speaker = humanIdOf(driver.game, seat);
 
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + TURN_MS);
 
     expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, null, true, false, start + TURN_MS)]);
@@ -193,7 +193,7 @@ describe('ENG-SCR-01 and ENG-SCR-04: allow and block, with the exact strike noti
     const seat = speakerOf(driver.game);
     const speaker = humanIdOf(driver.game, seat);
 
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + TURN_MS);
 
     // stripPunctuation deletes the apostrophe ("can't" becomes "cant"), turns the comma into a space, and keeps the full stop.
@@ -214,7 +214,7 @@ describe('ENG-SCR-01 and ENG-SCR-04: allow and block, with the exact strike noti
     await say(driver, seat, 'Hello, there!');
     const call = nth(scripted.calls, 0);
     expect(call.input).toMatchObject({
-      message: 'Hello there',
+      message: 'hello there',
       speaker: codenameOf(driver.game, seat),
       living: driver.game
         .snapshot()
@@ -234,14 +234,14 @@ describe('ENG-SCR-03 and ENG-SCR-07: verdict before and during reviewing, with t
     const seat = speakerOf(driver.game);
     const speaker = humanIdOf(driver.game, seat);
 
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + 5_000);
     await held.hold.release();
     await flush();
     expect(revealsOf(driver.host, speaker)).toEqual([]);
 
     await driver.clock.advanceTo(start + TURN_MS);
-    expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, 'Hello there', false, false, start + TURN_MS)]);
+    expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, 'hello there', false, false, start + TURN_MS)]);
     expect(publicStatesOf(driver.host, speaker).some((pub) => pub.reviewing)).toBe(false);
   });
 
@@ -252,7 +252,7 @@ describe('ENG-SCR-03 and ENG-SCR-07: verdict before and during reviewing, with t
     const seat = speakerOf(driver.game);
     const speaker = humanIdOf(driver.game, seat);
 
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + 5_000);
     await held.hold.release();
     await flush();
@@ -274,7 +274,7 @@ describe('ENG-SCR-03 and ENG-SCR-07: verdict before and during reviewing, with t
     const speaker = humanIdOf(driver.game, seat);
 
     await driver.clock.advanceTo(start + 1_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + TURN_MS);
     expect(lastPubOf(driver.host, speaker).reviewing).toBe(true);
     expect(revealsOf(driver.host, speaker)).toEqual([]);
@@ -282,7 +282,7 @@ describe('ENG-SCR-03 and ENG-SCR-07: verdict before and during reviewing, with t
     await driver.clock.advanceTo(start + 30_500);
     await held.hold.release();
     await flush();
-    expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, 'Hello there', false, false, start + 30_500)]);
+    expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, 'hello there', false, false, start + 30_500)]);
     expect(lastPubOf(driver.host, speaker).reviewing).toBe(false);
   });
 
@@ -294,7 +294,7 @@ describe('ENG-SCR-03 and ENG-SCR-07: verdict before and during reviewing, with t
     const speaker = humanIdOf(driver.game, seat);
 
     await driver.clock.advanceTo(start + 1_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + TURN_MS);
     expect(noticesOf(driver.host, speaker, 1)).toEqual([{ text: SENT, level: 'info' }]);
 
@@ -315,7 +315,7 @@ describe('ENG-SCR-03 and ENG-SCR-07: verdict before and during reviewing, with t
     const speaker = humanIdOf(driver.game, seat);
 
     await driver.clock.advanceTo(start + 1_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + TURN_MS);
     expect(lastPubOf(driver.host, speaker).reviewing).toBe(true);
     await driver.clock.advanceTo(start + 30_999);
@@ -342,12 +342,12 @@ describe('ENG-SCR-06 and ENG-SCR-08: the deadline is exact, and a late verdict h
 
     // The send is at +1,000 ms, so the deadline is +31,000 ms.
     await driver.clock.advanceTo(start + 1_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + 30_999);
     await held.hold.release();
     await flush();
 
-    expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, 'Hello there', false, false, start + 30_999)]);
+    expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, 'hello there', false, false, start + 30_999)]);
   });
 
   it('ENG-SCR-06 ENG-SCR-08 contrast: a verdict at the deadline is too late, so the reveal is unverified, and a later verdict changes nothing', async () => {
@@ -358,7 +358,7 @@ describe('ENG-SCR-06 and ENG-SCR-08: the deadline is exact, and a late verdict h
     const speaker = humanIdOf(driver.game, seat);
 
     await driver.clock.advanceTo(start + 1_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + 31_000);
     expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, null, true, false, start + 31_000)]);
     expect(noticesOf(driver.host, speaker, 1)).toEqual([
@@ -389,7 +389,7 @@ describe('ENG-SCR-02: replacement aborts the older screening and starts its own 
     await driver.clock.advanceTo(start + 1_000);
     await say(driver, seat, 'First');
     await driver.clock.advanceTo(start + 2_000);
-    await say(driver, seat, 'Second');
+    await say(driver, seat, 'second');
     expect(nth(scripted.calls, 0).signal.aborted).toBe(true);
     expect(nth(scripted.calls, 1).signal.aborted).toBe(false);
 
@@ -402,7 +402,7 @@ describe('ENG-SCR-02: replacement aborts the older screening and starts its own 
     await driver.clock.advanceTo(start + TURN_MS);
 
     // The older verdict was a block. The revealed text is the newer message, and no notice carries the old reason.
-    expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, 'Second', false, false, start + TURN_MS)]);
+    expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, 'second', false, false, start + TURN_MS)]);
     expect(noticesOf(driver.host, speaker, 1)).toEqual([
       { text: SENT, level: 'info' },
       { text: UPDATED, level: 'info' },
@@ -423,7 +423,7 @@ describe('ENG-SCR-02: replacement aborts the older screening and starts its own 
     await driver.clock.advanceTo(start + 1_000);
     await say(driver, seat, 'First');
     await driver.clock.advanceTo(start + 2_000);
-    await say(driver, seat, 'Second');
+    await say(driver, seat, 'second');
 
     // The first deadline (+31,000 ms) passes with no effect, because the first screening was replaced at +2,000 ms.
     await driver.clock.advanceTo(start + 31_000);
@@ -449,7 +449,7 @@ describe('ENG-SCR-05 and ENG-SCR-06 and ENG-SVC-09: every failure fails closed t
     const speaker = humanIdOf(driver.game, seat);
 
     await driver.clock.advanceTo(start + 1_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + TURN_MS);
     expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, null, true, false, start + TURN_MS)]);
     expect(noticesOf(driver.host, speaker, 1)).toEqual([
@@ -465,7 +465,7 @@ describe('ENG-SCR-05 and ENG-SCR-06 and ENG-SVC-09: every failure fails closed t
     const speaker = humanIdOf(driver.game, seat);
 
     await driver.clock.advanceTo(start + 1_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + TURN_MS);
     expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, null, true, false, start + TURN_MS)]);
     expect(noticesOf(driver.host, speaker, 1)[1]).toEqual({ text: UNVERIFIED, level: 'warn' });
@@ -478,7 +478,7 @@ describe('ENG-SCR-05 and ENG-SCR-06 and ENG-SVC-09: every failure fails closed t
     const speaker = humanIdOf(driver.game, seat);
 
     await driver.clock.advanceTo(start + 1_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + 31_000);
     expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, null, true, false, start + 31_000)]);
     expect(noticesOf(driver.host, speaker, 1)[1]).toEqual({ text: UNVERIFIED, level: 'warn' });
@@ -492,7 +492,7 @@ describe('ENG-SCR-05 and ENG-SCR-06 and ENG-SVC-09: every failure fails closed t
     const speaker = humanIdOf(driver.game, seat);
 
     await driver.clock.advanceTo(start + 1_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + TURN_MS);
     expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, null, true, false, start + TURN_MS)]);
     expect(noticesOf(driver.host, speaker, 1)[1]).toEqual({ text: UNVERIFIED, level: 'warn' });
@@ -509,15 +509,15 @@ describe('ENG-SCR-05 and ENG-SCR-06 and ENG-SVC-09: every failure fails closed t
     const goodSeat = speakerOf(good.game);
 
     await bad.clock.advanceTo(badStart + 1_000);
-    await say(bad, badSeat, 'Hello there');
+    await say(bad, badSeat, 'hello there');
     await bad.clock.advanceTo(badStart + TURN_MS);
     expect(revealsOf(bad.host, humanIdOf(bad.game, badSeat))).toEqual([revealOf(badSeat, null, true, false, badStart + TURN_MS)]);
 
     await good.clock.advanceTo(goodStart + 1_000);
-    await say(good, goodSeat, 'Hello there');
+    await say(good, goodSeat, 'hello there');
     await good.clock.advanceTo(goodStart + TURN_MS);
     expect(revealsOf(good.host, humanIdOf(good.game, goodSeat))).toEqual([
-      revealOf(goodSeat, 'Hello there', false, false, goodStart + TURN_MS),
+      revealOf(goodSeat, 'hello there', false, false, goodStart + TURN_MS),
     ]);
   });
 
@@ -535,7 +535,7 @@ describe('ENG-SCR-05 and ENG-SCR-06 and ENG-SVC-09: every failure fails closed t
       const speaker = humanIdOf(driver.game, seat);
 
       await driver.clock.advanceTo(start + 1_000);
-      await say(driver, seat, 'Hello there');
+      await say(driver, seat, 'hello there');
       await driver.clock.advanceTo(start + TURN_MS);
       expect(noticesOf(driver.host, speaker, 1)[1]).toEqual({ text: UNVERIFIED, level: 'warn' });
     }
@@ -552,12 +552,12 @@ describe('ENG-SCR-05 and ENG-SCR-06 and ENG-SVC-09: every failure fails closed t
     const wordedSeat = speakerOf(wordedDriver.game);
 
     await blankDriver.clock.advanceTo(blankStart + 1_000);
-    await say(blankDriver, blankSeat, 'Hello there');
+    await say(blankDriver, blankSeat, 'hello there');
     await blankDriver.clock.advanceTo(blankStart + TURN_MS);
     expect(noticesOf(blankDriver.host, humanIdOf(blankDriver.game, blankSeat), 1)[1]).toEqual({ text: EMPTY_REASON, level: 'warn' });
 
     await wordedDriver.clock.advanceTo(wordedStart + 1_000);
-    await say(wordedDriver, wordedSeat, 'Hello there');
+    await say(wordedDriver, wordedSeat, 'hello there');
     await wordedDriver.clock.advanceTo(wordedStart + TURN_MS);
     expect(noticesOf(wordedDriver.host, humanIdOf(wordedDriver.game, wordedSeat), 1)[1]).toEqual({
       text: 'The Narrator struck your message. Keep it kind.',
@@ -576,7 +576,7 @@ describe('ENG-SCR-05 and ENG-SCR-06 and ENG-SVC-09: every failure fails closed t
     const speaker = humanIdOf(driver.game, seat);
 
     await driver.clock.advanceTo(start + 1_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + TURN_MS);
     expect(noticesOf(driver.host, speaker, 1)[1]).toEqual({ text: BUSY, level: 'warn' });
   });
@@ -600,7 +600,7 @@ describe('ENG-SCR-05 and ENG-SCR-06 and ENG-SVC-09: every failure fails closed t
     const driver = await open({ seed: 154, moderator: scripted.moderator });
     const seat = speakerOf(driver.game);
 
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     expect(scripted.calls).toHaveLength(1);
   });
 });
@@ -616,7 +616,7 @@ describe('ENG-LIFE-07: eligibility is decided when the candidate is queued', () 
       driver.host.setConnected(memberId, false);
     }
 
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     expect(scripted.calls).toHaveLength(0);
 
     // The speaker reconnects before the reveal. The reason stays noAudience, and no call is made.
@@ -636,10 +636,10 @@ describe('ENG-LIFE-07: eligibility is decided when the candidate is queued', () 
     const seat = speakerOf(driver.game);
     const speaker = humanIdOf(driver.game, seat);
 
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     expect(scripted.calls).toHaveLength(1);
     await driver.clock.advanceTo(start + TURN_MS);
-    expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, 'Hello there', false, false, start + TURN_MS)]);
+    expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, 'hello there', false, false, start + TURN_MS)]);
   });
 
   it('ENG-LIFE-07: a screening started with an Audience keeps its scope and verdict when the Audience leaves', async () => {
@@ -651,7 +651,7 @@ describe('ENG-LIFE-07: eligibility is decided when the candidate is queued', () 
     const everyone = humanIdsOf(driver.game);
 
     await driver.clock.advanceTo(start + 1_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     expect(held.calls).toHaveLength(1);
     await driver.clock.advanceTo(start + 5_000);
     for (const memberId of everyone) {
@@ -669,7 +669,7 @@ describe('ENG-LIFE-07: eligibility is decided when the candidate is queued', () 
       driver.host.setConnected(memberId, true);
     }
     await driver.clock.advanceTo(start + TURN_MS);
-    expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, 'Hello there', false, false, start + TURN_MS)]);
+    expect(revealsOf(driver.host, speaker)).toEqual([revealOf(seat, 'hello there', false, false, start + TURN_MS)]);
   });
 
   it('ENG-LIFE-07 ENG-SCR-06: when the Audience leaves before any verdict, the screening still reveals at its own deadline', async () => {
@@ -680,7 +680,7 @@ describe('ENG-LIFE-07: eligibility is decided when the candidate is queued', () 
     const everyone = humanIdsOf(driver.game);
 
     await driver.clock.advanceTo(start + 1_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + 5_000);
     for (const memberId of everyone) {
       driver.host.setConnected(memberId, false);
@@ -696,17 +696,17 @@ describe('ENG-LIFE-07: eligibility is decided when the candidate is queued', () 
 
   it('ENG-LIFE-07 ENG-SCR-01: an AI reply with an Audience goes through the same screening path as a human message', async () => {
     const scripted = createScriptedModerator({ kind: 'allow' });
-    const brain = scriptedBrainFactory({ behaviors: { speak: { text: 'Hello there' }, statusVote: false } });
+    const brain = scriptedBrainFactory({ behaviors: { speak: { text: 'hello there' }, statusVote: false } });
     const driver = await open({ seed: 165, moderator: scripted.moderator, brain: brain.factory, keep: 'ais' });
     const start = driver.clock.now();
     const seat = speakerOf(driver.game);
     const humanMember = humanIdOf(driver.game, humanSeatsOf(driver.game)[0] ?? 0);
 
     expect(scripted.calls).toHaveLength(1);
-    expect(nth(scripted.calls, 0).input).toMatchObject({ message: 'Hello there', speaker: codenameOf(driver.game, seat) });
+    expect(nth(scripted.calls, 0).input).toMatchObject({ message: 'hello there', speaker: codenameOf(driver.game, seat) });
     expect(nth(scripted.calls, 0).budgetMs).toBe(SCREEN_MS);
     await driver.clock.advanceTo(start + TURN_MS);
-    expect(revealsOf(driver.host, humanMember)).toEqual([revealOf(seat, 'Hello there', false, false, start + TURN_MS)]);
+    expect(revealsOf(driver.host, humanMember)).toEqual([revealOf(seat, 'hello there', false, false, start + TURN_MS)]);
   });
 });
 
@@ -718,7 +718,7 @@ describe('ENG-SCR-10: every screening signal is aborted on completion, replaceme
     const seat = speakerOf(driver.game);
 
     await driver.clock.advanceTo(start + 1_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     expect(nth(held.calls, 0).signal.aborted).toBe(false);
     await held.hold.release();
     await flush();
@@ -738,7 +738,7 @@ describe('ENG-SCR-10: every screening signal is aborted on completion, replaceme
     await say(driver, seat, 'First');
     expect(nth(scripted.calls, 0).signal.aborted).toBe(false);
     await driver.clock.advanceTo(start + 2_000);
-    await say(driver, seat, 'Second');
+    await say(driver, seat, 'second');
     expect(nth(scripted.calls, 0).signal.aborted).toBe(true);
     expect(nth(scripted.calls, 1).signal.aborted).toBe(false);
   });
@@ -750,7 +750,7 @@ describe('ENG-SCR-10: every screening signal is aborted on completion, replaceme
     const seat = speakerOf(driver.game);
 
     await driver.clock.advanceTo(start + 1_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + 30_999);
     expect(nth(scripted.calls, 0).signal.aborted).toBe(false);
     await driver.clock.advanceTo(start + 31_000);
@@ -765,7 +765,7 @@ describe('ENG-SCR-10: every screening signal is aborted on completion, replaceme
     const speaker = humanIdOf(driver.game, seat);
 
     await driver.clock.advanceTo(start + 1_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     driver.game.abort();
     expect(nth(scripted.calls, 0).signal.aborted).toBe(true);
     await driver.clock.advanceTo(start + 31_000);
@@ -780,7 +780,7 @@ describe('ENG-SCR-10: every screening signal is aborted on completion, replaceme
     const speaker = humanIdOf(driver.game, seat);
 
     await driver.clock.advanceTo(start + 1_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     driver.game.abort();
     await held.hold.release();
     await flush();
@@ -803,7 +803,7 @@ describe('ENG-SCR-10: every screening signal is aborted on completion, replaceme
     await driver.clock.advanceTo(start + 1_000);
     await say(driver, seat, 'First');
     await driver.clock.advanceTo(start + 2_000);
-    await say(driver, seat, 'Second');
+    await say(driver, seat, 'second');
     // The real check expects `true` here. For this wrapper the signal stays live, so that check would fail.
     expect(nth(inner.calls, 0).signal.aborted).toBe(false);
   });
@@ -819,7 +819,7 @@ describe('ENG-SCR-04 and ENG-SCR-07: the strike notice is private and comes only
     const everyone = humanIdsOf(driver.game);
 
     await driver.clock.advanceTo(start + 1_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + 5_000);
     await held.hold.release();
     await flush();
@@ -854,7 +854,7 @@ describe('ENG-SCR-04 and ENG-SCR-07: the strike notice is private and comes only
     };
 
     await driver.clock.advanceTo(start + 1_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + 5_000);
     await held.hold.release();
     await flush();
@@ -873,7 +873,7 @@ describe('ENG-SCR-01 and ENG-SCR-06: the deadline is anchored at the screening s
     const speaker = humanIdOf(driver.game, seat);
 
     await driver.clock.advanceTo(start + 10_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + 39_999);
     expect(revealsOf(driver.host, speaker)).toEqual([]);
     expect(lastPubOf(driver.host, speaker).reviewing).toBe(true);
@@ -892,7 +892,7 @@ describe('ENG-SCR-01 and ENG-SCR-06: the deadline is anchored at the screening s
     driver.game['screeningDeadlineAt'] = (): number => start + TURN_MS + SCREEN_MS;
 
     await driver.clock.advanceTo(start + 10_000);
-    await say(driver, seat, 'Hello there');
+    await say(driver, seat, 'hello there');
     await driver.clock.advanceTo(start + 40_000);
     // The anchored check expects a reveal at +40,000 ms. The naive adapter has none yet, so that check fails for it.
     expect(revealsOf(driver.host, speaker)).toEqual([]);

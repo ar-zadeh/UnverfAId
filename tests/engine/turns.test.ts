@@ -177,7 +177,7 @@ describe('ENG-TURN-01 and ENG-TURN-02: a turn lasts its full length for everyone
       expect(pub.upcomingSpeakers).toEqual(seats.slice(1));
     }
 
-    driver.sendAs(first, { t: 'say', text: 'Hello there' });
+    driver.sendAs(first, { t: 'say', text: 'hello there' });
     // The verdict's promise chain drains before the clock moves (the fake clock only drains between timers).
     await settle();
     await driver.clock.advanceTo(start + TURN_MS - 1);
@@ -186,7 +186,7 @@ describe('ENG-TURN-01 and ENG-TURN-02: a turn lasts its full length for everyone
     await driver.clock.advanceTo(start + TURN_MS);
     // The default Moderator allows every message, so the reveal carries the text (ENG-SCR-07).
     expect(revealsOf(driver.host, humanIdOf(driver.game, first))).toEqual([
-      { seat: first, text: 'Hello there', blocked: false, passed: false, pointAt: null, at: start + TURN_MS },
+      { seat: first, text: 'hello there', blocked: false, passed: false, pointAt: null, at: start + TURN_MS },
     ]);
     driver.host.assertNoSchemaErrors();
   });
@@ -216,7 +216,7 @@ describe('ENG-TURN-01 and ENG-TURN-02: a turn lasts its full length for everyone
   });
 
   it('ENG-TURN-02 ENG-TURN-07: an AI turn queues its answer at once and reveals only at turnEndsAt', async () => {
-    const scripted = scriptedBrainFactory({ behaviors: { speak: { text: 'Hello there' }, statusVote: false } });
+    const scripted = scriptedBrainFactory({ behaviors: { speak: { text: 'hello there' }, statusVote: false } });
     let queued: QueueCall[] = [];
     const driver = await discussion({ mode: 'ai', humans: 4, ais: 2, seed: 22, brain: scripted.factory }, (d) => {
       killHumanSeats(d);
@@ -225,12 +225,12 @@ describe('ENG-TURN-01 and ENG-TURN-02: a turn lasts its full length for everyone
     const start = driver.clock.now();
     const aiSeat = nth(driver.aiSeats, 0);
 
-    expect(queued).toEqual([{ text: 'Hello there', source: 'ai', at: start }]);
+    expect(queued).toEqual([{ text: 'hello there', source: 'ai', at: start }]);
     await driver.clock.advanceTo(start + TURN_MS - 1);
     expect(humanIdsOf(driver.game).flatMap((memberId) => revealsOf(driver.host, memberId))).toEqual([]);
     await driver.clock.advanceTo(start + TURN_MS);
     expect(revealsOf(driver.host, humanIdOf(driver.game, nth(humanSeatsOf(driver.game), 0)))).toEqual([
-      { seat: aiSeat, text: 'Hello there', blocked: false, passed: false, pointAt: null, at: start + TURN_MS },
+      { seat: aiSeat, text: 'hello there', blocked: false, passed: false, pointAt: null, at: start + TURN_MS },
     ]);
   });
 });
@@ -247,11 +247,11 @@ describe('ENG-TURN-03 and ENG-TURN-06: explicit sends, notices, and private ackn
     const speaker = humanIdOf(driver.game, seat);
     const others = humanIdsOf(driver.game).filter((memberId) => memberId !== speaker);
     const othersBefore = countsOf(driver.host, others);
-    driver.sendAs(seat, { t: 'say', text: 'Hello there' });
+    driver.sendAs(seat, { t: 'say', text: 'hello there' });
 
     expect(noticesOf(driver.host, speaker, 1)).toEqual([{ text: SENT, level: 'info' }]);
-    expect(lastPriv(driver.host, speaker)).toMatchObject({ submitted: true, sentText: 'Hello there' });
-    expect(queued).toEqual([{ text: 'Hello there', source: 'explicit', at: start }]);
+    expect(lastPriv(driver.host, speaker)).toMatchObject({ submitted: true, sentText: 'hello there' });
+    expect(queued).toEqual([{ text: 'hello there', source: 'explicit', at: start }]);
     // The acknowledgment and the private state reach the speaker only.
     expect(receivedSince(driver.host, others, othersBefore)).toEqual([]);
     for (const memberId of others) {
@@ -269,15 +269,15 @@ describe('ENG-TURN-03 and ENG-TURN-06: explicit sends, notices, and private ackn
     const first = nth(humanSeatsOf(driver.game), 0);
     const speaker = humanIdOf(driver.game, first);
 
-    driver.sendAs(first, { t: 'say', text: 'Hello there' });
-    driver.sendAs(first, { t: 'say', text: 'Second thought' });
+    driver.sendAs(first, { t: 'say', text: 'hello there' });
+    driver.sendAs(first, { t: 'say', text: 'second thought' });
 
     expect(noticesOf(driver.host, speaker, 1)).toEqual([
       { text: SENT, level: 'info' },
       { text: UPDATED, level: 'info' },
     ]);
-    expect(queued.map((call) => call.text)).toEqual(['Hello there', 'Second thought']);
-    expect(lastPriv(driver.host, speaker)).toMatchObject({ submitted: true, sentText: 'Second thought' });
+    expect(queued.map((call) => call.text)).toEqual(['hello there', 'second thought']);
+    expect(lastPriv(driver.host, speaker)).toMatchObject({ submitted: true, sentText: 'second thought' });
   });
 
   it('ENG-TURN-03 control: a state pushed to everyone is caught by the private-acknowledgment check', async () => {
@@ -288,7 +288,7 @@ describe('ENG-TURN-03 and ENG-TURN-06: explicit sends, notices, and private ackn
 
     // Real code: the explicit send pushes to the speaker only, so no other member is touched.
     const beforeReal = countsOf(driver.host, others);
-    driver.sendAs(first, { t: 'say', text: 'Hello there' });
+    driver.sendAs(first, { t: 'say', text: 'hello there' });
     expect(leakedTo(driver.host, others, beforeReal)).toEqual([]);
 
     // Harness: the same send, but the state goes to everyone. The check must flag every other member.
@@ -298,7 +298,7 @@ describe('ENG-TURN-03 and ENG-TURN-06: explicit sends, notices, and private ackn
     const broadcastSeat = nth(humanSeatsOf(broadcastDriver.game), 0);
     const broadcastOthers = humanIdsOf(broadcastDriver.game).filter((memberId) => memberId !== humanIdOf(broadcastDriver.game, broadcastSeat));
     const beforeControl = countsOf(broadcastDriver.host, broadcastOthers);
-    broadcastDriver.sendAs(broadcastSeat, { t: 'say', text: 'Hello there' });
+    broadcastDriver.sendAs(broadcastSeat, { t: 'say', text: 'hello there' });
     expect(leakedTo(broadcastDriver.host, broadcastOthers, beforeControl)).toEqual(broadcastOthers);
   });
 
@@ -313,19 +313,19 @@ describe('ENG-TURN-03 and ENG-TURN-06: explicit sends, notices, and private ackn
     const second = nth(seats, 1);
     const start = driver.clock.now();
 
-    driver.sendAs(first, { t: 'say', text: 'Keep me' });
+    driver.sendAs(first, { t: 'say', text: 'keep me' });
     await settle();
     await driver.clock.advanceTo(start + 2_000);
     driver.sendAs(first, { t: 'say', text: '   ' });
     await driver.clock.advanceTo(start + 3_000);
     driver.sendAs(first, { t: 'say', text: '!!!' });
-    expect(queued.map((call) => call.text)).toEqual(['Keep me']);
+    expect(queued.map((call) => call.text)).toEqual(['keep me']);
     expect(noticesOf(driver.host, humanIdOf(driver.game, first), 1)).toEqual([{ text: SENT, level: 'info' }]);
 
     // At the buzzer the pending message is still the one revealed, so the reveal carries its text.
     await driver.clock.advanceTo(start + TURN_MS);
     expect(revealsOf(driver.host, humanIdOf(driver.game, first))).toEqual([
-      { seat: first, text: 'Keep me', blocked: false, passed: false, pointAt: null, at: start + TURN_MS },
+      { seat: first, text: 'keep me', blocked: false, passed: false, pointAt: null, at: start + TURN_MS },
     ]);
 
     // Contrast: a turn where only punctuation is sent has nothing pending, so it reveals as passed.
@@ -333,10 +333,10 @@ describe('ENG-TURN-03 and ENG-TURN-06: explicit sends, notices, and private ackn
     driver.sendAs(second, { t: 'say', text: '!!!' });
     await driver.clock.advanceTo(start + 2 * TURN_MS);
     expect(revealsOf(driver.host, humanIdOf(driver.game, second))).toEqual([
-      { seat: first, text: 'Keep me', blocked: false, passed: false, pointAt: null, at: start + TURN_MS },
+      { seat: first, text: 'keep me', blocked: false, passed: false, pointAt: null, at: start + TURN_MS },
       { seat: second, text: null, blocked: false, passed: true, pointAt: null, at: start + 2 * TURN_MS },
     ]);
-    expect(queued.map((call) => call.text)).toEqual(['Keep me']);
+    expect(queued.map((call) => call.text)).toEqual(['keep me']);
   });
 });
 
@@ -352,7 +352,7 @@ describe('ENG-TURN-04: the three rejection notices and their precedence', () => 
     expect(driver.game.snapshot().dayNumber).toBe(2);
 
     for (const seat of humanSeatsOf(driver.game)) {
-      driver.sendAs(seat, { t: 'say', text: 'Too early' });
+      driver.sendAs(seat, { t: 'say', text: 'too early' });
       expect(noticesOf(driver.host, humanIdOf(driver.game, seat), 1)).toEqual([{ text: ONLY_DURING, level: 'warn' }]);
     }
 
@@ -362,7 +362,7 @@ describe('ENG-TURN-04: the three rejection notices and their precedence', () => 
       throw new Error('the first Day 2 turn did not open');
     }
     const speaker = humanIdOf(driver.game, first);
-    driver.sendAs(first, { t: 'say', text: 'Now' });
+    driver.sendAs(first, { t: 'say', text: 'now' });
     expect(noticesOf(driver.host, speaker, 1)).toEqual([
       { text: ONLY_DURING, level: 'warn' },
       { text: SENT, level: 'info' },
@@ -384,19 +384,19 @@ describe('ENG-TURN-04: the three rejection notices and their precedence', () => 
 
     // Contrast: the speaker sends while its turn is open, and the send is accepted.
     await driver.clock.advanceTo(start + TURN_MS - 1);
-    driver.sendAs(first, { t: 'say', text: 'In time' });
+    driver.sendAs(first, { t: 'say', text: 'in time' });
     expect(noticesOf(driver.host, speaker, 1)).toEqual([{ text: SENT, level: 'info' }]);
 
     // The clock reaches the buzzer before its timer runs. The turn is closed, and the seat is also upcoming
     // in round 2. The closed turn wins, so the answer is "too late".
     driver.clock.setNowWithoutTimers(start + TURN_MS);
     expect(lastPubOf(driver.host, speaker).upcomingSpeakers).toContain(first);
-    driver.sendAs(first, { t: 'say', text: 'Too slow' });
+    driver.sendAs(first, { t: 'say', text: 'too slow' });
     expect(noticesOf(driver.host, speaker, 1)).toEqual([
       { text: SENT, level: 'info' },
       { text: TOO_LATE, level: 'warn' },
     ]);
-    expect(queued.map((call) => call.text)).toEqual(['In time']);
+    expect(queued.map((call) => call.text)).toEqual(['in time']);
     await driver.clock.drainDueTimers();
   });
 
@@ -407,11 +407,11 @@ describe('ENG-TURN-04: the three rejection notices and their precedence', () => 
     const seatTwo = nth(seats, 1);
     const speaker = humanIdOf(driver.game, seatTwo);
 
-    driver.sendAs(seatTwo, { t: 'say', text: 'Too eager' });
+    driver.sendAs(seatTwo, { t: 'say', text: 'too eager' });
     expect(noticesOf(driver.host, speaker, 1)).toEqual([{ text: NOT_YOUR_TURN, level: 'warn' }]);
 
     await driver.clock.advanceTo(start + TURN_MS + 1_000);
-    driver.sendAs(seatTwo, { t: 'say', text: 'My turn' });
+    driver.sendAs(seatTwo, { t: 'say', text: 'my turn' });
     expect(noticesOf(driver.host, speaker, 1)).toEqual([
       { text: NOT_YOUR_TURN, level: 'warn' },
       { text: SENT, level: 'info' },
@@ -425,7 +425,7 @@ describe('ENG-TURN-04: the three rejection notices and their precedence', () => 
     const second = nth(humanSeatsOf(driver.game), 1);
     const speaker = humanIdOf(driver.game, first);
 
-    driver.sendAs(first, { t: 'say', text: 'Mine' });
+    driver.sendAs(first, { t: 'say', text: 'mine' });
     await settle();
     expect(noticesOf(driver.host, speaker, 1)).toEqual([{ text: SENT, level: 'info' }]);
 
@@ -433,7 +433,7 @@ describe('ENG-TURN-04: the three rejection notices and their precedence', () => 
     // revealed its allowed message, so it gets no strike.
     await driver.clock.advanceTo(start + TURN_MS + 1_000);
     expect(driver.game.snapshot().turn?.speakerSeat).toBe(second);
-    driver.sendAs(first, { t: 'say', text: 'Late' });
+    driver.sendAs(first, { t: 'say', text: 'late' });
     expect(noticesOf(driver.host, speaker, 1)).toEqual([
       { text: SENT, level: 'info' },
       { text: TOO_LATE, level: 'warn' },
@@ -450,10 +450,10 @@ describe('ENG-TURN-04: the three rejection notices and their precedence', () => 
     const eliminatedId = humanIdOf(driver.game, eliminatedSeat);
     const living = nth(humanSeatsOf(driver.game), 0);
 
-    driver.sendAs(eliminatedSeat, { t: 'say', text: 'Ghost' });
+    driver.sendAs(eliminatedSeat, { t: 'say', text: 'ghost' });
     expect(noticesOf(driver.host, eliminatedId, 1)).toEqual([{ text: ONLY_DURING, level: 'warn' }]);
 
-    driver.sendAs(living, { t: 'say', text: 'Alive' });
+    driver.sendAs(living, { t: 'say', text: 'alive' });
     expect(noticesOf(driver.host, humanIdOf(driver.game, living), 1)).toEqual([{ text: SENT, level: 'info' }]);
   });
 
@@ -468,7 +468,7 @@ describe('ENG-TURN-04: the three rejection notices and their precedence', () => 
     await driver.clock.advanceTo(start + 1_000);
     expect(lastPubOf(driver.host, humanIdOf(driver.game, nth(humanSeatsOf(driver.game), 0))).upcomingSpeakers).toContain(seatTwo);
     killSeats(driver.game, [seatTwo]);
-    driver.sendAs(seatTwo, { t: 'say', text: 'Too late to matter' });
+    driver.sendAs(seatTwo, { t: 'say', text: 'too late to matter' });
     expect(noticesOf(driver.host, speaker, 1)).toEqual([{ text: ONLY_DURING, level: 'warn' }]);
   });
 
@@ -477,7 +477,7 @@ describe('ENG-TURN-04: the three rejection notices and their precedence', () => 
     const start = driver.clock.now();
     const seatTwo = nth(humanSeatsOf(driver.game), 1);
     await driver.clock.advanceTo(start + 1_000);
-    driver.sendAs(seatTwo, { t: 'say', text: 'Still here' });
+    driver.sendAs(seatTwo, { t: 'say', text: 'still here' });
     expect(noticesOf(driver.host, humanIdOf(driver.game, seatTwo), 1)).toEqual([{ text: NOT_YOUR_TURN, level: 'warn' }]);
   });
 
@@ -488,15 +488,15 @@ describe('ENG-TURN-04: the three rejection notices and their precedence', () => 
     const first = nth(seats, 0);
     const second = nth(seats, 1);
 
-    driver.sendAs(second, { t: 'say', text: 'Upcoming draft', auto: true });
+    driver.sendAs(second, { t: 'say', text: 'upcoming draft', auto: true });
     await driver.clock.advanceTo(start + TURN_MS + 1_000);
-    driver.sendAs(first, { t: 'say', text: 'Completed draft', auto: true });
+    driver.sendAs(first, { t: 'say', text: 'completed draft', auto: true });
     await driver.clock.advance(SETTLE_MS * 3);
     for (const memberId of humanIdsOf(driver.game)) {
       expect(noticesOf(driver.host, memberId, 1)).toEqual([]);
     }
     // Contrast: an explicit send from the seat whose slot is used is refused with a notice.
-    driver.sendAs(first, { t: 'say', text: 'Refused' });
+    driver.sendAs(first, { t: 'say', text: 'refused' });
     expect(noticesOf(driver.host, humanIdOf(driver.game, first), 1)).toEqual([{ text: TOO_LATE, level: 'warn' }]);
   });
 });
@@ -515,7 +515,7 @@ describe('ENG-TURN-05 and ENG-TURN-06: drafts, settling, and the buzzer', () => 
 
     await driver.clock.advanceTo(start + 2_000);
     const before = countsOf(driver.host, others);
-    driver.sendAs(first, { t: 'say', text: 'Draft one', auto: true });
+    driver.sendAs(first, { t: 'say', text: 'draft one', auto: true });
     expect(noticesOf(driver.host, speaker, 1)).toEqual([]);
 
     await driver.clock.advanceTo(start + 2_000 + SETTLE_MS - 1);
@@ -523,7 +523,7 @@ describe('ENG-TURN-05 and ENG-TURN-06: drafts, settling, and the buzzer', () => 
     expect(lastPriv(driver.host, speaker).submitted).toBe(false);
 
     await driver.clock.advanceTo(start + 2_000 + SETTLE_MS);
-    expect(queued).toEqual([{ text: 'Draft one', source: 'draft', at: start + 3_200 }]);
+    expect(queued).toEqual([{ text: 'draft one', source: 'draft', at: start + 3_200 }]);
     // A settled draft sends nothing, not even a state to the speaker: "Sent" shows only after an explicit send (G queueDraft).
     expect(lastPriv(driver.host, speaker)).toMatchObject({ submitted: false, sentText: null });
     expect(noticesOf(driver.host, speaker, 1)).toEqual([]);
@@ -559,20 +559,20 @@ describe('ENG-TURN-05 and ENG-TURN-06: drafts, settling, and the buzzer', () => 
     const first = nth(humanSeatsOf(driver.game), 0);
     const speaker = humanIdOf(driver.game, first);
 
-    driver.sendAs(first, { t: 'say', text: 'Queued' });
+    driver.sendAs(first, { t: 'say', text: 'queued' });
     await driver.clock.advanceTo(start + TURN_MS - 500);
-    driver.sendAs(first, { t: 'say', text: 'Last words', auto: true });
-    expect(queued.map((call) => call.text)).toEqual(['Queued']);
+    driver.sendAs(first, { t: 'say', text: 'last words', auto: true });
+    expect(queued.map((call) => call.text)).toEqual(['queued']);
 
     await driver.clock.advanceTo(start + TURN_MS);
     expect(queued).toEqual([
-      { text: 'Queued', source: 'explicit', at: start + 0 },
-      { text: 'Last words', source: 'draft', at: start + TURN_MS },
+      { text: 'queued', source: 'explicit', at: start + 0 },
+      { text: 'last words', source: 'draft', at: start + TURN_MS },
     ]);
     // The reveal is allowed, so the speaker gets no strike notice. The last words are the revealed text.
     expect(noticesOf(driver.host, speaker, 1)).toEqual([{ text: SENT, level: 'info' }]);
     expect(revealsOf(driver.host, speaker)).toEqual([
-      { seat: first, text: 'Last words', blocked: false, passed: false, pointAt: null, at: start + TURN_MS },
+      { seat: first, text: 'last words', blocked: false, passed: false, pointAt: null, at: start + TURN_MS },
     ]);
   });
 
@@ -585,20 +585,20 @@ describe('ENG-TURN-05 and ENG-TURN-06: drafts, settling, and the buzzer', () => 
     const start = driver.clock.now();
     const first = nth(humanSeatsOf(driver.game), 0);
 
-    driver.sendAs(first, { t: 'say', text: 'Typing', auto: true });
+    driver.sendAs(first, { t: 'say', text: 'typing', auto: true });
     // Turn timer and settle timer.
     expect(driver.clock.pendingCount()).toBe(2);
     // The explicit send arrives before the draft settles at 1,200 ms, so it clears the draft.
     await driver.clock.advanceTo(start + 500);
-    driver.sendAs(first, { t: 'say', text: 'Final' });
+    driver.sendAs(first, { t: 'say', text: 'final' });
     // The explicit send cancelled the settle timer. Two timers remain: the turn's, and the screening deadline
     // that the explicit text started.
     expect(driver.clock.pendingCount()).toBe(2);
     await driver.clock.advanceTo(start + 500 + SETTLE_MS);
-    expect(queued.map((call) => call.text)).toEqual(['Final']);
+    expect(queued.map((call) => call.text)).toEqual(['final']);
 
     await driver.clock.advanceTo(start + TURN_MS);
-    expect(queued.map((call) => call.text)).toEqual(['Final']);
+    expect(queued.map((call) => call.text)).toEqual(['final']);
   });
 
   it('ENG-TURN-06: a draft typed after an explicit send replaces it once it settles', async () => {
@@ -610,13 +610,13 @@ describe('ENG-TURN-05 and ENG-TURN-06: drafts, settling, and the buzzer', () => 
     const start = driver.clock.now();
     const first = nth(humanSeatsOf(driver.game), 0);
 
-    driver.sendAs(first, { t: 'say', text: 'First' });
+    driver.sendAs(first, { t: 'say', text: 'first' });
     await driver.clock.advanceTo(start + 5_000);
-    driver.sendAs(first, { t: 'say', text: 'Second', auto: true });
+    driver.sendAs(first, { t: 'say', text: 'second', auto: true });
     await driver.clock.advanceTo(start + 5_000 + SETTLE_MS);
     expect(queued).toEqual([
-      { text: 'First', source: 'explicit', at: start },
-      { text: 'Second', source: 'draft', at: start + 5_000 + SETTLE_MS },
+      { text: 'first', source: 'explicit', at: start },
+      { text: 'second', source: 'draft', at: start + 5_000 + SETTLE_MS },
     ]);
   });
 
@@ -629,7 +629,7 @@ describe('ENG-TURN-05 and ENG-TURN-06: drafts, settling, and the buzzer', () => 
     const start = driver.clock.now();
     const first = nth(humanSeatsOf(driver.game), 0);
 
-    driver.sendAs(first, { t: 'say', text: 'Pending', auto: true });
+    driver.sendAs(first, { t: 'say', text: 'pending', auto: true });
     await driver.clock.advanceTo(start + 500);
     const sent = driver.host.publicLog.length;
     driver.game.abort();
@@ -659,7 +659,7 @@ describe('ENG-TURN-09 and ENG-TURN-10: silence, passed turns, and the strike not
     // The second speaker sends. Its message is allowed, so it reveals the text and the speaker gets no notice
     // other than the sent acknowledgment.
     await driver.clock.advanceTo(start + TURN_MS + 1_000);
-    driver.sendAs(secondSeat, { t: 'say', text: 'Hi' });
+    driver.sendAs(secondSeat, { t: 'say', text: 'hi' });
     await driver.clock.advanceTo(start + 2 * TURN_MS - 1);
     expect(noticesOf(driver.host, secondId, 1)).toEqual([{ text: SENT, level: 'info' }]);
 
@@ -668,7 +668,7 @@ describe('ENG-TURN-09 and ENG-TURN-10: silence, passed turns, and the strike not
     expect(noticesOf(driver.host, firstId, 1)).toEqual([]);
     expect(revealsOf(driver.host, secondId)[1]).toEqual({
       seat: secondSeat,
-      text: 'Hi',
+      text: 'hi',
       blocked: false,
       passed: false,
       pointAt: null,
@@ -695,6 +695,7 @@ describe('ENG-TURN-07, ENG-AI-01, ENG-AI-02, ENG-TRANS-05: the AI speaker', () =
       'day',
       'living',
       'maxChars',
+      'othersLines',
       'round',
       'signal',
       'totalRounds',
@@ -750,19 +751,19 @@ describe('ENG-TURN-07, ENG-AI-01, ENG-AI-02, ENG-TRANS-05: the AI speaker', () =
     const [firstAi, secondAi] = driver.aiSeats;
 
     // Cleaning removes the punctuation the table does not keep, and the queue holds the cleaned text.
-    expect(queued).toEqual([{ text: 'Hello there', source: 'ai', at: start }]);
+    expect(queued).toEqual([{ text: 'hello there', source: 'ai', at: start }]);
     await driver.clock.advanceTo(start + TURN_MS);
     await driver.clock.advanceTo(start + 2 * TURN_MS);
     expect(queued).toHaveLength(1);
     expect(revealsOf(driver.host, humanIdOf(driver.game, nth(humanSeatsOf(driver.game), 0)))).toEqual([
-      { seat: firstAi, text: 'Hello there', blocked: false, passed: false, pointAt: null, at: start + TURN_MS },
+      { seat: firstAi, text: 'hello there', blocked: false, passed: false, pointAt: null, at: start + TURN_MS },
       { seat: secondAi, text: null, blocked: false, passed: true, pointAt: null, at: start + 2 * TURN_MS },
     ]);
   });
 
   it('ENG-AI-02 ENG-AI-05: an answer that arrives after its 28,000 ms budget is silence, and the call is aborted', async () => {
     const world: ClockRef = { clock: null };
-    const scripted = scriptedBrainFactory({ behaviors: { speak: answerAfter(world, 29_000, 'Too slow'), statusVote: false } });
+    const scripted = scriptedBrainFactory({ behaviors: { speak: answerAfter(world, 29_000, 'too slow'), statusVote: false } });
     let queued: QueueCall[] = [];
     const driver = voteGame({ mode: 'ai', humans: 4, ais: 2, seed: 39, brain: scripted.factory });
     world.clock = driver.clock;
@@ -812,9 +813,9 @@ describe('ENG-TURN-07, ENG-AI-01, ENG-AI-02, ENG-TRANS-05: the AI speaker', () =
     const before = countsOf(driver.host, members);
 
     await driver.clock.advanceTo(start + 1_000);
-    gate.release('Hello there');
+    gate.release('hello there');
     await settle();
-    expect(queued).toEqual([{ text: 'Hello there', source: 'ai', at: start + 1_000 }]);
+    expect(queued).toEqual([{ text: 'hello there', source: 'ai', at: start + 1_000 }]);
     expect(receivedSince(driver.host, members, before)).toEqual([]);
   });
 
@@ -831,7 +832,7 @@ describe('ENG-TURN-07, ENG-AI-01, ENG-AI-02, ENG-TRANS-05: the AI speaker', () =
 
     await driver.clock.advanceTo(start + 1_000);
     killSeats(driver.game, [speaker]);
-    gate.release('Too late to matter');
+    gate.release('too late to matter');
     await settle();
     expect(queued).toEqual([]);
   });
@@ -847,9 +848,9 @@ describe('ENG-TURN-07, ENG-AI-01, ENG-AI-02, ENG-TRANS-05: the AI speaker', () =
     const start = driver.clock.now();
 
     await driver.clock.advanceTo(start + 1_000);
-    gate.release('In time');
+    gate.release('in time');
     await settle();
-    expect(queued).toEqual([{ text: 'In time', source: 'ai', at: start + 1_000 }]);
+    expect(queued).toEqual([{ text: 'in time', source: 'ai', at: start + 1_000 }]);
   });
 
   it('ENG-AI-06 ENG-LIFE-07: with no Audience an AI turn starts no call, runs its full clock, and reveals passed; calls resume at the next turn', async () => {

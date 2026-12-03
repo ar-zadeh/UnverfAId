@@ -291,7 +291,7 @@ When the ice breaker is off, or on later days, the day opens with `dayDiscussion
 `speakingOrder(livingSeats, dayNumber)` (`src/server/logic.ts`): the living seats in ascending order, rotated so that the start moves one place each day: `offset = (day − 1) mod livingCount`. Each discussion round goes through the whole order. Skip any seat that is no longer alive when its turn is reached, even if it
 appeared in the order generated earlier.
 
-**An AI always opens when the humans are in disguise.** With `infiltratorSide = 'humans'`, the start of the day's order moves forward to the next AI seat when the rotated start is a human. The same order drives the ice breaker, every discussion round, the challenge rule's next speaker and `upcomingSpeakers`.
+**The Hunters' kind always opens.** The start of the day's order moves forward to the next seat of the Hunters' kind: a human when the AI are in disguise, an AI when the humans are. The same order drives the ice breaker, every discussion round, the challenge rule's next speaker and `upcomingSpeakers`.
 
 ### 7.2 One turn
 
@@ -309,14 +309,16 @@ appeared in the order generated earlier.
 Everything said at the table, typed or generated, goes through `cleanMessage(text, maxChars)` (`src/shared/protocol.ts`) on the server:
 
 1. Remove control characters (code points 0–8, 11–31 and 127).
-2. `stripPunctuation` (`src/shared/protocol.ts`):
+2. `normaliseTyping` (`src/shared/protocol.ts`): `stripPunctuation`, then lowercase. `stripPunctuation`:
    - `…` becomes `...`;
    - apostrophes and look-alikes (`' ‘ ’ ʼ ` ´`) are deleted, so "don't" becomes "dont";
    - every other punctuation mark (Unicode `\p{P}`), maths symbol (`\p{Sm}`), currency sign (`\p{Sc}`) and `^` becomes a space, **except the dot**;
    - runs of spaces collapse to one.
-3. Collapse all whitespace to single spaces, trim, cut to `maxMessageChars`.
 
-Letters, digits, emoji and dots survive. This is so nobody can be spotted by punctuation style. The client applies the same stripping while you type. Fixed Narrator announcements keep their punctuation.
+   Then every capital letter becomes lowercase.
+3. Collapse all whitespace to single spaces, trim, cut to `maxMessageChars` (the cut comes after lowercasing).
+
+Letters, digits, emoji and dots survive, all in lowercase. This is so nobody can be spotted by punctuation style or capitals, human or AI. The client applies the same `normaliseTyping` while you type, so the box and the server never disagree. Fixed Narrator announcements, the ice breaker question, codenames and the interface text keep their punctuation and capitals ([build/19](19-lowercase-and-colloquial-ai.md)).
 
 ### 7.4 Screening and the reveal
 

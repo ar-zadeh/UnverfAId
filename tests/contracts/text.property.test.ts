@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { cleanMessage, stripPunctuation } from '../../src/shared/protocol.js';
 
 // Generators and oracles here are independent of the module under test. The oracles follow
-// build/03-game-rules.md section 7.3 and CON-TEXT-01 to CON-TEXT-03.
+// build/03-game-rules.md section 7.3 and CON-TEXT-01 to CON-TEXT-03. Messages are also lowercased (build/19).
 
 const RUNS = { numRuns: 300 };
 const THUMBS_UP_FOR_PROPERTY = '\u{1F44D}';
@@ -83,13 +83,13 @@ function isLoneSurrogateItem(item: string): boolean {
   return code >= 0xd800 && code <= 0xdfff;
 }
 
-/** Normalized input for Property 7: controls and lone surrogates removed, punctuation applied, whitespace collapsed. */
+/** Normalized input for Property 7: controls and lone surrogates removed, punctuation applied, lowercased, whitespace collapsed. */
 function normalizedInput(input: string): string {
   const kept = Array.from(input).filter((item) => {
     if (isLoneSurrogateItem(item)) return false;
     return !(item.length === 1 && isControl(item.charCodeAt(0)));
   });
-  return oracleStrip(kept.join('')).replace(/\s+/gu, ' ').trim();
+  return oracleStrip(kept.join('')).toLowerCase().replace(/\s+/gu, ' ').trim();
 }
 
 function isSubsequence(small: readonly string[], big: readonly string[]): boolean {
@@ -142,6 +142,9 @@ describe('CON-TEXT-03 to CON-TEXT-06: cleanMessage invariants', () => {
 
         // No leading or trailing whitespace, including after a cut that lands on a space.
         expect(/^\s|\s$/u.test(out)).toBe(false);
+
+        // Lowercase throughout: lowering it again changes nothing.
+        expect(out.toLowerCase()).toBe(out);
 
         // No run of two whitespace characters.
         expect(/\s\s/u.test(out)).toBe(false);

@@ -234,7 +234,8 @@ All in `src/shared/protocol.ts`, used by both server and client:
 | `SESSION_REPLACED_CLOSE_CODE = 4001` | replaced-tab close code |
 | `DEFAULT_CONFIG`, `CONFIG_LIMITS` | settings ([03 §2.1](03-game-rules.md#21-settings-gameconfig)) |
 | `stripPunctuation(text)` | delete apostrophes, turn every other punctuation/symbol except dots into a space |
-| `cleanMessage(text, max)` | control chars out, `stripPunctuation`, collapse whitespace, trim, cut |
+| `normaliseTyping(text)` | `stripPunctuation(text).toLowerCase()`: what the table sees of typed text; the compose box applies it as you type ([build/19](19-lowercase-and-colloquial-ai.md)) |
+| `cleanMessage(text, max)` | control chars out, `normaliseTyping` (punctuation out, then lowercase), collapse whitespace, trim, cut; every message is lowercase |
 | `MARKER_NAMES` | the word for each of the 16 marker colours |
 | `describeLook(look)` | "the player with a red name marker" |
 | `colorName(hex)` | rough colour word for any hex (fallback for `describeLook`) |
