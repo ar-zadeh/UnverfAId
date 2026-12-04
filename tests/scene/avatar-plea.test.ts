@@ -96,7 +96,9 @@ describe('the plea on the supplied avatars (build/21)', () => {
         });
         previous = bones.map((bone) => bone.quaternion.clone());
       }
-      // After the bridge the arms play the fall clip exactly, as a rig that never pleaded would.
+      // After the bridge the arms play the fall clip exactly, as a rig that never pleaded would. The loop's
+      // last frame is 3392 ms, so pose the played rig at 3400 ms too, the moment the fresh rig is posed.
+      frame(3_400, variant);
       const fresh = setUp(spec);
       fresh.frame(3_400, variant);
       PLEAD_ARM_BONES.forEach((name, i) => {
