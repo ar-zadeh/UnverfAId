@@ -1,8 +1,16 @@
 Original pre-hatch pleading animation
 Created: 2026-11-09 for AI Against Humanity
+Arms rekeyed: build/21 (pleading hands), for the same project
 
-The PLEAD_TIMES and PLEAD_CLIP animation keyframes in
+The PLEAD_TIMES, PLEAD_CLIP and PLEAD_ARM_KEYS animation keyframes in
 src/client/scene/fallAnimation.ts were created specifically for this project.
+PLEAD_CLIP keys the chest lean and the head shake in degrees. PLEAD_ARM_KEYS
+keys the arms as chest-space directions (upper arm, forearm, hand and the
+fallback figure's arm) that the rig aims its arm bones along: the hands rise
+in front of the chest, palms facing, pump three times, then lift for a last
+appeal. They replace the earlier arm angle channels (shoulder, out, twist,
+elbow, wrist), which turned about the rigs' local bone axes and sank the hands
+into the body.
 The final appealing pose flows directly into the fall with a 420 ms blend;
 there is no idle reset or separate latch wait between the two actions.
 No motion-capture recordings, third-party animation clips or animation packs

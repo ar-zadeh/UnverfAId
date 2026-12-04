@@ -1,21 +1,31 @@
 // 06-scene-and-audio: deterministic animation samplers, the shared elimination timeline, first-person
 // maths, and the CRT's internal size.
 import { describe, expect, it } from 'vitest';
+import { Vector3 } from 'three';
 import { internalSize, SCAN_LINES } from '../../src/client/scene/crt.js';
 import {
   CHANNELS,
   Curve,
   FALL_TIMES,
   FALL_VARIANTS,
+  PLEAD_ARM_KEYS,
+  PLEAD_CLIP,
   PLEAD_TIMES,
   createFallPose,
   fallBoneEulers,
   fallLimbDirections,
   fallVariantForSeat,
   sampleFallPose,
+  samplePleadArms,
 } from '../../src/client/scene/fallAnimation.js';
 import { EyeView, MAX_PITCH, MAX_YAW, MIN_PITCH, wrapToPi } from '../../src/client/scene/firstPerson.js';
-import { createTalkingPose, sampleMouth, sampleTalkingPose } from '../../src/client/scene/talkingAnimation.js';
+import {
+  REST_LOWER_LEFT,
+  REST_UPPER_LEFT,
+  createTalkingPose,
+  sampleMouth,
+  sampleTalkingPose,
+} from '../../src/client/scene/talkingAnimation.js';
 import * as timeline from '../../src/client/scene/timeline.js';
 import { openProgress, warningOpacity, leafAngle } from '../../src/client/scene/trapdoor.js';
 
@@ -79,9 +89,15 @@ describe('plea and fall poses', () => {
     const before = sampleFallPose(2_784, variant).pose;
     const after = sampleFallPose(2_816, variant).pose;
     for (const channel of CHANNELS) expect(Math.abs(after[channel] - before[channel])).toBeLessThan((6 * Math.PI) / 180);
-    // The hands are still raised at support loss: the plea does not reset to rest first.
-    const atLoss = sampleFallPose(2_800, variant).pose;
-    expect(Math.abs(atLoss.elbowL)).toBeGreaterThan(1);
+    // The hands are still raised at support loss: the plea's arms hold the last appeal, and the arms are
+    // handed over to the fall clip over the 420 ms bridge instead of restarting from rest.
+    const atLoss = sampleFallPose(2_800, variant);
+    expect(atLoss.arms.lowerL.y).toBeGreaterThan(0.3);
+    expect(atLoss.arms.lowerR.y).toBeGreaterThan(0.3);
+    expect(atLoss.armHandoff).toBe(0);
+    expect(sampleFallPose(2_799, variant).armHandoff).toBe(0);
+    expect(sampleFallPose(2_800 + 210, variant).armHandoff).toBeCloseTo(0.5, 6);
+    expect(sampleFallPose(2_800 + 420, variant).armHandoff).toBe(1);
   });
 
   it('drops the whole character 10 m down the shaft only after support is lost', () => {
@@ -112,6 +128,116 @@ describe('plea and fall poses', () => {
     expect(rest.armL.x).toBeGreaterThan(0);
     expect(rest.armR.x).toBeLessThan(0);
     expect(rest.legL.y).toBeCloseTo(-1, 9);
+  });
+});
+
+describe("the plea's arms (build/21)", () => {
+  const unit = (v: { x: number; y: number; z: number }): Vector3 => new Vector3(v.x, v.y, v.z).normalize();
+
+  it('keys the arms as directions, not channels, starting from the resting arms', () => {
+    expect(PLEAD_ARM_KEYS).toHaveLength(PLEAD_TIMES.length);
+    for (const channel of ['shoulderL', 'shoulderR', 'outL', 'outR', 'twistL', 'twistR', 'elbowL', 'elbowR', 'wristL', 'wristR'] as const) {
+      expect(PLEAD_CLIP[channel]).toBeUndefined();
+      expect(sampleFallPose(1_400, 'forward').pose[channel]).toBeCloseTo(0, 12);
+    }
+    const start = samplePleadArms(0);
+    expect(start.upperL.distanceTo(unit(REST_UPPER_LEFT))).toBeLessThan(1e-9);
+    expect(start.lowerL.distanceTo(unit(REST_LOWER_LEFT))).toBeLessThan(1e-9);
+    expect(start.upperR.distanceTo(unit({ ...REST_UPPER_LEFT, x: -REST_UPPER_LEFT.x }))).toBeLessThan(1e-9);
+    expect(start.handAim).toBe(0);
+    expect(start.figureL.distanceTo(new Vector3(0.25, -1, 0.15).normalize())).toBeLessThan(1e-9);
+  });
+
+  it('mirrors the right arm from the left and holds the last appeal after support loss', () => {
+    for (let ms = 0; ms <= 2_800; ms += 40) {
+      const arms = samplePleadArms(ms);
+      for (const [left, right] of [
+        [arms.upperL, arms.upperR],
+        [arms.lowerL, arms.lowerR],
+        [arms.handL, arms.handR],
+        [arms.figureL, arms.figureR],
+      ] as const) {
+        expect(left.length()).toBeCloseTo(1, 9);
+        expect(right.x).toBeCloseTo(-left.x, 12);
+        expect(right.y).toBeCloseTo(left.y, 12);
+        expect(right.z).toBeCloseTo(left.z, 12);
+      }
+    }
+    const last = samplePleadArms(2_800);
+    const later = sampleFallPose(3_300, 'left').arms;
+    expect(later.lowerL.distanceTo(last.lowerL)).toBeLessThan(1e-12);
+    expect(later.upperR.distanceTo(last.upperR)).toBeLessThan(1e-12);
+  });
+
+  it('raises the hands in front of the chest by 616 ms and pumps them three times', () => {
+    const raised = samplePleadArms(616);
+    // Upper arms forward and a little out, forearms rising inward and forward, hands up and forward.
+    expect(raised.upperL.z).toBeGreaterThan(0.5);
+    expect(raised.upperL.x).toBeGreaterThan(0);
+    expect(raised.lowerL.y).toBeGreaterThan(0.3);
+    expect(raised.lowerL.z).toBeGreaterThan(0.6);
+    expect(raised.lowerL.x).toBeLessThan(0);
+    expect(raised.handL.y).toBeGreaterThan(0.5);
+    expect(raised.handL.z).toBeGreaterThan(0.5);
+    expect(raised.handAim).toBeCloseTo(1, 9);
+    const lift = (ms: number): number => samplePleadArms(ms).lowerL.y;
+    const dips: number[] = [];
+    for (let ms = 630; ms < 2_800; ms += 10) if (lift(ms - 10) > lift(ms) && lift(ms) <= lift(ms + 10)) dips.push(ms);
+    expect(dips).toHaveLength(3);
+    for (let ms = 616; ms <= 2_800; ms += 10) expect(lift(ms)).toBeGreaterThan(0.1);
+  });
+
+  it('keeps the fallback figure hands up in front of its chest, clear of its body, head and each other', () => {
+    // The figure in character.ts: arm pivots at (+-0.4, 1.18, 0), a 0.58 m arm 0.06 thick at the pivot
+    // and 0.07 at the hand, a 0.08 hand sphere 0.6 along it, a body capsule of radius 0.32 around
+    // y 0.605 to 1.155, and a 0.28 head sphere at y 1.47.
+    const body = (p: Vector3): number => p.distanceTo(new Vector3(0, Math.min(1.155, Math.max(0.605, p.y)), 0));
+    const head = new Vector3(0, 1.47, 0);
+    for (let ms = 620; ms < 2_800; ms += 10) {
+      const arms = samplePleadArms(ms);
+      const limbs = fallLimbDirections(createFallPose(), arms, 0);
+      const hands: Vector3[] = [];
+      for (const [sign, direction] of [
+        [1, limbs.armL],
+        [-1, limbs.armR],
+      ] as const) {
+        const pivot = new Vector3(0.4 * sign, 1.18, 0);
+        const hand = pivot.clone().addScaledVector(direction, 0.6);
+        hands.push(hand);
+        expect(hand.z, `hand depth at ${ms} ms`).toBeGreaterThan(0.32 + 0.08);
+        expect(hand.y, `hand height at ${ms} ms`).toBeGreaterThan(0.88);
+        expect(hand.y).toBeLessThan(1.47);
+        expect(body(hand)).toBeGreaterThan(0.32 + 0.08);
+        expect(hand.distanceTo(head)).toBeGreaterThan(0.28 + 0.08);
+        expect(hand.x * sign).toBeGreaterThan(0);
+        // The outer half of the arm, the figure's forearm, stays out of the body.
+        for (let f = 0.5; f <= 1; f += 0.05) {
+          const point = pivot.clone().addScaledVector(direction, 0.6 * f);
+          expect(body(point), `arm at ${f.toFixed(2)} at ${ms} ms`).toBeGreaterThan(0.32 + 0.06 + 0.01 * f);
+        }
+      }
+      const gap = hands[0]!.distanceTo(hands[1]!);
+      expect(gap).toBeGreaterThan(2 * 0.08);
+      expect(gap).toBeLessThan(0.4);
+    }
+  });
+
+  it('hands the fallback figure arms from the plea to the fall clip over the bridge', () => {
+    const pose = createFallPose();
+    const atLoss = sampleFallPose(2_800, 'forward', pose);
+    const start = fallLimbDirections(atLoss.pose, atLoss.arms, atLoss.armHandoff);
+    expect(start.armL.distanceTo(samplePleadArms(2_800).figureL)).toBeLessThan(1e-9);
+    const end = sampleFallPose(2_800 + 420, 'forward');
+    const after = fallLimbDirections(end.pose, end.arms, end.armHandoff);
+    expect(after.armL.distanceTo(fallLimbDirections(end.pose).armL)).toBeLessThan(1e-9);
+    let previous = start.armR.clone();
+    for (let ms = 2_816; ms <= 3_300; ms += 16) {
+      const sample = sampleFallPose(ms, 'forward');
+      const arm = fallLimbDirections(sample.pose, sample.arms, sample.armHandoff).armR;
+      // A snap would turn the arm 1.5 to 2 rad at once.
+      expect(arm.angleTo(previous), `figure arm step at ${ms} ms`).toBeLessThan(0.4);
+      previous = arm;
+    }
   });
 });
 

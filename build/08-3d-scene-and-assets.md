@@ -1199,10 +1199,10 @@ Both calls are idempotent, so repeated snapshots never restart anything; a recon
 
 | Time (ms from the start) | What happens |
 | --- | --- |
-| 0 – 2800 | The plea: hands come up and together, the head shakes, then the hands reach urgently toward the table. Feet stay planted; the hatch stays shut; the warning strips pulse |
+| 0 – 2800 | The plea: the hands come up in front of the chest, close together with the palms facing, and pump three times while the head shakes; then they lift a little for a last appeal. Feet stay planted; the hatch stays shut; the warning strips pulse |
 | 0 – 250 | The pose blends from wherever the character was into the clip (`smoothstep(elapsed, 0, 250)`) |
 | 2800 | Support lost: the hatch leaves drop open in 280 ms (ease-out cubic); the character starts to fall |
-| 2800 – 3220 | A 420 ms bridge from the plea's final pose straight into the fall clip's pose at 0.42 s |
+| 2800 – 3220 | A 420 ms bridge from the plea's final pose straight into the fall clip's pose at 0.42 s; the arms start from their rotation on the last plea frame |
 | 2800 – 4250 | Height `−10·d²` with `d = (elapsed − 2800)/1450`: 10 m down the 11 m shaft |
 | 4250 | Character hidden |
 | 4950 | End of the camera shot (`ELIMINATION_DURATION_MS`) |
@@ -1211,20 +1211,29 @@ The fall variant is fixed per seat: `FALL_VARIANTS[seat % 5]` with `FALL_VARIANT
 
 **Curves.** Each channel is a list of key values in **degrees** at key times, played as a cubic Hermite curve with shape-preserving slopes: the slope at an inner key is 0 where the neighbouring segments change direction, else `sign · min(|rate before|, |rate after|)`; the end keys have slope 0. Sampling clamps the local parameter, so the curve holds its last value. Values are converted to radians on output.
 
-**Timelines.** The plea uses `PLEAD_TIMES = [0, 0.1, 0.22, 0.34, 0.44, 0.55, 0.66, 0.78, 0.88, 1] × 2.8 s`. The falls use `TIMES = [−0.75, −0.12, 0, 0.08, 0.17, 0.28, 0.42, 0.62, 0.88, 1.16, 1.45]` seconds relative to support loss (the keys before 0 only shape the slopes). From 2800 ms the fall clip is sampled at `(elapsed − 2800)/1000` s, but for the first 420 ms (`PLEAD_TO_FALL_MS`) each channel is instead `h00(j)·takeoff + h01(j)·target + h11(j)·0.42·tangent`, where j = (elapsed − 2800)/420, takeoff = the plea's final value, target = the fall clip at 0.42 s and tangent = its slope there (central difference over ±1 ms). The start tangent is zero, so the hands stay raised and never restart from rest.
+**Timelines.** The plea uses `PLEAD_TIMES = [0, 0.1, 0.22, 0.34, 0.44, 0.55, 0.66, 0.78, 0.88, 1] × 2.8 s`. The falls use `TIMES = [−0.75, −0.12, 0, 0.08, 0.17, 0.28, 0.42, 0.62, 0.88, 1.16, 1.45]` seconds relative to support loss (the keys before 0 only shape the slopes). From 2800 ms the fall clip is sampled at `(elapsed − 2800)/1000` s, but for the first 420 ms (`PLEAD_TO_FALL_MS`) each channel is instead `h00(j)·takeoff + h01(j)·target + h11(j)·0.42·tangent`, where j = (elapsed − 2800)/420, takeoff = the plea's final value, target = the fall clip at 0.42 s and tangent = its slope there (central difference over ±1 ms). The start tangent is zero. The plea's arm channels are 0, because its arms are aimed (below). So on a rig each arm bone (`PLEAD_ARM_BONES`: `upperarm`, `lowerarm` and `hand` on both sides) is instead `slerp(last plea rotation, fall rotation, smoothstep((elapsed − 2800)/420))`, where the last plea rotation is the bone's actual rotation on the latest plea frame; the fallback figure's arms lerp from the plea's last figure directions to the channel directions by the same weight. The hands stay raised and never restart from rest.
 
-**Keyframes** (degrees). Plea:
+**Keyframes** (degrees). Plea, body and head (the arm channels stay 0 through the plea):
 
 ```
-chestPitch [0, 2, 5, 8, 7, 9, 9, 10, 11, 12]          shoulderL [0, 12, 32, 38, 36, 38, 39, 43, 48, 55]
-chestYaw   [0, 0, -2, 2, -2, 1, 0, 0, 0, 0]           shoulderR [0, 8, 28, 34, 37, 35, 38, 41, 46, 52]
-head       [0, -3, -9, -7, -11, -8, -10, -9, -11, -13] outL     [0, -2, -8, -12, -11, -12, -11, -9, -7, -5]
-headYaw    [0, 0, -10, 12, -12, 7, -2, 0, 0, 0]        outR      [0, -1, -7, -10, -12, -11, -12, -10, -8, -6]
-headRoll   [0, 0, -2, 3, -3, 2, -1, 0, 0, 0]           twistL    [0, 3, 10, 16, 14, 16, 15, 12, 9, 5]
-elbowL     [0, 24, 78, 98, 96, 98, 96, 90, 82, 74]     twistR    [0, -2, -9, -14, -16, -14, -15, -12, -9, -5]
-elbowR     [0, 18, 70, 94, 98, 96, 98, 94, 86, 78]     wristL    [0, 4, 12, 18, 16, 18, 17, 14, 10, 6]
-                                                       wristR    [0, 3, 10, 15, 18, 16, 18, 15, 11, 7]
+chestPitch [0, 2, 5, 8, 7, 9, 9, 10, 11, 12]
+chestYaw   [0, 0, -2, 2, -2, 1, 0, 0, 0, 0]
+head       [0, -3, -9, -7, -11, -8, -10, -9, -11, -13]
+headYaw    [0, 0, -10, 12, -12, 7, -2, 0, 0, 0]
+headRoll   [0, 0, -2, 3, -3, 2, -1, 0, 0, 0]
 ```
+
+Plea arms (`PLEAD_ARM_KEYS`, [build/21](21-pleading-hands.md)). The supplied rigs' local bone axes are not character axes (the upper arm's local x points backward on the left arm and forward on the right), so the plea does not rotate the arms by channels. It keys, at the same `PLEAD_TIMES`, unnormalised directions for the character's left arm in chest space (character space, +x the character's left, +y up, +z forward, turned by spine_03's rotation away from its rest); the right arm mirrors x. Each component is a shape-preserving curve, and the sampled vector is normalised. On a rig, `aimBone` points `upperarm` at `lowerarm`, `lowerarm` at `hand` and `hand` at `middle_01` along them (the hand's aim is applied by `handAim`, slerping from its rest), the same way the talking and thumbs poses aim the arms. The fallback figure's one-piece arm points along `figure`.
+
+| Key | Times (× 2.8 s) | upper | lower | hand | handAim | figure |
+| --- | --- | --- | --- | --- | --- | --- |
+| rest | 0 | (0.2, −1, 0.08) | (0.08, −1, 0.16) | (0.08, −1, 0.16) | 0 | (0.25, −1, 0.15) |
+| rise | 0.1 | (0.29, −1, 0.45) | (0.04, −0.45, 0.9) | (0.02, −0.3, 0.95) | 0.5 | (0.1, −0.5, 0.86) |
+| up | 0.22, 0.44, 0.66, 0.88 | (0.28, −1, 0.95) | (−0.52, 0.35, 0.78) | (−0.2, 0.7, 0.71) | 1 | (−0.42, 0.12, 0.9) |
+| down (a pump) | 0.34, 0.55, 0.78 | (0.28, −1, 1.03) | (−0.5, 0.16, 0.85) | (−0.2, 0.5, 0.86) | 1 | (−0.4, −0.05, 0.92) |
+| last appeal | 1 | (0.28, −1, 0.98) | (−0.5, 0.42, 0.76) | (−0.2, 0.76, 0.65) | 1 | (−0.42, 0.2, 0.88) |
+
+The rest key is the relaxed stance (`REST_UPPER_LEFT`, `REST_LOWER_LEFT`, and the figure's idle arm), so the plea starts from it. Hands up, the elbows sit forward of the chest and outside the shoulders, the forearms rise inward, and the hands point up and forward with the palms facing each other and a little up.
 
 Falls (11 keys each; channels not listed are 0):
 
@@ -1302,9 +1311,9 @@ vertical:
 | `calf_l/r` | knee | 0 | 0 |
 | `foot_l/r` | ankle | 0 | 0 |
 
-Elbows and knees bend only about their hinge (x); opening and twisting happen at the shoulders and hips. The pose also gives `height`, `pitch = roll = 0` for the whole group, `headPitch` and `headRoll`, and limb directions for the fallback figure: upper arm `normalize(−0.2·sign, −1, 0.08)` rotated by Euler(−shoulder, 0, −sign·out), upper leg `(0, −1, 0)` rotated by Euler(−hip, 0, 0).
+Elbows and knees bend only about their hinge (x); opening and twisting happen at the shoulders and hips. During the plea the arm bones skip this table and are aimed instead (above). The pose also gives `height`, `pitch = roll = 0` for the whole group, `headPitch` and `headRoll`, and limb directions for the fallback figure: upper arm `normalize(−0.2·sign, −1, 0.08)` rotated by Euler(−shoulder, 0, −sign·out) (during the plea, the plea's `figure` direction instead), upper leg `(0, −1, 0)` rotated by Euler(−hip, 0, 0).
 
-**Applying it** (`animateFall`, `src/client/scene/character.ts`): `group.position.y = height`; the avatar's breathing scale is cancelled; each `FALL_BONES` bone found on the rig is `slerp(start, rest × poseRotation, blend)`; the fallback arm pivots slerp from their start toward the pose's arm directions, its leg pivots take the leg directions directly, and its head slerps toward Euler(headPitch, 0, headRoll). The supplied keyframe design is documented as original authored animation, with a CC0 dedication for the plea; retain that provenance when using it and separately license substituted animation packs.
+**Applying it** (`animateFall`, `src/client/scene/character.ts`): `group.position.y = height`; the avatar's breathing scale is cancelled; each `FALL_BONES` bone found on the rig is `slerp(start, rest × poseRotation, blend)`, except the arm bones during the plea, which are aimed and then `slerp(start, aimed, blend)`, and the arm bones in the bridge (above); the fallback arm pivots slerp from their start toward the pose's arm directions, its leg pivots take the leg directions directly, and its head slerps toward Euler(headPitch, 0, headRoll). The supplied keyframe design is documented as original authored animation, with a CC0 dedication for the plea; retain that provenance when using it and separately license substituted animation packs.
 
 ### 6.15 The game-over reveal on the table
 

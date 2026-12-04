@@ -1,13 +1,17 @@
-// The plea and the fall (build/08 section 6.14). A vote-out is one continuous action: the plea
-// (hands up, head shaking, hatch shut) for 2800 ms, then support is lost and one of five fall
-// variants plays. All motion is computed from keyframes in degrees, played as shape-preserving cubic
-// Hermite curves, and converted to radians on output.
+// The plea and the fall (build/08 section 6.14, build/21). A vote-out is one continuous action: the
+// plea (hands up in front of the chest, head shaking, hatch shut) for 2800 ms, then support is lost and
+// one of five fall variants plays. Body and head motion is computed from keyframes in degrees, played
+// as shape-preserving cubic Hermite curves, and converted to radians on output. The plea's arms are
+// keyed as character-space directions instead (PLEAD_ARM_KEYS), because the supplied rigs' local bone
+// axes differ from character axes; the rig aims its arm bones along them.
 //
-// Provenance: the PLEAD_TIMES / PLEAD_CLIP keyframes were created for this project and are dedicated
-// to the public domain under CC0 1.0 (see assets/pleading-animation-LICENSE.txt). The fall clips are
-// original authored animation as well; no motion-capture or third-party animation packs are used.
+// Provenance: the PLEAD_TIMES / PLEAD_CLIP / PLEAD_ARM_KEYS keyframes were created for this project and
+// are dedicated to the public domain under CC0 1.0 (see assets/pleading-animation-LICENSE.txt). The
+// fall clips are original authored animation as well; no motion-capture or third-party animation packs
+// are used.
 
 import { Euler, Vector3 } from 'three';
+import { REST_LOWER_LEFT, REST_UPPER_LEFT } from './talkingAnimation.js';
 import { CHARACTER_GONE_MS, DROP_DELAY_MS, DROP_DURATION_MS } from './timeline.js';
 
 export const CHANNELS = [
@@ -100,24 +104,68 @@ const PLEAD_UNITS = [0, 0.1, 0.22, 0.34, 0.44, 0.55, 0.66, 0.78, 0.88, 1];
 /** Plea key times in seconds. */
 export const PLEAD_TIMES: readonly number[] = PLEAD_UNITS.map((u) => u * (DROP_DELAY_MS / 1000));
 
-/** Plea keyframes in degrees. Channels not listed are 0. */
+/**
+ * Plea keyframes in degrees for the body and head. Channels not listed are 0: the arm channels stay 0
+ * through the plea, because the arms follow PLEAD_ARM_KEYS.
+ */
 export const PLEAD_CLIP: Readonly<Partial<Record<Channel, readonly number[]>>> = {
   chestPitch: [0, 2, 5, 8, 7, 9, 9, 10, 11, 12],
   chestYaw: [0, 0, -2, 2, -2, 1, 0, 0, 0, 0],
   head: [0, -3, -9, -7, -11, -8, -10, -9, -11, -13],
   headYaw: [0, 0, -10, 12, -12, 7, -2, 0, 0, 0],
   headRoll: [0, 0, -2, 3, -3, 2, -1, 0, 0, 0],
-  elbowL: [0, 24, 78, 98, 96, 98, 96, 90, 82, 74],
-  elbowR: [0, 18, 70, 94, 98, 96, 98, 94, 86, 78],
-  shoulderL: [0, 12, 32, 38, 36, 38, 39, 43, 48, 55],
-  shoulderR: [0, 8, 28, 34, 37, 35, 38, 41, 46, 52],
-  outL: [0, -2, -8, -12, -11, -12, -11, -9, -7, -5],
-  outR: [0, -1, -7, -10, -12, -11, -12, -10, -8, -6],
-  twistL: [0, 3, 10, 16, 14, 16, 15, 12, 9, 5],
-  twistR: [0, -2, -9, -14, -16, -14, -15, -12, -9, -5],
-  wristL: [0, 4, 12, 18, 16, 18, 17, 14, 10, 6],
-  wristR: [0, 3, 10, 15, 18, 16, 18, 15, 11, 7],
 };
+
+export type Direction = readonly [number, number, number];
+
+/**
+ * One plea arm key for the character's LEFT arm; the right arm mirrors x. Directions are unnormalised,
+ * in chest space: character space (+x the character's left, +y up, +z forward) turned with the chest's
+ * lean, so the hands stay in front of the chest while it bows.
+ */
+export interface PleadArmKey {
+  /** Upper arm, shoulder to elbow. */
+  upper: Direction;
+  /** Forearm, elbow to wrist. */
+  lower: Direction;
+  /** Hand, wrist to middle knuckle. Applied with `handAim`. */
+  hand: Direction;
+  /** 0 keeps the wrist as it is at rest; 1 points the hand along `hand`. */
+  handAim: number;
+  /** The fallback figure's one-piece arm, shoulder pivot to hand. */
+  figure: Direction;
+}
+
+const PLEAD_REST: PleadArmKey = {
+  upper: [REST_UPPER_LEFT.x, REST_UPPER_LEFT.y, REST_UPPER_LEFT.z],
+  lower: [REST_LOWER_LEFT.x, REST_LOWER_LEFT.y, REST_LOWER_LEFT.z],
+  hand: [REST_LOWER_LEFT.x, REST_LOWER_LEFT.y, REST_LOWER_LEFT.z],
+  handAim: 0,
+  // The fallback figure's idle left arm (IDLE_LEFT in character.ts).
+  figure: [0.25, -1, 0.15],
+};
+/** On the way up: elbows swing forward and out, forearms come forward before they turn in. */
+const PLEAD_RISE: PleadArmKey = { upper: [0.29, -1, 0.45], lower: [0.04, -0.45, 0.9], hand: [0.02, -0.3, 0.95], handAim: 0.5, figure: [0.1, -0.5, 0.86] };
+/** Hands up: elbows forward and outside the shoulders, forearms rising inward, hands up and forward, palms facing. */
+const PLEAD_UP: PleadArmKey = { upper: [0.28, -1, 0.95], lower: [-0.52, 0.35, 0.78], hand: [-0.2, 0.7, 0.71], handAim: 1, figure: [-0.42, 0.12, 0.9] };
+/** The low point of a pump: forearms and hands dip about 11 degrees and push a little forward. */
+const PLEAD_DOWN: PleadArmKey = { upper: [0.28, -1, 1.03], lower: [-0.5, 0.16, 0.85], hand: [-0.2, 0.5, 0.86], handAim: 1, figure: [-0.4, -0.05, 0.92] };
+/** The last appeal, held into support loss: hands a little higher. */
+const PLEAD_FINAL: PleadArmKey = { upper: [0.28, -1, 0.98], lower: [-0.5, 0.42, 0.76], hand: [-0.2, 0.76, 0.65], handAim: 1, figure: [-0.42, 0.2, 0.88] };
+
+/** Plea arm keys at PLEAD_TIMES: rest, rise, then up and down three times (three pumps), then the last appeal. */
+export const PLEAD_ARM_KEYS: readonly PleadArmKey[] = [
+  PLEAD_REST,
+  PLEAD_RISE,
+  PLEAD_UP,
+  PLEAD_DOWN,
+  PLEAD_UP,
+  PLEAD_DOWN,
+  PLEAD_UP,
+  PLEAD_DOWN,
+  PLEAD_UP,
+  PLEAD_FINAL,
+];
 
 /** Fall key times in seconds relative to support loss; the keys before 0 only shape the slopes. */
 export const FALL_TIMES: readonly number[] = [-0.75, -0.12, 0, 0.08, 0.17, 0.28, 0.42, 0.62, 0.88, 1.16, 1.45];
@@ -253,6 +301,66 @@ const FALL_CURVES: Record<FallVariant, CurveSet> = {
   vertical: buildCurves(FALL_TIMES, FALL_CLIPS.vertical),
 };
 
+type DirectionCurves = readonly [Curve, Curve, Curve];
+
+function directionCurves(pick: (key: PleadArmKey) => Direction): DirectionCurves {
+  const axis = (i: number): Curve => new Curve(PLEAD_TIMES, PLEAD_ARM_KEYS.map((key) => pick(key)[i] as number));
+  return [axis(0), axis(1), axis(2)];
+}
+
+const PLEAD_ARM_CURVES = {
+  upper: directionCurves((key) => key.upper),
+  lower: directionCurves((key) => key.lower),
+  hand: directionCurves((key) => key.hand),
+  figure: directionCurves((key) => key.figure),
+  handAim: new Curve(PLEAD_TIMES, PLEAD_ARM_KEYS.map((key) => key.handAim)),
+};
+
+/** The plea's arm directions at one moment: unit vectors in chest space, the right arm mirroring the left. */
+export interface PleadArms {
+  upperL: Vector3;
+  upperR: Vector3;
+  lowerL: Vector3;
+  lowerR: Vector3;
+  handL: Vector3;
+  handR: Vector3;
+  /** 0 keeps the wrists as at rest; 1 points the hands along handL/handR. */
+  handAim: number;
+  /** The fallback figure's arms, shoulder pivot to hand. */
+  figureL: Vector3;
+  figureR: Vector3;
+}
+
+export function createPleadArms(): PleadArms {
+  return {
+    upperL: new Vector3(),
+    upperR: new Vector3(),
+    lowerL: new Vector3(),
+    lowerR: new Vector3(),
+    handL: new Vector3(),
+    handR: new Vector3(),
+    handAim: 0,
+    figureL: new Vector3(),
+    figureR: new Vector3(),
+  };
+}
+
+function sampleDirection(curves: DirectionCurves, t: number, left: Vector3, right: Vector3): void {
+  left.set(curves[0].sample(t), curves[1].sample(t), curves[2].sample(t)).normalize();
+  right.set(-left.x, left.y, left.z);
+}
+
+/** The plea's arms `elapsedMs` after the plea began; past 2800 ms they hold the last appeal. */
+export function samplePleadArms(elapsedMs: number, out: PleadArms = createPleadArms()): PleadArms {
+  const t = Math.min(DROP_DELAY_MS, Math.max(0, elapsedMs)) / 1000;
+  sampleDirection(PLEAD_ARM_CURVES.upper, t, out.upperL, out.upperR);
+  sampleDirection(PLEAD_ARM_CURVES.lower, t, out.lowerL, out.lowerR);
+  sampleDirection(PLEAD_ARM_CURVES.hand, t, out.handL, out.handR);
+  sampleDirection(PLEAD_ARM_CURVES.figure, t, out.figureL, out.figureR);
+  out.handAim = Math.min(1, Math.max(0, PLEAD_ARM_CURVES.handAim.sample(t)));
+  return out;
+}
+
 export function fallVariantForSeat(seat: number): FallVariant {
   return FALL_VARIANTS[((seat % 5) + 5) % 5] as FallVariant;
 }
@@ -273,6 +381,13 @@ export interface FallSample {
   dropping: boolean;
   /** True once the fall has finished and the character is hidden. */
   gone: boolean;
+  /** The plea's arm directions: live during the plea, held at the last appeal from support loss on. */
+  arms: PleadArms;
+  /**
+   * How far the arms have been handed from the plea to the fall clip: 0 through the plea, then
+   * smoothstep from 0 to 1 over the PLEAD_TO_FALL_MS after support loss.
+   */
+  armHandoff: number;
 }
 
 function smooth(x: number): number {
@@ -281,14 +396,20 @@ function smooth(x: number): number {
 }
 
 /** The pose `elapsedMs` after the plea began, for the fall variant fixed by the seat. */
-export function sampleFallPose(elapsedMs: number, variant: FallVariant, out: FallPose = createFallPose()): FallSample {
+export function sampleFallPose(
+  elapsedMs: number,
+  variant: FallVariant,
+  out: FallPose = createFallPose(),
+  arms: PleadArms = createPleadArms(),
+): FallSample {
   const elapsed = Math.max(0, elapsedMs);
   const falls = FALL_CURVES[variant];
   const blend = smooth(elapsed / POSE_BLEND_MS);
+  samplePleadArms(elapsed, arms);
   if (elapsed < DROP_DELAY_MS) {
     const t = elapsed / 1000;
     for (const channel of CHANNELS) out[channel] = PLEAD_CURVES[channel].sample(t) * DEG;
-    return { pose: out, height: 0, blend, dropping: false, gone: false };
+    return { pose: out, height: 0, blend, dropping: false, gone: false, arms, armHandoff: 0 };
   }
   const since = elapsed - DROP_DELAY_MS;
   if (since < PLEAD_TO_FALL_MS) {
@@ -309,7 +430,15 @@ export function sampleFallPose(elapsedMs: number, variant: FallVariant, out: Fal
     for (const channel of CHANNELS) out[channel] = falls[channel].sample(t) * DEG;
   }
   const d = Math.min(1, since / DROP_DURATION_MS);
-  return { pose: out, height: -10 * d * d, blend, dropping: true, gone: elapsed >= CHARACTER_GONE_MS };
+  return {
+    pose: out,
+    height: -10 * d * d,
+    blend,
+    dropping: true,
+    gone: elapsed >= CHARACTER_GONE_MS,
+    arms,
+    armHandoff: smooth(since / PLEAD_TO_FALL_MS),
+  };
 }
 
 export type BoneName =
@@ -358,6 +487,9 @@ export const FALL_BONES: readonly BoneName[] = [
   'foot_r',
 ];
 
+/** The bones the plea aims along PLEAD_ARM_KEYS instead of rotating them by channels. */
+export const PLEAD_ARM_BONES: readonly BoneName[] = ['upperarm_l', 'upperarm_r', 'lowerarm_l', 'lowerarm_r', 'hand_l', 'hand_r'];
+
 export type EulerTriple = readonly [number, number, number];
 
 /** Each bone's rotation as Euler angles (order 'YXZ'), multiplied onto the bone's rest rotation. */
@@ -399,15 +531,23 @@ export interface LimbDirections {
 /**
  * Limb directions for the procedural fallback figure (character space, +z forward). The character's
  * left arm hangs at +x and its right arm at -x; a positive `out` swings the arm away from the body and
- * a positive shoulder angle swings it forward, so the plea's negative `out` brings the hands together.
+ * a positive shoulder angle swings it forward. With `arms`, the arms follow the plea's figure
+ * directions, handed over to the channel directions by `handoff` (0 is all plea, 1 all fall).
  */
-export function fallLimbDirections(pose: FallPose): LimbDirections {
+export function fallLimbDirections(pose: FallPose, arms: PleadArms | null = null, handoff = 1): LimbDirections {
   const arm = (sign: number, shoulder: number, out: number): Vector3 =>
     new Vector3(0.2 * sign, -1, 0.08).normalize().applyEuler(new Euler(-shoulder, 0, sign * out));
   const leg = (hip: number): Vector3 => new Vector3(0, -1, 0).applyEuler(new Euler(-hip, 0, 0));
+  let armL = arm(1, pose.shoulderL, pose.outL);
+  let armR = arm(-1, pose.shoulderR, pose.outR);
+  if (arms !== null && handoff < 1) {
+    const w = Math.max(0, handoff);
+    armL = arms.figureL.clone().lerp(armL, w).normalize();
+    armR = arms.figureR.clone().lerp(armR, w).normalize();
+  }
   return {
-    armL: arm(1, pose.shoulderL, pose.outL),
-    armR: arm(-1, pose.shoulderR, pose.outR),
+    armL,
+    armR,
     legL: leg(pose.hipL),
     legR: leg(pose.hipR),
     headPitch: pose.head,

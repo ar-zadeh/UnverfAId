@@ -555,6 +555,13 @@ Sample every shipped rig and all forward/backward/left/right/vertical variants:
 - Hatch stays closed until release and opens over 280 ms. No lateral seat drift;
   heading stays fixed. Plea/drop transition is continuous, and late-loaded rigs
   join the right timeline.
+- From 616 ms to support loss every rig's hands (wrist, knuckles, thumb and
+  middle fingertip) are in front of the chest by at least the meshes' deepest
+  chest or belly plus 4 cm, above the waist and below the neck, apart and not
+  crossed, with elbows outside the shoulders and palms facing; the fallback
+  figure's hands and outer arm stay clear of its body and head; the arms hand
+  off into the fall from their last plea rotation without a snap
+  ([build/21](21-pleading-hands.md)).
 - Eyes and skinned vertices remain finite and inside 0.625 m shaft interior.
   Check every model/variant and table sizes 11–16 for overlapping hatch frames.
 - Elbows/knees do not hyperextend and remain within 130° flexion. Quaternions

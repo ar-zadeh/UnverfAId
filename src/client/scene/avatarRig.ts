@@ -4,7 +4,7 @@
 // mouth bones simply cannot articulate speech.
 
 import { Euler, Quaternion, Vector3, type Object3D } from 'three';
-import { FALL_BONES, fallBoneEulers, type BoneName, type FallPose } from './fallAnimation.js';
+import { FALL_BONES, PLEAD_ARM_BONES, fallBoneEulers, type BoneName, type FallSample, type PleadArms } from './fallAnimation.js';
 import {
   REST_LOWER_LEFT,
   REST_LOWER_RIGHT,
@@ -35,6 +35,12 @@ const quatA = new Quaternion();
 const quatB = new Quaternion();
 const quatC = new Quaternion();
 const eulerA = new Euler();
+// Plea scratch, kept apart from the scratch that aimBone uses.
+const pleaDirection = new Vector3();
+const pleaQuat = new Quaternion();
+const chestDelta = new Quaternion();
+const rootQuat = new Quaternion();
+const PLEAD_ARM_SET: ReadonlySet<string> = new Set(PLEAD_ARM_BONES);
 
 function toVector(v: Vec3Like): Vector3 {
   return new Vector3(v.x, v.y, v.z).normalize();
@@ -95,6 +101,12 @@ export class AvatarRig {
   private readonly lipRest = new Map<string, Vector3>();
   private readonly lipAxes = new Map<string, { up: Vector3; across: Vector3; forward: Vector3 }>();
   private fallStart = new Map<string, Quaternion>();
+  /** The arm bones' rotations on the latest plea frame: where the hand-off into the fall starts. */
+  private pleaEnd = new Map<string, Quaternion>();
+  /** spine_03's rest rotation in the root's frame, to turn the plea's arm directions with the chest. */
+  private chestRest: Quaternion | null = null;
+  /** middle_01_l/r: the hand bones' aim target in the plea. */
+  private readonly knuckles = new Map<Side, Object3D>();
   private headScaleHidden = false;
   private reactionBasis: {
     rest: Quaternion;
@@ -113,6 +125,10 @@ export class AvatarRig {
     for (const name of [...FALL_BONES, 'jaw', ...LIP_BONES]) {
       const bone = model.getObjectByName(name);
       if (bone !== undefined) this.bones.set(name, bone);
+    }
+    for (const side of ['l', 'r'] as const) {
+      const knuckle = model.getObjectByName(`middle_01_${side}`);
+      if (knuckle !== undefined) this.knuckles.set(side, knuckle);
     }
   }
 
@@ -164,6 +180,14 @@ export class AvatarRig {
     }
     for (const side of ['l', 'r'] as const) this.prepareHand(side);
     this.prepareReactionHand();
+    const chest = this.bones.get('spine_03');
+    this.chestRest = chest === undefined ? null : this.inRoot(chest, new Quaternion());
+  }
+
+  /** A bone's world rotation expressed in the root's frame (character space). */
+  private inRoot(bone: Object3D, out: Quaternion): Quaternion {
+    bone.getWorldQuaternion(out);
+    return out.premultiply(this.root.getWorldQuaternion(rootQuat).invert());
   }
 
   /** Measures a straight-wrist fist and the thumb's outward direction from the supplied rig. */
@@ -408,16 +432,24 @@ export class AvatarRig {
   /** Records the current rotation of every fall bone as the blend start. */
   captureFallStart(): void {
     this.fallStart = new Map();
+    this.pleaEnd = new Map();
     for (const name of FALL_BONES) {
       const bone = this.bones.get(name);
-      if (bone !== undefined) this.fallStart.set(name, bone.quaternion.clone());
+      if (bone === undefined) continue;
+      this.fallStart.set(name, bone.quaternion.clone());
+      if (PLEAD_ARM_SET.has(name)) this.pleaEnd.set(name, bone.quaternion.clone());
     }
   }
 
-  /** `slerp(start, rest x pose, blend)` for every fall bone found on the rig. */
-  applyFall(pose: FallPose, blend: number): void {
-    const eulers = fallBoneEulers(pose);
+  /**
+   * Every fall bone found on the rig is `slerp(start, rest x pose, blend)`, except the arms during the
+   * plea: those are aimed along the plea's chest-space directions (build/21). From support loss the arms
+   * slerp from their last plea rotation into the fall clip by `armHandoff`.
+   */
+  applyFall(sample: FallSample): void {
+    const eulers = fallBoneEulers(sample.pose);
     for (const name of FALL_BONES as readonly BoneName[]) {
+      if (!sample.dropping && PLEAD_ARM_SET.has(name)) continue;
       const bone = this.bones.get(name);
       const rest = this.rest.get(name);
       const start = this.fallStart.get(name);
@@ -425,7 +457,57 @@ export class AvatarRig {
       const [x, y, z] = eulers[name];
       quatA.setFromEuler(eulerA.set(x, y, z, 'YXZ'));
       quatB.copy(rest).multiply(quatA);
-      bone.quaternion.slerpQuaternions(start, quatB, blend);
+      bone.quaternion.slerpQuaternions(start, quatB, sample.blend);
+    }
+    if (!sample.dropping) this.aimPleadArms(sample.arms, sample.blend);
+    else if (sample.armHandoff < 1) this.handOffArms(sample.armHandoff);
+  }
+
+  /** Aims the upper arms, forearms and hands along the plea's directions, turned with the chest. */
+  private aimPleadArms(arms: PleadArms, blend: number): void {
+    const root = this.root;
+    const chest = this.bones.get('spine_03');
+    if (chest !== undefined && this.chestRest !== null) this.inRoot(chest, chestDelta).multiply(pleaQuat.copy(this.chestRest).invert());
+    else chestDelta.identity();
+    for (const side of ['l', 'r'] as const) {
+      const left = side === 'l';
+      const upper = this.bones.get(`upperarm_${side}`);
+      const lower = this.bones.get(`lowerarm_${side}`);
+      const hand = this.bones.get(`hand_${side}`);
+      const upperRest = this.rest.get(`upperarm_${side}`);
+      const lowerRest = this.rest.get(`lowerarm_${side}`);
+      const handRest = this.rest.get(`hand_${side}`);
+      if (upper === undefined || lower === undefined || hand === undefined) continue;
+      if (upperRest === undefined || lowerRest === undefined || handRest === undefined) continue;
+      aimBone(root, upper, lower, pleaDirection.copy(left ? arms.upperL : arms.upperR).applyQuaternion(chestDelta), upperRest);
+      aimBone(root, lower, hand, pleaDirection.copy(left ? arms.lowerL : arms.lowerR).applyQuaternion(chestDelta), lowerRest);
+      const knuckle = this.knuckles.get(side);
+      if (knuckle !== undefined) {
+        aimBone(root, hand, knuckle, pleaDirection.copy(left ? arms.handL : arms.handR).applyQuaternion(chestDelta), handRest);
+        hand.quaternion.slerpQuaternions(handRest, pleaQuat.copy(hand.quaternion), arms.handAim);
+      } else {
+        hand.quaternion.copy(handRest);
+      }
+      this.blendPleaBone(`upperarm_${side}`, upper, blend);
+      this.blendPleaBone(`lowerarm_${side}`, lower, blend);
+      this.blendPleaBone(`hand_${side}`, hand, blend);
+    }
+  }
+
+  /** Blends an aimed arm bone in from its fall start and remembers it as the hand-off start. */
+  private blendPleaBone(name: string, bone: Object3D, blend: number): void {
+    const start = this.fallStart.get(name);
+    if (start !== undefined) bone.quaternion.slerpQuaternions(start, pleaQuat.copy(bone.quaternion), blend);
+    this.pleaEnd.get(name)?.copy(bone.quaternion);
+  }
+
+  /** `slerp(last plea rotation, fall clip rotation, handoff)` for the arm bones. */
+  private handOffArms(handoff: number): void {
+    for (const name of PLEAD_ARM_BONES) {
+      const bone = this.bones.get(name);
+      const end = this.pleaEnd.get(name);
+      if (bone === undefined || end === undefined) continue;
+      bone.quaternion.slerpQuaternions(end, pleaQuat.copy(bone.quaternion), Math.max(0, handoff));
     }
   }
 
@@ -461,5 +543,7 @@ export class AvatarRig {
     this.lipRest.clear();
     this.lipAxes.clear();
     this.fallStart.clear();
+    this.pleaEnd.clear();
+    this.knuckles.clear();
   }
 }

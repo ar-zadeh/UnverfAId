@@ -71,6 +71,7 @@ whole folder to every Kiro session.
 | [Fallen automatons](17-fallen-automatons.md) | Three wrecked robots on the bunker floor at tables of up to 13 seats: the model files, their placement, the room reflection on their metal, background loading and disposal |
 | [Lowercase and colloquial AI](19-lowercase-and-colloquial-ai.md) | Every message shown in lowercase, a human opening every day when the AI are in disguise, the AI copying how the table types, colloquial English without game jargon, and ice breaker answers picked from four |
 | [The last message](20-the-last-message.md) | The AI give the message that appeared as their turn began little weight unless it attacks them, as people who typed before it appeared do |
+| [Pleading hands](21-pleading-hands.md) | The vote-out plea's arms keyed as chest-space directions and aimed on the rig, so the hands rise in front of the chest instead of into the body, and the arms' hand-off into the fall |
 | [Hosting](09-accounts-hosting-and-deployment.md) | Accounts, sockets, capacity, environment, deployment |
 | [Verification](10-test-suite.md) | Tests to implement and acceptance evidence |
 | [Assets](assets/README.md) | The finished models, textures, sounds and images, reference art, and the scripts that made them |

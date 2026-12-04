@@ -34,6 +34,7 @@ import { AvatarRig } from './avatarRig.js';
 import type { AvatarLoader } from './characterAssets.js';
 import {
   createFallPose,
+  createPleadArms,
   fallLimbDirections,
   fallVariantForSeat,
   sampleFallPose,
@@ -266,6 +267,7 @@ export class Character {
   private time = 0;
   private readonly talkPose: TalkingPose = createTalkingPose();
   private readonly fallPose: FallPose = createFallPose();
+  private readonly fallArms = createPleadArms();
   private readonly scratch = new Vector3();
   private readonly scratchQuat = new Quaternion();
 
@@ -953,7 +955,7 @@ export class Character {
 
   private animateFall(now: number): void {
     const elapsed = now - this.fallAt;
-    const sample = sampleFallPose(elapsed, this.fallVariant, this.fallPose);
+    const sample = sampleFallPose(elapsed, this.fallVariant, this.fallPose, this.fallArms);
     if (sample.gone || elapsed >= CHARACTER_GONE_MS) {
       this.fallen = true;
       this.group.visible = false;
@@ -966,8 +968,8 @@ export class Character {
     }
     this.group.position.y = sample.height;
     if (this.model !== null) this.model.scale.y = this.baseScaleY;
-    if (this.rig !== null) this.rig.applyFall(sample.pose, sample.blend);
-    const limbs = fallLimbDirections(sample.pose);
+    if (this.rig !== null) this.rig.applyFall(sample);
+    const limbs = fallLimbDirections(sample.pose, sample.arms, sample.armHandoff);
     const k = sample.blend;
     this.armRight.quaternion.slerp(this.scratchQuat.setFromUnitVectors(FORWARD, limbs.armR), k);
     this.armLeft.quaternion.slerp(this.scratchQuat.setFromUnitVectors(FORWARD, limbs.armL), k);
